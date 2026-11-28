@@ -53,6 +53,10 @@ from Backend.ai_normalization import (  # noqa: E402
     coverage_for_rows,
     match_ingredients,
 )
+from Backend.anthropic_provider import (  # noqa: E402
+    analysis_provider_from_environment,
+    normalization_provider_from_environment,
+)
 from Backend.ingredient_catalog import (  # noqa: E402
     IngredientCatalogError,
     load_reference_index,
@@ -147,7 +151,7 @@ def _analysis_provider(server: Any) -> Any:
     provider = getattr(server, "analysis_provider", None)
     if provider is not None:
         return provider
-    provider = OpenRouterAnalysisProvider.from_environment()
+    provider = analysis_provider_from_environment()
     server.analysis_provider = provider
     return provider
 
@@ -689,7 +693,7 @@ class APIHandler(BaseHTTPRequestHandler):
         run_status = "ok"
         failure_code = None
         if ai_flag is True:
-            provider = getattr(self.server, "ai_provider", None) or OpenRouterNormalizationProvider.from_environment()
+            provider = getattr(self.server, "ai_provider", None) or normalization_provider_from_environment()
             rows, provider_status, model, run_status = match_ingredients(
                 texts, catalog, reference, provider=provider, db=self.server.db
             )
@@ -867,7 +871,7 @@ def main() -> None:
     project_id = os.environ.get("FIREBASE_PROJECT_ID", "aesthelity-2026")
     database_id = os.environ.get("FIRESTORE_DATABASE_ID", "ogdb")
     host = os.environ.get("AESTHELITY_API_HOST", "127.0.0.1")
-    port = int(os.environ.get("AESTHELITY_API_PORT", "8765"))
+    port = int(os.environ.get("AESTHELITY_API_PORT") or os.environ.get("PORT") or "8765")
     demo_mode = os.environ.get("AESTHELITY_DEMO_MODE", "0").lower() in {"1", "true", "yes"}
     if demo_mode and host not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("AESTHELITY_DEMO_MODE may only bind to loopback.")
