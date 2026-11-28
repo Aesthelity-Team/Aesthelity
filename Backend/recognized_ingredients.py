@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from Backend.ai_normalization import load_backend_env
+from Backend.ingredient_catalog import _PARENTHETICAL
 
 # CosIng functions that suggest a skin-active ingredient a rule might care about.
 RISKY_FUNCTIONS = {
@@ -57,6 +58,17 @@ def _is_risky(record: Mapping[str, Any], text: str) -> bool:
     return any(RISKY_NAME.search(str(name)) for name in names)
 
 
+def _lookup(reference: Any, text: str) -> tuple[str, list[str], str | None]:
+    """Reference lookup that also tries the label without a "(common name)" part,
+    the same way the main resolver does ("CI 19140 (Yellow 5)", "Water (Aqua)")."""
+    kind, ids, matched = reference.lookup(text)
+    if kind == "unknown" and "(" in text:
+        outer = _PARENTHETICAL.sub(" ", text)
+        if outer.strip():
+            kind, ids, matched = reference.lookup(outer)
+    return kind, ids, matched
+
+
 def apply_recognized_tier(
     result: Mapping[str, Any], reference: Any, *, allergy_status: str | None
 ) -> dict[str, Any]:
@@ -73,7 +85,7 @@ def apply_recognized_tier(
             and finding.get("reason") == "normalization-unknown"
             and isinstance(text, str)
         ):
-            kind, ids, _ = reference.lookup(text)
+            kind, ids, _ = _lookup(reference, text)
             record = reference.records.get(ids[0]) if kind == "resolved" and len(ids) == 1 else None
             if record is not None and record.get("tier") != "approved" and not _is_risky(record, text):
                 recognized.append({
@@ -94,6 +106,13 @@ def apply_recognized_tier(
     coverage.setdefault("limitations", []).append(
         "Some ingredients are recognized but are not covered by any approved rule."
     )
+    return _finalize(out, kept, coverage, allergy_status)
+
+
+def _finalize(
+    out: dict[str, Any], kept: list[dict[str, Any]], coverage: dict[str, Any], allergy_status: str | None
+) -> dict[str, Any]:
+    """Make the result complete when removing gap rows left nothing else unresolved."""
     still_gray = (
         any(item.get("ruleStatus") == "system-coverage" for item in kept)
         or out.get("analysisProviderStatus") != "ok"

@@ -34,7 +34,9 @@ public struct RoutineProductSnapshot: Equatable, Codable {
         name = product.name
         brand = product.brand
         ingredientNames = product.ingredients.map(\.originalText)
-        listStatus = "User-entered; completeness not verified"
+        listStatus = product.listAttestedComplete
+            ? IngredientListStatus.complete.rawValue
+            : "User-entered; completeness not verified"
         normalizedIngredients = product.ingredients
     }
 

@@ -25,6 +25,9 @@ struct AnalysisRequestPayload: Codable, Equatable {
     let period: String
     let recordedAllergies: RecordedAllergiesPayload
     let products: [NormalizedProductIngredients]
+    /// What the research step needs to tailor its findings. Skin type, concerns and listed
+    /// allergen names only; no name, email or account ID. Older saved analyses have none.
+    var researchContext: ResearchContext? = nil
 }
 
 /// Keep new server values round-trippable in saved analyses while letting the
@@ -469,10 +472,11 @@ struct BackendAnalysisAPI {
     static func analyzeAuthenticated(
         payload: AnalysisRequestPayload,
         expectedCatalogVersion: Int,
-        client: AuthenticatedAPIClient
+        client: AuthenticatedAPIClient,
+        timeout: TimeInterval = 30
     ) async throws -> AnalysisResponsePayload {
         let result = try await client.post(
-            ["api", "v1", "analyses"], body: payload, as: AnalysisResponsePayload.self
+            ["api", "v1", "analyses"], body: payload, as: AnalysisResponsePayload.self, timeout: timeout
         )
         try AccountDataAPI.validate(result, for: payload, catalogVersion: expectedCatalogVersion)
         return result

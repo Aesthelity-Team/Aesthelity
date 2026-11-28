@@ -59,8 +59,17 @@ public final class FirestoreSyncService: ObservableObject {
                 }
 
                 if !remoteRoutines.isEmpty {
+                    // Older cloud copies lack ingredient snapshots; keep the local ones.
+                    let local = RoutineStore.shared.routines
+                    var restoredAny = false
+                    let merged = remoteRoutines.map { remote -> RoutineRecord in
+                        let result = remote.restoringSnapshots(from: local.first { $0.id == remote.id })
+                        restoredAny = restoredAny || result.restored
+                        return result.routine
+                    }
                     // Update local store atomically with cloud data
-                    try? RoutineStore.shared.saveAll(remoteRoutines)
+                    try? RoutineStore.shared.saveAll(merged)
+                    if restoredAny { self.uploadAllLocalRoutines(merged, for: userId) }
                 } else if !RoutineStore.shared.routines.isEmpty {
                     // Seed remote collection with initial local routines
                     self.uploadAllLocalRoutines(RoutineStore.shared.routines, for: userId)

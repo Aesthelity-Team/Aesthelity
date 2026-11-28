@@ -1513,6 +1513,34 @@ struct RoutineEditorTests {
                                                     ingredients: normalizer.normalize(["Water", "Vitamin C", "Water"]))).step
     }
 
+    @Test func attestedManualListIsSentAsComplete() throws {
+        let normalizer = IngredientNormalizer(catalog: try .loadBundled())
+        var product = ManualProduct(name: "Serum", rawIngredientList: "Water, Glycerin",
+                                    ingredients: normalizer.normalize(["Water", "Glycerin"]))
+        let unattested = RoutineProductSnapshot(product).step
+        let partial = PersonalAnalysisInput.make(steps: [unattested], period: .pm, normalizer: normalizer)
+        #expect(partial.products.first?.listStatus == .partial)
+
+        product.listAttestedComplete = true
+        let attested = RoutineProductSnapshot(product).step
+        let complete = PersonalAnalysisInput.make(steps: [attested], period: .pm, normalizer: normalizer)
+        #expect(complete.products.first?.listStatus == .complete)
+    }
+
+    @Test func manualProductsSavedBeforeTheSwitchStayUnverified() throws {
+        let normalizer = IngredientNormalizer(catalog: try .loadBundled())
+        let product = ManualProduct(name: "Serum", rawIngredientList: "Water",
+                                    ingredients: normalizer.normalize(["Water"]))
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(product)) as? [String: Any])
+        object.removeValue(forKey: "listAttestedComplete")
+        let old = try JSONDecoder().decode(ManualProduct.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(old.listAttestedComplete == false)
+    }
+
+    @Test func newManualDraftsStartAsFullList() {
+        #expect(ManualProductDraft().listAttestedComplete)
+    }
+
     @Test func incompleteRoutinesReportAllRequiredInformation() throws {
         #expect(RoutineEditor.validationErrors(name: " \n ", steps: []).count == 2)
         #expect(RoutineEditor.validationErrors(name: "Morning", steps: []).count == 1)
@@ -1820,6 +1848,30 @@ struct AccountDataAPITests {
         await #expect(throws: APIClientError.signInRequired) { try await api.load("profile", id: "skinProfile", as: SkinProfile.self) }
     }
 
+    @Test func cloudRoutineCopyKeepsIngredientSnapshot() throws {
+        let catalog = try DemoCatalog.load()
+        let step = RoutineProductSnapshot(try #require(catalog.products.first)).step
+        let routine = RoutineRecord(name: "AM", period: .am, steps: [step])
+        let restored = try #require(RoutineRecord(fromDatabaseDictionary: routine.toDatabaseDictionary()))
+        #expect(restored.steps.first?.id == step.id)
+        #expect(restored.steps.first?.product?.ingredientNames == step.product?.ingredientNames)
+    }
+
+    @Test func oldCloudCopyWithoutSnapshotGetsLocalOneBack() throws {
+        let catalog = try DemoCatalog.load()
+        let step = RoutineProductSnapshot(try #require(catalog.products.first)).step
+        let local = RoutineRecord(name: "AM", period: .am, steps: [step])
+        var dict = local.toDatabaseDictionary()
+        var stepDicts = try #require(dict["steps"] as? [[String: Any]])
+        stepDicts[0].removeValue(forKey: "productSnapshotJSON")
+        dict["steps"] = stepDicts
+        let remote = try #require(RoutineRecord(fromDatabaseDictionary: dict))
+        #expect(remote.steps.first?.product == nil)
+        let merged = remote.restoringSnapshots(from: local)
+        #expect(merged.restored)
+        #expect(merged.routine.steps.first?.product?.ingredientNames == step.product?.ingredientNames)
+    }
+
     @Test func routineSnapshotsRoundTripProductDetails() async throws {
         let catalog = try DemoCatalog.load()
         let snapshot = RoutineProductSnapshot(try #require(catalog.products.first))
@@ -1881,6 +1933,43 @@ struct AccountDataAPITests {
         #expect(input.products[1].listStatus == .unavailable)
         #expect(input.recordedAllergies.status == "unknown")
         #expect(input.recordedAllergies.ingredientIDs == nil)
+    }
+
+    @Test func ingredientExplanationsDecodePerProductGroups() throws {
+        let json = #"""
+        {"contractVersion":1,"disclaimer":"General information.","overview":"ignored","groups":[],
+         "products":[{"productID":"toner","overview":"1 ingredient recognized, including 1 active ingredient.",
+           "groups":[{"groupID":"active","title":"Active ingredients","ingredients":[
+             {"id":"glycolic-acid","name":"Glycolic Acid","summary":"An exfoliating acid.","detail":"Used to loosen dead skin cells.","source":"ai"}]}],
+           "unmatchedTexts":["Mystery"]}]}
+        """#
+        let value = try JSONDecoder().decode(IngredientExplanationsResponse.self, from: Data(json.utf8))
+        let toner = try #require(value.products.first)
+        #expect(toner.productID == "toner")
+        #expect(toner.groups.first?.ingredients.first?.name == "Glycolic Acid")
+        #expect(toner.unmatchedTexts == ["Mystery"])
+    }
+
+    @Test func ingredientExplanationSourceNoteSaysWhereTheInformationComes() throws {
+        let ai = IngredientExplanation(id: "a", name: "A", summary: "s", detail: "d", source: "ai")
+        let fallback = IngredientExplanation(id: "b", name: "B", summary: "s", detail: "d", source: "fallback")
+        #expect(ai.sourceNote.contains("simplified by AI"))
+        #expect(!fallback.sourceNote.contains("AI"))
+    }
+
+    @Test func ingredientExplanationInputIsDeduplicatedAndNeverEmpty() throws {
+        let rows = [
+            NormalizedIngredient(originalText: "Aqua", status: .matched(ingredientID: "water"), warning: nil),
+            NormalizedIngredient(originalText: " aqua ", status: .matched(ingredientID: "water"), warning: nil),
+            NormalizedIngredient(originalText: "   ", status: .unmatched, warning: nil),
+            NormalizedIngredient(originalText: "Glycerin", status: .matched(ingredientID: "glycerin"), warning: nil)
+        ]
+        let product = NormalizedProductIngredients(productID: "p", listStatus: .complete, ingredients: rows, catalogVersion: 1)
+        let request = AnalysisRequestPayload(contractVersion: 1, period: "am", recordedAllergies: AllergyRecording.unknown, products: [product])
+        let products = IngredientExplanationInput.products(from: request)
+        #expect(products.count == 1)
+        #expect(products.first?.productID == "p")
+        #expect(products.first?.ingredientTexts == ["Aqua", "Glycerin"])
     }
 
     @Test func recordedAllergensNormalizeConservatively() {
@@ -2020,5 +2109,56 @@ struct AccountDataAPITests {
             throw URLError(.cancelled)
         })
         await #expect(throws: APIClientError.configuration) { try await api.load("profile", id: segment, as: SkinProfile.self) }
+    }
+}
+
+@MainActor
+struct ResearchContextTests {
+    private func request(research: ResearchContext? = nil) throws -> (AnalysisRequestPayload, [String: String]) {
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let product = ManualProduct(name: "Serum", rawIngredientList: "Water, Glycerin",
+                                    ingredients: normalizer.normalize(["Water", "Glycerin"]))
+        let step = RoutineProductSnapshot(product).step
+        let names = [step.id.uuidString: "Serum"]
+        let payload = PersonalAnalysisInput.make(steps: [step], period: .pm, normalizer: normalizer, research: research)
+        return (payload, names)
+    }
+
+    @Test func contextCarriesSkinTypeConcernsAndAllergensOnly() throws {
+        let profile = SkinProfile(skinType: .dry, concerns: [.sensitivityAndRedness, .barrierRepair],
+                                  ingredientAllergens: RecordedAllergens(mode: .specific, ingredientIDs: ["glycolic-acid"]),
+                                  setupStatus: .completed)
+        let context = ResearchContext.make(profile: profile, names: ["a": "Serum"])
+        #expect(context.productNames == ["a": "Serum"])
+        #expect(context.skin.skinType == "Dry")
+        #expect(context.skin.concerns == ["Barrier repair", "Sensitivity & redness"])
+        #expect(context.allergenNames == ["glycolic acid"])
+        let json = try #require(String(data: JSONEncoder().encode(context), encoding: .utf8))
+        #expect(!json.contains("email") && !json.contains("userId"))
+    }
+
+    @Test func notRecordedAllergensSendNoAllergens() {
+        let context = ResearchContext.make(profile: SkinProfile(), names: [:])
+        #expect(context.allergenNames.isEmpty)
+        #expect(context.skin.skinType == nil)
+    }
+
+    @Test func requestIncludesContextAndOlderSavedRequestsStillDecode() throws {
+        let context = ResearchContext.make(profile: SkinProfile(skinType: .oily), names: [:])
+        let (payload, _) = try request(research: context)
+        #expect(payload.researchContext == context)
+        let data = try JSONEncoder().encode(payload)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["researchContext"] != nil)
+        object.removeValue(forKey: "researchContext")
+        let old = try JSONDecoder().decode(AnalysisRequestPayload.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(old.researchContext == nil)
+        #expect(old != payload)
+    }
+
+    @Test func changingTheProfileChangesTheRequest() throws {
+        let one = ResearchContext.make(profile: SkinProfile(skinType: .dry), names: [:])
+        let two = ResearchContext.make(profile: SkinProfile(skinType: .oily), names: [:])
+        #expect(try request(research: one).0 != request(research: two).0)
     }
 }

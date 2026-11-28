@@ -112,12 +112,26 @@ struct AccountDataAPI {
         let _: Value = try validated(response, id: id)
     }
 
+    /// The first analysis of a routine researches trusted sources on the web, which can take
+    /// about a minute, so this call waits up to 150 seconds. Repeats are cached and fast.
     func analyze(_ payload: AnalysisRequestPayload, catalogVersion: Int) async throws -> AnalysisResponsePayload {
         try checkSession()
         let response = try await BackendAnalysisAPI.analyzeAuthenticated(
-            payload: payload, expectedCatalogVersion: catalogVersion, client: client
+            payload: payload, expectedCatalogVersion: catalogVersion, client: client, timeout: 150
         )
         try checkSession()
+        return response
+    }
+
+    func explainIngredients(products: [IngredientExplanationProductPayload]) async throws -> IngredientExplanationsResponse {
+        try checkSession()
+        let response = try await client.post(
+            ["api", "v1", "ingredient-explanations"],
+            body: IngredientExplanationsPayload(products: products),
+            as: IngredientExplanationsResponse.self
+        )
+        try checkSession()
+        guard response.contractVersion == 1 else { throw APIClientError.invalidResponse }
         return response
     }
 

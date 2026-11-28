@@ -31,6 +31,26 @@ from analysis_engine.product_input import (  # noqa: E402
     _catalog_members,
     load_alias_catalog,
 )
+from Backend.ingredient_explanations import (
+    AnthropicExplanationProvider,
+    FirestoreExplanationCache,
+    explain_ingredients,
+    subset_for_product,
+)
+from Backend.ai_notes import (
+    AnthropicNotesResearcher,
+    FirestoreNotesCache,
+    NotesError,
+    clean_request as clean_notes_request,
+    get_notes,
+)
+from Backend.research_tier import apply_research_tier, build_research_request, research_note
+from Backend.best_guess import (
+    AnthropicBestGuessProvider,
+    apply_best_guess_tier,
+    best_guess_enabled,
+    guess_note,
+)
 from Backend.recognized_ingredients import (
     apply_no_rule_tier,
     apply_recognized_tier,
@@ -161,6 +181,58 @@ def _analysis_provider(server: Any) -> Any:
     provider = analysis_provider_from_environment()
     server.analysis_provider = provider
     return provider
+
+
+MAX_EXPLAIN_INGREDIENTS = 80
+MAX_EXPLAIN_TEXTS = 200
+MAX_EXPLAIN_RESOLVED = 300
+MAX_EXPLAIN_PRODUCTS = 12
+
+
+def _explanation_provider(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (fallback text only)."""
+
+    if hasattr(server, "explanation_provider"):
+        return server.explanation_provider
+    provider = AnthropicExplanationProvider.from_environment()
+    server.explanation_provider = provider
+    return provider
+
+
+def _best_guess_provider(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (no guessing)."""
+
+    if hasattr(server, "best_guess_provider"):
+        return server.best_guess_provider
+    provider = AnthropicBestGuessProvider.from_environment()
+    server.best_guess_provider = provider
+    return provider
+
+
+def _notes_researcher(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (feature off)."""
+
+    if hasattr(server, "notes_researcher"):
+        return server.notes_researcher
+    researcher = AnthropicNotesResearcher.from_environment()
+    server.notes_researcher = researcher
+    return researcher
+
+
+def _notes_cache(server: Any) -> Any:
+    if hasattr(server, "notes_cache"):
+        return server.notes_cache
+    cache = FirestoreNotesCache(server.db)
+    server.notes_cache = cache
+    return cache
+
+
+def _explanation_cache(server: Any) -> Any:
+    if hasattr(server, "explanation_cache"):
+        return server.explanation_cache
+    cache = FirestoreExplanationCache(server.db)
+    server.explanation_cache = cache
+    return cache
 
 
 def _reject_oversized_routine(products: list[dict[str, Any]]) -> None:
@@ -376,7 +448,7 @@ def _public_analysis_body(
         summary = result.get("summary") or (
             "The assessment is incomplete or includes findings. Review the evidence and coverage details."
         )
-    note = summary_note(coverage)
+    note = summary_note(coverage) + guess_note(coverage) + research_note(coverage)
     if note:
         summary = summary + note
     body: dict[str, Any] = {
@@ -446,7 +518,7 @@ class APIHandler(BaseHTTPRequestHandler):
         if self._private_route():
             return
         path = urlparse(self.path).path
-        if path not in {"/api/v1/analyses", "/api/v1/ingredients/resolve"}:
+        if path not in {"/api/v1/analyses", "/api/v1/ingredients/resolve", "/api/v1/ingredient-explanations", "/api/v1/ai-notes"}:
             self._send(404, _error_body("NOT_FOUND", "Route not found."))
             return
         if not self._authorized():
@@ -473,7 +545,121 @@ class APIHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/ingredients/resolve":
             self._resolve_ingredients(payload)
             return
+        if path == "/api/v1/ingredient-explanations":
+            self._explain_ingredients(payload)
+            return
+        if path == "/api/v1/ai-notes":
+            self._ai_notes(payload)
+            return
         self._analyze_posted_routine(payload)
+
+    def _with_research(self, result: dict[str, Any], payload: dict[str, Any], products: list[dict[str, Any]],
+                       reference: Any, allergy_status: str | None) -> dict[str, Any]:
+        """Source-backed AI research folded into the analysis. Never raises: failure leaves the gaps."""
+        context = payload.get("researchContext")
+        if not isinstance(context, dict):
+            return result
+        researcher = _notes_researcher(self.server)
+        if researcher is None:
+            return result
+        try:
+            request = clean_notes_request(build_research_request(result, payload.get("products") or [], context))
+            research, _cached = get_notes(request, researcher, _notes_cache(self.server))
+        except ValueError as error:
+            return result  # nothing to research (for example, no ingredients)
+        except Exception as error:
+            print(f"AI research skipped: {type(error).__name__}")
+            return apply_research_tier(result, None, reference, allergy_status=allergy_status, research_failed=True)
+        return apply_research_tier(result, research, reference, allergy_status=allergy_status)
+
+    def _ai_notes(self, payload: dict[str, Any]) -> None:
+        """AI-researched notes: a labeled second tier that never changes the rules result."""
+        try:
+            request = clean_notes_request(payload)
+        except ValueError as error:
+            self._send(400, _error_body("INVALID_REQUEST", str(error)))
+            return
+        try:
+            body, from_cache = get_notes(
+                request, _notes_researcher(self.server), _notes_cache(self.server)
+            )
+        except NotesError as error:
+            print(f"AI notes unavailable: {error.code}")
+            status = 429 if error.code == "rate_limited" else 503
+            self._send(status, _error_body("SERVICE_UNAVAILABLE", "AI research is not available right now."))
+            return
+        except Exception:
+            print("AI notes failed")
+            self._send(500, _error_body("INTERNAL_ERROR", "AI research could not be completed."))
+            return
+        self._send(200, {**body, "fromCache": from_cache})
+
+    def _explain_ingredients(self, payload: dict[str, Any]) -> None:
+        """Explain ingredients per product (`products`) and/or in total (`ingredientIDs`, `ingredientTexts`)."""
+        ids = payload.get("ingredientIDs", [])
+        texts = payload.get("ingredientTexts", [])
+        products = payload.get("products", [])
+        valid_strings = lambda values: isinstance(values, list) and all(  # noqa: E731
+            isinstance(v, str) and v and len(v) <= 200 for v in values)
+        if (
+            not valid_strings(ids) or not valid_strings(texts) or not isinstance(products, list)
+            or not (ids or texts or products)
+            or len(ids) > MAX_EXPLAIN_INGREDIENTS or len(texts) > MAX_EXPLAIN_TEXTS
+            or len(products) > MAX_EXPLAIN_PRODUCTS
+            or any(
+                not isinstance(item, dict) or not isinstance(item.get("productID"), str)
+                or not item["productID"] or len(item["productID"]) > 200
+                or not valid_strings(item.get("ingredientTexts", ["x"]))
+                or len(item.get("ingredientTexts", [])) > MAX_EXPLAIN_TEXTS
+                for item in products
+            )
+        ):
+            self._send(400, _error_body(
+                "INVALID_REQUEST",
+                "Send ingredientIDs, ingredientTexts and/or products "
+                f"(up to {MAX_EXPLAIN_PRODUCTS}) with non-empty ingredient strings.",
+            ))
+            return
+        try:
+            reference = self._reference_index()
+            catalog, _source = load_approved_alias_catalog(self.server.db, self.server.catalog)
+
+            def resolve(values: list[str]) -> tuple[list[str], list[str]]:
+                found: list[str] = []
+                unmatched: list[str] = []
+                if values:
+                    for row in resolve_ingredient_texts(values, catalog, reference, db=None):
+                        resolved = row.get("ingredientID") or row.get("suggestedID")
+                        if resolved:
+                            found.append(resolved)
+                        else:
+                            unmatched.append(row["originalText"])
+                return found, unmatched
+
+            requested = list(ids)
+            flat_ids, flat_unmatched = resolve(texts)
+            requested += flat_ids
+            per_product: list[tuple[str, list[str], list[str]]] = []
+            for item in products:
+                found, unmatched = resolve(item.get("ingredientTexts", []))
+                per_product.append((item["productID"], found, unmatched))
+                requested += found
+            body = explain_ingredients(
+                requested[:MAX_EXPLAIN_RESOLVED],
+                reference,
+                provider=_explanation_provider(self.server),
+                cache=_explanation_cache(self.server),
+            )
+            body["unmatchedTexts"] = flat_unmatched
+            body["products"] = [
+                {"productID": product_id, **subset_for_product(body, found, unmatched)}
+                for product_id, found, unmatched in per_product
+            ]
+        except Exception:
+            print("Ingredient explanations failed")
+            self._send(500, _error_body("INTERNAL_ERROR", "Ingredient explanations could not be loaded."))
+            return
+        self._send(200, body)
 
     def _analyze_posted_routine(self, payload: dict[str, Any]) -> None:
         try:
@@ -505,6 +691,12 @@ class APIHandler(BaseHTTPRequestHandler):
                 result = apply_recognized_tier(
                     result, reference, allergy_status=allergies["status"]
                 )
+            if best_guess_enabled():
+                result = apply_best_guess_tier(
+                    result, reference, _best_guess_provider(self.server),
+                    allergy_status=allergies["status"],
+                )
+            result = self._with_research(result, payload, products, reference, allergies["status"])
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             if recognized_mode_enabled():
                 if result.get("completeness") != "complete":

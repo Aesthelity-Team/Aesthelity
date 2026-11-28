@@ -69,6 +69,11 @@ class RecognizedTierTests(unittest.TestCase):
         self.assertIn("not covered by any approved rule", body["summary"])
         self.assertIn("not a safety guarantee", body["summary"])
 
+    def test_a_label_with_a_common_name_in_parentheses_is_recognized(self):
+        result = self.run_flow(["CI 19140 (Yellow 5)"])
+        self.assertEqual(result["completeness"], "complete")
+        self.assertEqual(result["coverage"]["recognizedWithoutRuleCount"], 1)
+
     def test_an_ingredient_cosing_does_not_recognize_stays_gray(self):
         result = self.run_flow(["Zzz Madeup Ingredient 123"])
         self.assertEqual(result["completeness"], "incomplete")

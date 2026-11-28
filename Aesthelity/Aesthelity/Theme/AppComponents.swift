@@ -688,11 +688,20 @@ struct AnalysisFindingDetails: View {
         }
         ForEach(Array((finding.evidence ?? []).enumerated()), id: \.offset) { _, reference in
             VStack(alignment: .leading, spacing: 3) {
-                Text(reference.source.title).font(.caption.weight(.semibold))
-                Text(reference.source.publisher).font(.caption)
-                Text(reference.claim).font(.caption)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Source")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(AppTheme.Semantic.inkBrand)
+                    Text(reference.source.title).font(.caption.weight(.semibold))
+                    Text(reference.source.publisher).font(.caption)
+                    Text(reference.claim).font(.caption)
+                }
+                .accessibilityElement(children: .combine)
+                if let url = URL(string: reference.source.url), url.scheme == "https" {
+                    Link("View source", destination: url)
+                        .font(.caption.weight(.semibold))
+                }
             }
-            .accessibilityElement(children: .combine)
         }
         ForEach(Array(finding.limitations.enumerated()), id: \.offset) { _, limitation in
             Text(limitation).font(.caption)
