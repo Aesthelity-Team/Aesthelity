@@ -31,6 +31,13 @@ from analysis_engine.product_input import (  # noqa: E402
     _catalog_members,
     load_alias_catalog,
 )
+from Backend.recognized_ingredients import (
+    apply_no_rule_tier,
+    apply_recognized_tier,
+    explain_gray,
+    recognized_mode_enabled,
+    summary_note,
+)
 from Backend.private_data import PrivateDataStore, PrivateDataError
 from Backend.authentication import verified_firebase_claims, verified_firebase_uid  # noqa: E402
 from Backend.ingredient_alias_store import load_approved_alias_catalog  # noqa: E402
@@ -369,6 +376,9 @@ def _public_analysis_body(
         summary = result.get("summary") or (
             "The assessment is incomplete or includes findings. Review the evidence and coverage details."
         )
+    note = summary_note(coverage)
+    if note:
+        summary = summary + note
     body: dict[str, Any] = {
         "contractVersion": 1,
         "ruleVersion": result.get("analysisVersion") or ANALYSIS_VERSION,
@@ -491,6 +501,15 @@ class APIHandler(BaseHTTPRequestHandler):
                 references,
                 _analysis_provider(self.server),
             )
+            if recognized_mode_enabled():
+                result = apply_recognized_tier(
+                    result, reference, allergy_status=allergies["status"]
+                )
+            result = apply_no_rule_tier(result, allergy_status=allergies["status"])
+            if recognized_mode_enabled():
+                if result.get("completeness") != "complete":
+                    for reason in explain_gray(result, allergy_status=allergies["status"]):
+                        print(f"AESTHELITY-WHY-GRAY: {reason}")
         except (
             AnalysisInputError,
             AnalysisInputAdapterError,

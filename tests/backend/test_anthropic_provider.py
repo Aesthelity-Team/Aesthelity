@@ -193,6 +193,12 @@ ROUTINE = {"period": "pm", "recordedAllergies": {"status": "known", "ingredientI
 class AnalysisProviderEndToEndTests(unittest.TestCase):
     """The model's output must still pass the existing reference validator."""
 
+    def setUp(self):
+        # These tests cover the single-call path, whatever Backend/.env enables locally.
+        patcher = mock.patch.dict(os.environ, {"AESTHELITY_AGENT_MODE": "0"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def run_analysis(self, model_output):
         transport = FakeTransport(body=envelope("routine_analysis", model_output))
         provider = AnthropicAnalysisProvider(client(transport))

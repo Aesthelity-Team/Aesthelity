@@ -226,8 +226,8 @@ class AuthenticatedAnalysisEndpointTests(unittest.TestCase):
     # Happy-path: authenticated requests return correct analysis results
     # ------------------------------------------------------------------
 
-    def test_valid_token_without_relevant_references_fails_closed(self):
-        """A routine with no relevant approved references returns unknown."""
+    def test_valid_token_without_relevant_references_reports_no_applicable_rule(self):
+        """No approved rule applies: no recorded conflicts, with a note that nothing was checked."""
         status, body = _request(self.server, "POST", body=VALID_NORMAL_PAYLOAD)
 
         self.assertEqual(status, 200)
@@ -235,14 +235,13 @@ class AuthenticatedAnalysisEndpointTests(unittest.TestCase):
         self.assertIn("ruleVersion", body)
         self.assertEqual(body["period"], "am")
         self.assertEqual(body["productIDs"], ["serum_hydrating"])
-        self.assertEqual(body["outcome"], "unknown")
-        self.assertEqual(body["completeness"], "incomplete")
-        self.assertEqual(body["findings"][0]["outcome"], "unknown")
-        self.assertEqual(
-            body["findings"][0]["ruleID"],
-            "coverage.ai-analysis-unavailable",
-        )
-        self.assertEqual(body["coverage"]["status"], "incomplete")
+        self.assertEqual(body["outcome"], "noFindings")
+        self.assertEqual(body["completeness"], "complete")
+        self.assertEqual(body["displayLabel"], "No recorded conflicts")
+        self.assertEqual(body["findings"], [])
+        self.assertTrue(body["coverage"]["noApplicableRules"])
+        self.assertIn("No approved rule applies", body["summary"])
+        self.assertIn("not a safety guarantee", body["summary"])
         self.assertIn("limitations", body)
 
     def test_valid_token_caution_routine_returns_200_with_findings(self):
