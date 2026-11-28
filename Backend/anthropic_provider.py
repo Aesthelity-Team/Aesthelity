@@ -46,6 +46,7 @@ from Backend.prompts.ingredient_matching_v2 import (
     PROMPT as MATCHING_PROMPT,
     SCHEMA as MATCHING_SCHEMA,
 )
+from Backend.analysis_agent import run_agent
 from Backend.prompts.routine_analysis_v2 import PROMPT as ANALYSIS_PROMPT
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -151,21 +152,11 @@ class AnthropicClient:
             ],
             "tool_choice": {"type": "auto"},
         }
-        headers = {
-            "x-api-key": self.api_key,
-            "anthropic-version": API_VERSION,
-            "content-type": "application/json",
-        }
         try:
-            status, raw = self._transport(self.base_url, body, headers, self.timeout)
+            envelope = self.post_messages(body, charge=False)
         except ProviderError:
             raise
-        except (URLError, TimeoutError, OSError):
-            raise ProviderError("provider_unavailable") from None
-        if not 200 <= status < 300 or len(raw) > MAX_RESPONSE_BYTES:
-            raise ProviderError("provider_invalid_response")
         try:
-            envelope = json.loads(raw)
             stop_reason = envelope.get("stop_reason")
             if stop_reason in {"refusal", "max_tokens"}:
                 raise ProviderError("provider_incomplete_or_refused")
@@ -183,6 +174,36 @@ class AnthropicClient:
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ProviderError("provider_invalid_response") from None
         raise ProviderError("provider_invalid_response")
+
+    def post_messages(
+        self, body: dict[str, Any], *, timeout: float | None = None, charge: bool = True
+    ) -> dict[str, Any]:
+        """POST one Messages request and return the parsed envelope (used by the agent loop)."""
+        if not self.api_key:
+            raise ProviderError("provider_unconfigured")
+        if charge:
+            self.budget.charge()
+        body = {"model": self.model, "max_tokens": self.max_tokens, **body}
+        headers = {
+            "x-api-key": self.api_key,
+            "anthropic-version": API_VERSION,
+            "content-type": "application/json",
+        }
+        try:
+            status, raw = self._transport(self.base_url, body, headers, timeout or self.timeout)
+        except ProviderError:
+            raise
+        except (URLError, TimeoutError, OSError):
+            raise ProviderError("provider_unavailable") from None
+        if not 200 <= status < 300 or len(raw) > MAX_RESPONSE_BYTES:
+            raise ProviderError("provider_invalid_response")
+        try:
+            envelope = json.loads(raw)
+        except ValueError:
+            raise ProviderError("provider_invalid_response") from None
+        if not isinstance(envelope, dict):
+            raise ProviderError("provider_invalid_response")
+        return envelope
 
     @staticmethod
     def _http_post(
@@ -270,6 +291,14 @@ class AnthropicAnalysisProvider:
 
     def generate(self, context: dict[str, Any]) -> Any:
         try:
+            if agent_mode_enabled():
+                return run_agent(
+                    self.client,
+                    system=ANALYSIS_PROMPT,
+                    context=context,
+                    final_tool_name="routine_analysis",
+                    final_schema=ANALYSIS_SCHEMA,
+                )
             return self.client.call_tool(
                 system=ANALYSIS_PROMPT,
                 user_text=json.dumps(context, ensure_ascii=False),
@@ -284,6 +313,12 @@ class AnthropicAnalysisProvider:
                 "provider_invalid_response": "invalid_response",
             }.get(str(error), "unavailable")
             raise AIAnalysisProviderError(mapped_code) from None
+
+
+def agent_mode_enabled() -> bool:
+    """Tool-using agent loop instead of one prompt. Off unless AESTHELITY_AGENT_MODE=1."""
+    load_backend_env()
+    return os.environ.get("AESTHELITY_AGENT_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def ai_provider_name() -> str:
