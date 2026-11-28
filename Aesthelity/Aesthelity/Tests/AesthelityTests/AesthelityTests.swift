@@ -1883,6 +1883,38 @@ struct AccountDataAPITests {
         #expect(input.recordedAllergies.ingredientIDs == nil)
     }
 
+    @Test func allergyRecordingNeverAssumesAnAnswer() {
+        #expect(AllergyRecording.payload(mode: "unknown", ingredientIDs: ["limonene"]) == AllergyRecording.unknown)
+        #expect(AllergyRecording.payload(mode: "garbage", ingredientIDs: []) == AllergyRecording.unknown)
+        #expect(AllergyRecording.payload(mode: "specific", ingredientIDs: []) == AllergyRecording.unknown)
+        #expect(AllergyRecording.unknown.ingredientIDs == nil)
+    }
+
+    @Test func allergyRecordingBuildsKnownLists() throws {
+        let none = AllergyRecording.payload(mode: "none", ingredientIDs: ["limonene"])
+        #expect(none.status == "known")
+        #expect(none.ingredientIDs == [])
+        let specific = AllergyRecording.payload(mode: "specific", ingredientIDs: ["limonene", "linalool", "limonene"])
+        #expect(specific.status == "known")
+        #expect(specific.ingredientIDs == ["limonene", "linalool"])
+        let data = try JSONEncoder().encode(none)
+        let text = try #require(String(data: data, encoding: .utf8))
+        #expect(text.contains("\"ingredientIDs\":[]"))
+    }
+
+    @Test func personalAnalysisInputCarriesRecordedAllergies() throws {
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let step = RoutineStepItem(stepNumber: 1, title: "Product", subtitle: "", state: .incomplete)
+        let defaulted = PersonalAnalysisInput.make(steps: [step], period: .am, normalizer: normalizer)
+        #expect(defaulted.recordedAllergies.status == "unknown")
+        let recorded = PersonalAnalysisInput.make(
+            steps: [step], period: .am, normalizer: normalizer,
+            allergies: AllergyRecording.payload(mode: "specific", ingredientIDs: ["limonene"])
+        )
+        #expect(recorded.recordedAllergies.status == "known")
+        #expect(recorded.recordedAllergies.ingredientIDs == ["limonene"])
+    }
+
     @Test func manualProductCompletenessIsNeverAssumed() throws {
         let normalizer = try IngredientNormalizer(catalog: .loadBundled())
         let product = ManualProduct(name: "My label", rawIngredientList: "Water, Retinol", ingredients: normalizer.normalize(label: "Water, Retinol"))

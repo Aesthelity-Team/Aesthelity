@@ -18,6 +18,14 @@ struct RoutineAnalysisView: View {
     @State private var result: SavedPersonalAnalysis?
     @State private var message: String?
     @State private var needsSignIn = false
+    // Held only while this screen is open, so one person's choice never carries to another account.
+    @State private var allergyMode = AllergyRecording.modeUnknown
+    @State private var allergyIDs: Set<String> = []
+    @State private var allergyChoices: [CanonicalIngredient] = []
+
+    private var allergyPayload: RecordedAllergiesPayload {
+        AllergyRecording.payload(mode: allergyMode, ingredientIDs: Array(allergyIDs))
+    }
 
     private var currentRoutine: RoutineRecord? {
         guard let routineID else { return nil }
@@ -63,6 +71,30 @@ struct RoutineAnalysisView: View {
                     if (try? ProtectedAPIConfiguration.baseURL()) == nil {
                         Text("Personal analysis is awaiting a secure backend connection. Your routine remains on this device.")
                             .foregroundStyle(.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Allergies for this analysis").font(.headline)
+                        Picker("Allergies", selection: $allergyMode) {
+                            Text("Not recorded").tag(AllergyRecording.modeUnknown)
+                            Text("No known allergies").tag(AllergyRecording.modeNone)
+                            Text("Specific ingredients").tag(AllergyRecording.modeSpecific)
+                        }
+                        .pickerStyle(.menu)
+                        .accessibilityIdentifier("analysis-allergy-mode")
+                        if allergyMode == AllergyRecording.modeSpecific {
+                            DisclosureGroup("Choose ingredients (\(allergyIDs.count) selected)") {
+                                ForEach(allergyChoices) { ingredient in
+                                    Toggle(ingredient.name, isOn: Binding(
+                                        get: { allergyIDs.contains(ingredient.id) },
+                                        set: { isOn in
+                                            if isOn { allergyIDs.insert(ingredient.id) } else { allergyIDs.remove(ingredient.id) }
+                                        }
+                                    ))
+                                }
+                            }
+                        }
+                        Text("Leave this as Not recorded if you are unsure. Without a recorded answer the assessment stays incomplete and cannot show a clear result.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if busy { ProgressView("Contacting the backend…") }
                     if let message { Text(message).accessibilityIdentifier("personal-analysis-message") }
@@ -110,6 +142,11 @@ struct RoutineAnalysisView: View {
             }
         }
         .onChange(of: inputKey) { _, _ in invalidate() }
+        .onChange(of: allergyPayload) { _, _ in invalidate() }
+        .task {
+            allergyChoices = ((try? IngredientAliasCatalog.loadBundled())?.ingredients ?? [])
+                .sorted { $0.name < $1.name }
+        }
         .onChange(of: currentRoutine?.period ?? period) { _, _ in invalidate() }
         .onChange(of: auth.apiSessionRevision) { _, _ in invalidate() }
         .onChange(of: auth.userId) { _, _ in invalidate() }
@@ -129,6 +166,7 @@ struct RoutineAnalysisView: View {
         let key = inputKey
         let selectedSteps = currentSteps
         let selectedPeriod = currentRoutine?.period ?? period
+        let selectedAllergies = allergyPayload
         let previous = result
         if action != .save { result = nil }
         task = Task { @MainActor in
@@ -136,7 +174,7 @@ struct RoutineAnalysisView: View {
             do {
                 let api = try AccountDataAPI.configured()
                 let normalizer = try IngredientNormalizer(catalog: .loadBundled())
-                let payload = PersonalAnalysisInput.make(steps: selectedSteps, period: selectedPeriod, normalizer: normalizer)
+                let payload = PersonalAnalysisInput.make(steps: selectedSteps, period: selectedPeriod, normalizer: normalizer, allergies: selectedAllergies)
                 let names = Dictionary(uniqueKeysWithValues: selectedSteps.map { ($0.id.uuidString, $0.title) })
                 let value: SavedPersonalAnalysis
                 switch action {

@@ -12,7 +12,12 @@ struct SavedPersonalAnalysis: Codable {
 enum PersonalAnalysisInput {
     /// Snapshot strings are normalized with the active catalog. Old step labels
     /// without ingredient data stay unavailable; nothing substitutes demo inputs.
-    static func make(steps: [RoutineStepItem], period: RoutinePeriod, normalizer: IngredientNormalizer) -> AnalysisRequestPayload {
+    static func make(
+        steps: [RoutineStepItem],
+        period: RoutinePeriod,
+        normalizer: IngredientNormalizer,
+        allergies: RecordedAllergiesPayload = AllergyRecording.unknown
+    ) -> AnalysisRequestPayload {
         let products = steps.map { step -> NormalizedProductIngredients in
             let snapshot = step.product
             let texts = snapshot?.ingredientNames ?? []
@@ -30,7 +35,31 @@ enum PersonalAnalysisInput {
             )
         }
         return AnalysisRequestPayload(contractVersion: 1, period: period.rawValue.lowercased(),
-                                      recordedAllergies: RecordedAllergiesPayload(status: "unknown", ingredientIDs: nil),
+                                      recordedAllergies: allergies,
                                       products: products)
+    }
+}
+
+/// What the person chose to record as allergies for an analysis.
+/// Nothing is assumed: anything not explicitly chosen stays "unknown", which the
+/// backend treats as incomplete and never as an empty allergy list.
+enum AllergyRecording {
+    static let modeUnknown = "unknown"
+    static let modeNone = "none"
+    static let modeSpecific = "specific"
+
+    static let unknown = RecordedAllergiesPayload(status: "unknown", ingredientIDs: nil)
+
+    static func payload(mode: String, ingredientIDs: [String]) -> RecordedAllergiesPayload {
+        switch mode {
+        case modeNone:
+            return RecordedAllergiesPayload(status: "known", ingredientIDs: [])
+        case modeSpecific:
+            let ids = Array(Set(ingredientIDs)).sorted()
+            // Choosing "specific" without picking any ingredient says nothing yet.
+            return ids.isEmpty ? unknown : RecordedAllergiesPayload(status: "known", ingredientIDs: ids)
+        default:
+            return unknown
+        }
     }
 }
