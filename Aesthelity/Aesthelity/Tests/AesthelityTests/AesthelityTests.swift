@@ -1883,6 +1883,54 @@ struct AccountDataAPITests {
         #expect(input.recordedAllergies.ingredientIDs == nil)
     }
 
+    @Test func recordedAllergensNormalizeConservatively() {
+        #expect(RecordedAllergens(mode: .specific, ingredientIDs: []) == .notRecorded)
+        #expect(RecordedAllergens(mode: .noneKnown, ingredientIDs: ["limonene"]).ingredientIDs == [])
+        let specific = RecordedAllergens(mode: .specific, ingredientIDs: ["linalool", "limonene", "limonene"])
+        #expect(specific.ingredientIDs == ["limonene", "linalool"])
+        #expect(specific.analysisPayload.status == "known")
+        #expect(RecordedAllergens.notRecorded.analysisPayload == AllergyRecording.unknown)
+        #expect(RecordedAllergens(mode: .noneKnown, ingredientIDs: []).analysisPayload.ingredientIDs == [])
+    }
+
+    @Test func profilesSavedBeforeAllergensExistDecodeAsNotRecorded() throws {
+        let json = #"{"schemaVersion":1,"concerns":[],"avoidedIngredients":[],"setupStatus":"completed"}"#
+        let profile = try JSONDecoder().decode(SkinProfile.self, from: Data(json.utf8))
+        #expect(profile.ingredientAllergens == .notRecorded)
+    }
+
+    @Test func unrecognizedAllergenModeIsNeverReadAsNoAllergies() throws {
+        let json = #"{"mode":"all-clear","ingredientIDs":["limonene"]}"#
+        let decoded = try JSONDecoder().decode(RecordedAllergens.self, from: Data(json.utf8))
+        #expect(decoded == .notRecorded)
+    }
+
+    @Test func allergensSurviveEncodeAndDecode() throws {
+        let profile = SkinProfile(
+            ingredientAllergens: RecordedAllergens(mode: .specific, ingredientIDs: ["limonene"]),
+            setupStatus: .completed
+        )
+        let decoded = try JSONDecoder().decode(SkinProfile.self, from: JSONEncoder().encode(profile))
+        #expect(decoded.ingredientAllergens.mode == .specific)
+        #expect(decoded.ingredientAllergens.ingredientIDs == ["limonene"])
+    }
+
+    @Test func draftSubmitCarriesAllergensAndKeepsOldAvoidList() throws {
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let avoided = normalizer.normalize(["Fragrance"])
+        var draft = SkinProfileDraft()
+        draft.allergenMode = .specific
+        draft.allergenIDs = ["limonene"]
+        draft.preservedAvoidedIngredients = avoided
+        guard case .completed(let profile) = draft.submit(using: normalizer) else {
+            Issue.record("Draft should submit")
+            return
+        }
+        #expect(profile.ingredientAllergens.mode == .specific)
+        #expect(profile.ingredientAllergens.ingredientIDs == ["limonene"])
+        #expect(profile.avoidedIngredients == avoided)
+    }
+
     @Test func allergyRecordingNeverAssumesAnAnswer() {
         #expect(AllergyRecording.payload(mode: "unknown", ingredientIDs: ["limonene"]) == AllergyRecording.unknown)
         #expect(AllergyRecording.payload(mode: "garbage", ingredientIDs: []) == AllergyRecording.unknown)

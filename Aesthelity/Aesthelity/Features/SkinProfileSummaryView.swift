@@ -34,6 +34,39 @@ extension SkinProfile {
     }
 }
 
+/// Lets a person record allergens by choosing from catalog ingredients, so every
+/// recorded allergen is a known ingredient the analysis can check.
+struct AllergenSelectionView: View {
+    @Binding var mode: RecordedAllergens.Mode
+    @Binding var ingredientIDs: Set<String>
+    let choices: [CanonicalIngredient]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Ingredient allergens", selection: $mode) {
+                Text("Not recorded").tag(RecordedAllergens.Mode.notRecorded)
+                Text("No known allergens").tag(RecordedAllergens.Mode.noneKnown)
+                Text("Specific ingredients").tag(RecordedAllergens.Mode.specific)
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("allergen-mode")
+            if mode == .specific {
+                DisclosureGroup("Choose ingredients (\(ingredientIDs.count) selected)") {
+                    ForEach(choices) { ingredient in
+                        Toggle(ingredient.name, isOn: Binding(
+                            get: { ingredientIDs.contains(ingredient.id) },
+                            set: { isOn in
+                                if isOn { ingredientIDs.insert(ingredient.id) } else { ingredientIDs.remove(ingredient.id) }
+                            }
+                        ))
+                        .accessibilityIdentifier("allergen-\(ingredient.id)")
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct SkinProfileSummaryView: View {
     let profile: SkinProfile
     private let ingredientLookup = Result { try IngredientNormalizer(catalog: .loadBundled()) }
@@ -43,6 +76,17 @@ struct SkinProfileSummaryView: View {
         return nil
     }
 
+    private var allergenText: String {
+        switch profile.ingredientAllergens.mode {
+        case .notRecorded: return "Not recorded"
+        case .noneKnown: return "No known allergens"
+        case .specific:
+            return profile.ingredientAllergens.ingredientIDs
+                .map { normalizer?.ingredient(withID: $0)?.name ?? $0 }
+                .joined(separator: ", ")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(profile.statusText)
@@ -50,31 +94,14 @@ struct SkinProfileSummaryView: View {
                 .accessibilityIdentifier("profile-summary-status")
             summaryRow("Skin type", value: profile.skinType?.displayName ?? "Not provided", id: "skin-type")
             summaryRow("Concerns", value: profile.concernSummary, id: "concerns")
-            Text("Ingredients you avoid").font(.subheadline.weight(.semibold))
+            Text("Ingredient allergens").font(.subheadline.weight(.semibold))
             if let ingredientLookupError {
                 Text(ingredientLookupError)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("ingredient-lookup-error")
             }
-            if profile.avoidedIngredients.isEmpty {
-                Text("None provided").accessibilityIdentifier("profile-summary-ingredients")
-            }
-            ForEach(Array(profile.avoidedIngredients.enumerated()), id: \.offset) { index, ingredient in
-                VStack(alignment: .leading, spacing: 4) {
-                    let canonicalName = ingredient.ingredientID.flatMap { normalizer?.ingredient(withID: $0)?.name }
-                    Text(canonicalName ?? ingredient.originalText)
-                        .accessibilityIdentifier("profile-summary-ingredient-\(index)")
-                    if let canonicalName, canonicalName.caseInsensitiveCompare(ingredient.originalText) != .orderedSame {
-                        Text("Entered as \(ingredient.originalText)")
-                            .font(.caption)
-                            .accessibilityIdentifier("profile-summary-original-\(index)")
-                    }
-                    if let warning = ingredient.warning {
-                        Text(warning.message).font(.caption).foregroundStyle(Constants.semanticInkSecondary)
-                    }
-                }
-            }
+            Text(allergenText).accessibilityIdentifier("profile-summary-allergens")
         }
         .font(.subheadline)
         .foregroundStyle(Constants.semanticInkBrand)

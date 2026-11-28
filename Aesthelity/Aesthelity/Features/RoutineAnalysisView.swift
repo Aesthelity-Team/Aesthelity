@@ -10,6 +10,7 @@ struct RoutineAnalysisView: View {
     let onDismiss: () -> Void
     @EnvironmentObject private var products: ManualProductStore
     @ObservedObject private var auth = FirebaseAuthService.shared
+    @EnvironmentObject private var profileStore: SkinProfileStore
     @State private var showDemo = false
     @State private var showSignIn = false
     @State private var task: Task<Void, Never>?
@@ -18,13 +19,20 @@ struct RoutineAnalysisView: View {
     @State private var result: SavedPersonalAnalysis?
     @State private var message: String?
     @State private var needsSignIn = false
-    // Held only while this screen is open, so one person's choice never carries to another account.
-    @State private var allergyMode = AllergyRecording.modeUnknown
-    @State private var allergyIDs: Set<String> = []
-    @State private var allergyChoices: [CanonicalIngredient] = []
-
+    // Allergies come only from the skin profile, so there is one place to set and change them.
     private var allergyPayload: RecordedAllergiesPayload {
-        AllergyRecording.payload(mode: allergyMode, ingredientIDs: Array(allergyIDs))
+        profileStore.profile.ingredientAllergens.analysisPayload
+    }
+
+    private var allergySummary: String {
+        let allergens = profileStore.profile.ingredientAllergens
+        switch allergens.mode {
+        case .notRecorded: return "Ingredient allergens: not recorded. Add them in your skin profile so a clear result is possible."
+        case .noneKnown: return "Ingredient allergens: no known allergens (from your skin profile)."
+        case .specific:
+            let count = allergens.ingredientIDs.count
+            return "Ingredient allergens: \(count) recorded in your skin profile."
+        }
     }
 
     private var currentRoutine: RoutineRecord? {
@@ -62,7 +70,7 @@ struct RoutineAnalysisView: View {
                         }
                     }
                     LayeringGuidanceView(steps: currentSteps, period: currentRoutine?.period ?? period)
-                    Text("Analyze the ingredient details attached to this routine. Missing lists and unverified manual lists remain incomplete. Ingredient-avoidance preferences are not treated as confirmed allergies.")
+                    Text("Analyze the ingredient details attached to this routine. Missing lists and unverified manual lists remain incomplete. Ingredient allergens come from your skin profile.")
                         .font(.subheadline).foregroundStyle(.secondary)
                     if currentSteps.contains(where: { $0.product?.provenance == "Fictional demo catalog" }) {
                         Text("This routine contains fictional catalog products. Findings for those products are illustrative.")
@@ -72,30 +80,9 @@ struct RoutineAnalysisView: View {
                         Text("Personal analysis is awaiting a secure backend connection. Your routine remains on this device.")
                             .foregroundStyle(.secondary)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Allergies for this analysis").font(.headline)
-                        Picker("Allergies", selection: $allergyMode) {
-                            Text("Not recorded").tag(AllergyRecording.modeUnknown)
-                            Text("No known allergies").tag(AllergyRecording.modeNone)
-                            Text("Specific ingredients").tag(AllergyRecording.modeSpecific)
-                        }
-                        .pickerStyle(.menu)
-                        .accessibilityIdentifier("analysis-allergy-mode")
-                        if allergyMode == AllergyRecording.modeSpecific {
-                            DisclosureGroup("Choose ingredients (\(allergyIDs.count) selected)") {
-                                ForEach(allergyChoices) { ingredient in
-                                    Toggle(ingredient.name, isOn: Binding(
-                                        get: { allergyIDs.contains(ingredient.id) },
-                                        set: { isOn in
-                                            if isOn { allergyIDs.insert(ingredient.id) } else { allergyIDs.remove(ingredient.id) }
-                                        }
-                                    ))
-                                }
-                            }
-                        }
-                        Text("Leave this as Not recorded if you are unsure. Without a recorded answer the assessment stays incomplete and cannot show a clear result.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                    Text(allergySummary)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("analysis-allergen-summary")
                     if busy { ProgressView("Contacting the backend…") }
                     if let message { Text(message).accessibilityIdentifier("personal-analysis-message") }
                     if needsSignIn || auth.userId == nil || auth.isAnonymous {
@@ -143,10 +130,6 @@ struct RoutineAnalysisView: View {
         }
         .onChange(of: inputKey) { _, _ in invalidate() }
         .onChange(of: allergyPayload) { _, _ in invalidate() }
-        .task {
-            allergyChoices = ((try? IngredientAliasCatalog.loadBundled())?.ingredients ?? [])
-                .sorted { $0.name < $1.name }
-        }
         .onChange(of: currentRoutine?.period ?? period) { _, _ in invalidate() }
         .onChange(of: auth.apiSessionRevision) { _, _ in invalidate() }
         .onChange(of: auth.userId) { _, _ in invalidate() }

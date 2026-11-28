@@ -162,7 +162,9 @@ public struct StartupFlowView: View {
             guard !loadedDraft else { return }
             draft = SkinProfileDraft(skinType: profileStore.profile.skinType,
                                      concerns: profileStore.profile.concerns,
-                                     avoidedIngredientInputs: profileStore.profile.avoidedIngredients.map(\.originalText))
+                                     allergenMode: profileStore.profile.ingredientAllergens.mode,
+                                     allergenIDs: Set(profileStore.profile.ingredientAllergens.ingredientIDs),
+                                     preservedAvoidedIngredients: profileStore.profile.avoidedIngredients)
             loadedDraft = true
         }
         .alert("Profile could not be saved", isPresented: Binding(
@@ -1173,6 +1175,7 @@ struct OnboardingConcernsView: View {
     var onSkip: () -> Void
     var onSignIn: (() -> Void)? = nil
     @FocusState private var focusedEntry: Int?
+    @State private var allergenChoices: [CanonicalIngredient] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1213,16 +1216,11 @@ struct OnboardingConcernsView: View {
                             }
                         }
                     }
-                    Text("Ingredients you avoid").font(.headline)
-                    Text("These are your preferences, not recorded allergies. Add one ingredient per entry.")
+                    Text("Ingredient allergens").font(.headline)
+                    Text("Only ingredients you choose here are treated as recorded allergies. If you are unsure, leave this as Not recorded: an unanswered question keeps an analysis incomplete instead of showing a clear result.")
                         .font(.caption).foregroundStyle(Color(hex: "#625478"))
-                    ForEach(draft.avoidedIngredientInputs.indices, id: \.self) { index in
-                        ingredientEntry(index)
-                    }
-                    Button("Add ingredient", systemImage: "plus") {
-                        draft.avoidedIngredientInputs.append("")
-                    }
-                    .accessibilityIdentifier("add-ingredient")
+                    AllergenSelectionView(mode: $draft.allergenMode, ingredientIDs: $draft.allergenIDs,
+                                          choices: allergenChoices)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 20)
@@ -1242,6 +1240,12 @@ struct OnboardingConcernsView: View {
         }
         .foregroundStyle(Color(hex: "#1A1628"))
         .buttonStyle(.plain)
+        .onAppear {
+            if allergenChoices.isEmpty {
+                allergenChoices = ((try? IngredientAliasCatalog.loadBundled())?.ingredients ?? [])
+                    .sorted { $0.name < $1.name }
+            }
+        }
     }
 
     private func choice(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {

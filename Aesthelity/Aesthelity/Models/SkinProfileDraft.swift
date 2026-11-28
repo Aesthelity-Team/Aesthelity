@@ -8,6 +8,10 @@ struct SkinProfileDraft: Equatable {
     var concerns: Set<SkinProfile.Concern> = []
     /// One ingredient per entry; an empty array means no avoidance preferences.
     var avoidedIngredientInputs: [String] = []
+    var allergenMode: RecordedAllergens.Mode = .notRecorded
+    var allergenIDs: Set<String> = []
+    /// Older avoid-list entries are kept as saved when the screen no longer edits them.
+    var preservedAvoidedIngredients: [NormalizedIngredient] = []
 
     struct IngredientInputError: Equatable {
         enum Reason: Equatable {
@@ -75,17 +79,23 @@ struct SkinProfileDraft: Equatable {
 
         var seenIDs = Set<String>()
         var seenUnresolvedKeys = Set<String>()
-        let ingredients = normalizer.normalize(inputs).filter { ingredient in
-            if let id = ingredient.ingredientID {
-                return seenIDs.insert(id).inserted
+        let ingredients: [NormalizedIngredient]
+        if inputs.isEmpty {
+            ingredients = preservedAvoidedIngredients
+        } else {
+            ingredients = normalizer.normalize(inputs).filter { ingredient in
+                if let id = ingredient.ingredientID {
+                    return seenIDs.insert(id).inserted
+                }
+                return seenUnresolvedKeys.insert(IngredientNormalizer.key(for: ingredient.originalText)).inserted
             }
-            return seenUnresolvedKeys.insert(IngredientNormalizer.key(for: ingredient.originalText)).inserted
         }
 
         return .completed(SkinProfile(
             skinType: skinType,
             concerns: concerns,
             avoidedIngredients: ingredients,
+            ingredientAllergens: RecordedAllergens(mode: allergenMode, ingredientIDs: Array(allergenIDs)),
             setupStatus: .completed
         ))
     }
