@@ -58,7 +58,7 @@ The explainer (`explanations.py`) runs separately, after the analysis, to write 
 ## How an analysis uses the ingredient library
 
 1. Each ingredient gets a key from the official list, so aliases share one entry.
-2. The library (Firestore `ingredientKnowledge`) is checked first. A note under 30 days old is reused with no web search.
+2. The library is checked first: the `research` field on the ingredient's own document in Firestore `ingredients` (for example `ingredients/glycolic-acid`). A note under 30 days old is reused with no web search.
 3. Only ingredients with no fresh note are researched (up to 6 per analysis, most active first), and the new note replaces the old one.
 4. Plain code picks the stored facts that apply: an interaction when both ingredients are in the routine in different products, a skin-fit fact when it names the person's skin type or concern.
 5. Only facts marked "caution" become findings. A routine with nothing specific to flag stays green ("No recorded conflicts", never a safety guarantee).
@@ -77,6 +77,13 @@ The explainer (`explanations.py`) runs separately, after the analysis, to write 
 | `AESTHELITY_NOTES_DOMAINS` | Trusted sites, comma separated (`*` for any) | built-in list |
 | `AESTHELITY_BEST_GUESS=0` | Turns off best-guess label reading | on |
 | `AESTHELITY_RECOGNIZED_MODE=0` | Turns off the recognized-ingredient tier (ingredients on the full official list that no approved rule covers no longer keep a result gray) | on |
+| `AESTHELITY_NAME_CLEANUP=0` | Turns off reading messy label names another way (a stuck-on percentage, accents, a name split by a dash, a comma split in a chemical name). A cleaned name must still match an official name exactly, and a slash only counts when every part is the same ingredient | on |
+
+Everything about one ingredient lives on its document in `ingredients/<id>`: its names and aliases, its `research` notes and sources, and its plain-language `explanation` with the skin-type notes. Older notes in `ingredientKnowledge` and `ingredientExplanations` are still read, and nothing new is written there unless an ingredient has no document. Re-running the ingredient importer keeps these fields (it merges instead of replacing).
+
+To see which ingredient names on your real products are not recognized yet, run `python -m Backend.agent.unmatched_report` (read-only; add `--csv unmatched.csv` for the full list). It also shows names that a safe cleanup fixes (a comma split in two, a percentage stuck on, accents, two names joined with a slash or "and"), and lists close matches for likely misspellings. Those suggestions are for a person to confirm and are never saved automatically.
+
+Everyday names and common misspellings the official list does not have ("Shea Butter", "XANTHAM GUM") go in `Backend/data/extra_aliases.json`. The file ships with a proposed list and does nothing until a teammate reviews it and fills in `reviewedBy`. Ingredients in the approved catalog cannot be listed there, and a name already used by another ingredient is skipped.
 
 Web search is on by default for Console organizations. If research never finds anything, check that an admin has not turned it off at Settings > Capabilities in the Claude Console.
 

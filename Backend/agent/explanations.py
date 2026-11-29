@@ -35,6 +35,7 @@ from Backend.agent.matching import RISKY_FUNCTIONS, RISKY_NAME
 
 PROMPT_VERSION = playbook.load("explain").version
 COLLECTION = "ingredientExplanations"
+INGREDIENTS = "ingredients"
 MAX_INGREDIENTS = 300
 CHUNK_SIZE = 30
 MAX_PARALLEL_CALLS = 4
@@ -188,18 +189,31 @@ class InMemoryExplanationCache:
 
 
 class FirestoreExplanationCache:
-    """Shared cache. Any read/write failure is a cache miss, never an error for the user."""
+    """Shared cache. Any read/write failure is a cache miss, never an error for the user.
+
+    An explanation is saved on its own ingredient document, `ingredients/<id>`, in a field
+    called `explanation`. Older explanations in `ingredientExplanations` are still read.
+    """
 
     def __init__(self, db: Any):
         self.db = db
+
+    def _read(self, ingredient_id: str) -> dict[str, Any] | None:
+        snapshot = self.db.collection(INGREDIENTS).document(ingredient_id).get()
+        if snapshot.exists:
+            note = (snapshot.to_dict() or {}).get("explanation")
+            if isinstance(note, dict) and note:
+                return note
+        legacy = self.db.collection(COLLECTION).document(ingredient_id).get()
+        return (legacy.to_dict() or {}) if legacy.exists else None
 
     def get_many(self, ids: list[str]) -> dict[str, dict[str, Any]]:
         found: dict[str, dict[str, Any]] = {}
         for ingredient_id in ids:
             try:
-                snapshot = self.db.collection(COLLECTION).document(ingredient_id).get()
-                if snapshot.exists:
-                    found[ingredient_id] = snapshot.to_dict() or {}
+                note = self._read(ingredient_id)
+                if note:
+                    found[ingredient_id] = note
             except Exception:
                 continue
         return found
@@ -207,10 +221,17 @@ class FirestoreExplanationCache:
     def put_many(self, entries: Mapping[str, Mapping[str, Any]]) -> None:
         for ingredient_id, value in entries.items():
             try:
-                document = self.db.collection(COLLECTION).document(ingredient_id)
-                snapshot = document.get()
-                existing = (snapshot.to_dict() or {}) if snapshot.exists else None
-                document.set(merge_entry(existing, value))
+                merged = merge_entry(self._read(ingredient_id), value)
+            except Exception:
+                merged = dict(value)
+            try:
+                # update() never creates a document, so a missing ingredient is not given a stub
+                self.db.collection(INGREDIENTS).document(ingredient_id).update({"explanation": merged})
+                continue
+            except Exception:
+                pass
+            try:
+                self.db.collection(COLLECTION).document(ingredient_id).set(merged)
             except Exception:
                 continue
 

@@ -1,0 +1,205 @@
+{
+  "_readme": "Proposed extra names for ingredients on the full official list. NOTHING here is used until reviewedBy is filled in. Review each row, delete any you disagree with, then put your name in reviewedBy. Ingredients in the approved catalog are not allowed here.",
+  "reviewedBy": "",
+  "aliases": [
+    {
+      "id": "helianthus-annuus-seed-oil",
+      "names": [
+        "Helianthus Annus Seed Oil",
+        "Sunflower Seed Oil"
+      ],
+      "why": "Misspelling of the botanical name, and the common name"
+    },
+    {
+      "id": "alpha-isomethyl-ionone",
+      "names": [
+        "Alpha-Isomethyl lonone"
+      ],
+      "why": "Lowercase L typed for the letter I"
+    },
+    {
+      "id": "cetearyl-alcohol",
+      "names": [
+        "Cetostearyl Alcohol",
+        "Ceto Stearyl Alcohol"
+      ],
+      "why": "Everyday name for cetearyl alcohol"
+    },
+    {
+      "id": "ci-16035",
+      "names": [
+        "Cl 16035"
+      ],
+      "why": "Lowercase L typed for the letter I"
+    },
+    {
+      "id": "gardenia-taitensis-flower-extract",
+      "names": [
+        "Gardenia Tahitensis Flower Extract"
+      ],
+      "why": "Botanical spelling of the same plant"
+    },
+    {
+      "id": "xanthan-gum",
+      "names": [
+        "XANTHAM GUM"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "caprylyl-glycol",
+      "names": [
+        "Caeprylyl Glycol"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "ginkgo-biloba-leaf-extract",
+      "names": [
+        "ginkgo bilboa leaf extract"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "hydrogenated-microcrystalline-wax",
+      "names": [
+        "hydrogenated microcristalline wax"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "butylphenyl-methylpropional",
+      "names": [
+        "butylphenyl methylproponal"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "ethylhexyl-salicylate",
+      "names": [
+        "Ethylheyxyl Salicylate",
+        "ETHYLHEXY SALICYLATE"
+      ],
+      "why": "Misspellings"
+    },
+    {
+      "id": "galactoarabinan",
+      "names": [
+        "Galactoarabian"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "carnosine",
+      "names": [
+        "Camosine"
+      ],
+      "why": "The letters r and n typed as m"
+    },
+    {
+      "id": "butyl-methoxydibenzoylmethane",
+      "names": [
+        "Butyl Methoxydibenzoylmethan"
+      ],
+      "why": "Missing final letter"
+    },
+    {
+      "id": "bis-ethylhexyloxyphenol-methoxyphenyl-triazine",
+      "names": [
+        "Bis-Ethylheyxloexyphenol Methophenyl Triazine"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "diethylamino-hydroxybenzoyl-hexyl-benzoate",
+      "names": [
+        "Dethylamino Hydroxybenzoyl Hexl Benzoate"
+      ],
+      "why": "Misspelling"
+    },
+    {
+      "id": "butyrospermum-parkii-butter",
+      "names": [
+        "Shea Butter"
+      ],
+      "why": "Common name of Butyrospermum Parkii Butter"
+    },
+    {
+      "id": "glycine-soja-oil",
+      "names": [
+        "Soybean Oil"
+      ],
+      "why": "Common name of Glycine Soja Oil"
+    },
+    {
+      "id": "prunus-amygdalus-dulcis-oil",
+      "names": [
+        "Sweet Almond Oil"
+      ],
+      "why": "Common name"
+    },
+    {
+      "id": "prunus-armeniaca-kernel-oil",
+      "names": [
+        "Apricot Kernel Oil"
+      ],
+      "why": "Common name"
+    },
+    {
+      "id": "olea-europaea-fruit-oil",
+      "names": [
+        "Olive Fruit Oil"
+      ],
+      "why": "Common name"
+    },
+    {
+      "id": "oryza-sativa-bran-oil",
+      "names": [
+        "Rice Bran Oil"
+      ],
+      "why": "Common name"
+    },
+    {
+      "id": "paraffinum-liquidum",
+      "names": [
+        "Liquid paraffin"
+      ],
+      "why": "Common name of Paraffinum Liquidum"
+    },
+    {
+      "id": "cocos-nucifera-oil",
+      "names": [
+        "Coconut Oil"
+      ],
+      "why": "Common name"
+    },
+    {
+      "id": "ci-42090",
+      "names": [
+        "Blue 1"
+      ],
+      "why": "FD&C Blue No. 1 is CI 42090. Check that no lake form is meant"
+    },
+    {
+      "id": "ci-14700",
+      "names": [
+        "Red 4"
+      ],
+      "why": "D&C Red No. 4 is CI 14700. Check that no lake form is meant"
+    },
+    {
+      "id": "kojic-dipalmitate",
+      "names": [
+        "Kojic Acid Dipalmitate"
+      ],
+      "why": "Everyday name"
+    },
+    {
+      "id": "argania-spinosa-kernel-oil",
+      "names": [
+        "Argania Spinosa Oil"
+      ],
+      "why": "Argan oil is pressed from the kernel. Check this one"
+    }
+  ]
+}

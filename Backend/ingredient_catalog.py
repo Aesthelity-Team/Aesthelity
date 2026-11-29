@@ -25,6 +25,7 @@ import gzip
 import hashlib
 import io
 import json
+import os
 import re
 import unicodedata
 from collections import defaultdict
@@ -33,6 +34,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+from Backend.ingredient_cleanup import _squash, prepare, safe_candidates, slash_parts
 
 
 SOURCE_NAME = "EU CosIng"
@@ -542,6 +545,18 @@ class ReferenceIndex:
                 self.ambiguous[name_key(name)] = list(term["candidateIDs"])
         self.stats = dict(catalog.get("stats", {}))
 
+    def squashed_lookup(self, text: str) -> list[str]:
+        """Ids whose official name is the same once spaces, hyphens, accents and case are ignored."""
+
+        index = self.__dict__.get("_squashed")
+        if index is None:
+            index = defaultdict(set)
+            for key, ingredient_id in self.owner.items():
+                index[_squash(key)].add(ingredient_id)
+            self._squashed = index
+        found = index.get(_squash(text), set())
+        return sorted(found) if len(found) == 1 else []
+
     def lookup(self, text: str) -> tuple[str, list[str], str | None]:
         """Return (kind, ids, matchedOn) with kind in resolved/ambiguous/unknown."""
 
@@ -565,8 +580,11 @@ class ReferenceIndex:
 def build_reference_index(
     approved_catalog: Mapping[str, Any], source_path: str | Path = DATA_PATH
 ) -> ReferenceIndex:
+    from Backend.ingredient_extra_aliases import apply_extra_aliases
+
     meta, rows = load_source(source_path)
     catalog = build_catalog(rows, approved_catalog, version=_version_from_meta(meta))
+    apply_extra_aliases(catalog)  # reviewed everyday names and misspellings; does nothing until reviewed
     return ReferenceIndex(catalog, meta)
 
 
@@ -605,6 +623,11 @@ def firestore_alias_lookup(db: Any, key: str) -> list[str]:
     return sorted({snapshot.id for snapshot in query.stream()})
 
 
+def name_cleanup_enabled() -> bool:
+    """Cleaned readings of unrecognized names. On by default; AESTHELITY_NAME_CLEANUP=0 turns it off."""
+    return os.environ.get("AESTHELITY_NAME_CLEANUP", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
 def resolve_ingredient_texts(
     texts: Any,
     approved_catalog: Mapping[str, Any],
@@ -638,7 +661,7 @@ def resolve_ingredient_texts(
 
     budget = [max_firestore_lookups]
 
-    def lookup(text: str) -> tuple[str, list[str], str | None, str | None]:
+    def lookup(text: str, use_db: bool = True) -> tuple[str, list[str], str | None, str | None]:
         key = name_key(text)
         kind, ids, matched_on, source = "unknown", [], None, None
         if not key:
@@ -650,7 +673,7 @@ def resolve_ingredient_texts(
         elif reference is not None:
             kind, ids, matched_on = reference.lookup(text)
             source = "reference-catalog" if kind != "unknown" else None
-        if kind == "unknown" and key and db is not None and budget[0] > 0:
+        if kind == "unknown" and key and use_db and db is not None and budget[0] > 0:
             budget[0] -= 1
             try:
                 found = firestore_alias_lookup(db, key)
@@ -661,6 +684,35 @@ def resolve_ingredient_texts(
             elif len(found) > 1:
                 kind, ids, matched_on, source = "ambiguous", found[:MAX_AMBIGUOUS_CANDIDATES], "name", "firestore"
         return kind, ids, matched_on, source
+
+    ambiguous_squashed = {_squash(key) for key in approved_ambiguous}
+    if reference is not None:
+        ambiguous_squashed |= {_squash(key) for key in reference.ambiguous}
+    cleanup_on = name_cleanup_enabled()
+
+    def cleaned_lookup(text: str) -> tuple[str, list[str], str | None, str | None] | None:
+        """Another reading of an unrecognized name that matches one official name exactly.
+
+        Only spelling is changed (a percentage, accents, a split dash, a comma split in a chemical
+        name, spacing). For "A / B" every part must resolve to the same ingredient, so a name is
+        never ignored. A name the team marked ambiguous is never settled this way.
+        """
+        for rule, cleaned in safe_candidates(text):
+            if _squash(cleaned) in ambiguous_squashed:
+                continue
+            kind, ids, _, source = lookup(cleaned, use_db=False)
+            if kind == "resolved":
+                return kind, ids, f"cleaned: {rule}", source
+        parts = slash_parts(text)
+        if parts:
+            results = [lookup(part, use_db=False) for part in parts]
+            if all(result[0] == "resolved" for result in results) and len({result[1][0] for result in results}) == 1:
+                return results[0][0], results[0][1], "cleaned: two names for the same ingredient joined with a slash", results[0][3]
+        if reference is not None and _squash(text) not in ambiguous_squashed:
+            ids = reference.squashed_lookup(prepare(text, cut_sentences=False)[0])
+            if ids:
+                return "resolved", ids, "cleaned: same name with different spacing, hyphens or accents", "reference-catalog"
+        return None
 
     rows: list[dict[str, Any]] = []
     for index, text in enumerate(texts):
@@ -681,6 +733,10 @@ def resolve_ingredient_texts(
                 ):
                     kind, ids = "ambiguous", sorted({*ids, *inner_result[1]})
                 matched_on = f"{matched_on}-without-parenthetical"
+        if kind == "unknown" and cleanup_on and name_key(text):
+            cleaned = cleaned_lookup(text)
+            if cleaned is not None:
+                kind, ids, matched_on, source = cleaned
         rows.append(_row(index, text, kind, ids, matched_on, source, approved_ids, reference))
     return rows
 

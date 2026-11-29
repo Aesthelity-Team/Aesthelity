@@ -177,7 +177,7 @@ def write_documents(db: Any, writes: list[tuple[str, str, dict[str, Any]]], *, t
             body = dict(payload)
             if timestamp is not None:
                 body["updatedAt"] = timestamp
-            batch.set(db.collection(collection).document(document_id), body)
+            batch.set(db.collection(collection).document(document_id), body, merge=True)  # keeps research/explanation fields
         batch.commit()
         committed += 1
         print(f"  committed batch {committed} ({min(start + batch_size, len(writes))}/{len(writes)})", flush=True)
