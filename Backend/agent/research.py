@@ -44,7 +44,6 @@ from Backend.agent.verify_product_lists import fetch_page_text, make_post
 from Backend.ingredient_catalog import name_key
 
 COLLECTION = "ingredientKnowledge"
-INGREDIENTS = "ingredients"
 DEFAULT_MODEL = "claude-haiku-5-5"
 WEB_SEARCH_TOOL = "web_search_20250305"
 MAX_TURNS = 6
@@ -448,47 +447,23 @@ class InMemoryStore:
 
 
 class FirestoreStore:
-    """Any failure is a cache miss, never an error for the person.
-
-    A researched ingredient is saved on its own document, `ingredients/<id>`, in a field
-    called `research`, so everything about one ingredient is in one place. Other kinds of
-    notes (unidentified names, label guesses) stay in `ingredientKnowledge`.
-    """
+    """Any failure is a cache miss, never an error for the person."""
 
     def __init__(self, db: Any):
         self.db = db
-
-    @staticmethod
-    def _ingredient_id(key: str) -> str | None:
-        return key[len("ref-"):] if key.startswith("ref-") and len(key) > len("ref-") else None
 
     def get_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
         found: dict[str, dict[str, Any]] = {}
         for key in keys:
             try:
-                ingredient_id = self._ingredient_id(key)
-                if ingredient_id:
-                    snapshot = self.db.collection(INGREDIENTS).document(ingredient_id).get()
-                    note = (snapshot.to_dict() or {}).get("research") if snapshot.exists else None
-                    if isinstance(note, dict) and note:
-                        found[key] = note
-                        continue
                 snapshot = self.db.collection(COLLECTION).document(key).get()
-                if snapshot.exists and snapshot.to_dict():
-                    found[key] = snapshot.to_dict()
+                if snapshot.exists:
+                    found[key] = snapshot.to_dict() or {}
             except Exception:
                 continue
         return found
 
     def put(self, key: str, doc: dict[str, Any]) -> None:
-        ingredient_id = self._ingredient_id(key)
-        if ingredient_id:
-            try:
-                # update() never creates a document, so a missing ingredient is not given a stub
-                self.db.collection(INGREDIENTS).document(ingredient_id).update({"research": doc})
-                return
-            except Exception:
-                pass
         try:
             self.db.collection(COLLECTION).document(key).set(doc)  # replaces any older note
         except Exception:

@@ -250,8 +250,7 @@ class FakeBatch:
     def __init__(self, db):
         self.db, self.sets = db, []
 
-    def set(self, reference, payload, merge=False):
-        self.merge = merge
+    def set(self, reference, payload):
         self.sets.append((reference, payload))
 
     def commit(self):
