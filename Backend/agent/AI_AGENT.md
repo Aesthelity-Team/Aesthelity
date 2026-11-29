@@ -34,7 +34,7 @@ The AI is held to these rules:
 ## How to run it
 
 1. Web search is on by default. If research never finds anything, check an admin has not turned it off at Settings > Capabilities in the [Claude Console](https://platform.claude.com/settings/capabilities).
-2. Put these in the gitignored `Backend/.env` (never commit it):
+2. Copy `.env.example` to `Backend/.env` (gitignored, never commit it) and fill in at least these:
 
    ```
    AESTHELITY_AI_PROVIDER=anthropic
@@ -66,6 +66,7 @@ The result screen now leads with one sentence verdict, then up to three "what to
 | `AESTHELITY_RESEARCH_MAX_INGREDIENTS` | New ingredients researched per analysis | 6 |
 | `AESTHELITY_NOTES_DOMAINS` | Comma-separated trusted sites. `*` removes the limit. | Built-in list (PubMed, AAD, DermNet NZ, FDA and others) |
 | `AESTHELITY_BEST_GUESS=0` | Turns off best-guess label reading | On |
+| `AESTHELITY_RECOGNIZED_MODE=0` | Turns off the recognized-ingredient tier (ingredients on the full official list with no approved rule) | On |
 
 Known limits:
 

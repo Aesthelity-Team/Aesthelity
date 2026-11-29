@@ -3,7 +3,7 @@
 Two steps. Both only ever remove an ingredient's own "unverified" gap; neither creates a
 finding or calls anything safe.
 
-1. Recognized tier (opt-in, AESTHELITY_RECOGNIZED_MODE=1). An ingredient that the full
+1. Recognized tier (on by default, AESTHELITY_RECOGNIZED_MODE=0 turns it off). An ingredient that the full
    CosIng list recognizes exactly, and that is not skin-active, cannot trigger an approved
    rule, so it no longer keeps the result gray by itself.
 2. Best guess (on by default, AESTHELITY_BEST_GUESS=0 turns it off). Label text that was
@@ -45,7 +45,7 @@ SUMMARY_NOTE = " {n} ingredient{s} recognized by the full ingredient catalog but
 
 def recognized_mode_enabled() -> bool:
     load_backend_env()
-    return os.environ.get("AESTHELITY_RECOGNIZED_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+    return os.environ.get("AESTHELITY_RECOGNIZED_MODE", "1").strip().lower() not in {"0", "false", "off", "no"}
 
 
 def _is_risky(record: Mapping[str, Any], text: str) -> bool:

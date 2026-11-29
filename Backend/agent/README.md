@@ -76,7 +76,7 @@ The explainer (`explanations.py`) runs separately, after the analysis, to write 
 | `AESTHELITY_RESEARCH_MAX_INGREDIENTS` | New ingredients researched per analysis | 6 |
 | `AESTHELITY_NOTES_DOMAINS` | Trusted sites, comma separated (`*` for any) | built-in list |
 | `AESTHELITY_BEST_GUESS=0` | Turns off best-guess label reading | on |
-| `AESTHELITY_RECOGNIZED_MODE=1` | Turns on the recognized-ingredient tier | off |
+| `AESTHELITY_RECOGNIZED_MODE=0` | Turns off the recognized-ingredient tier (ingredients on the full official list that no approved rule covers no longer keep a result gray) | on |
 
 Web search is on by default for Console organizations. If research never finds anything, check that an admin has not turned it off at Settings > Capabilities in the Claude Console.
 
