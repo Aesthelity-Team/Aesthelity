@@ -11,7 +11,7 @@ import json
 import os
 from typing import Any, Protocol
 
-from Backend.ai_normalization import (
+from Backend.agent.ai_normalization import (
     OpenRouterNormalizationProvider,
     ProviderError,
 )

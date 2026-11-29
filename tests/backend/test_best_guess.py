@@ -8,11 +8,11 @@ from pathlib import Path
 
 from analysis_engine.ai_analysis import analyze_normalized_routine
 from Backend.analysis_api import _public_analysis_body
-from Backend.best_guess import apply_best_guess_tier, candidates_for
+from Backend.agent.matching import apply_best_guess_tier, candidates_for
 from Backend.ingredient_catalog import load_reference_index
-from Backend.recognized_ingredients import apply_no_rule_tier
+from Backend.agent.matching import apply_no_rule_tier
 from test_anthropic_provider import CANONICAL, REFERENCES
-from test_recognized_ingredients import NO_FINDINGS, BUNDLED, StubProvider, normalization
+from test_matching import NO_FINDINGS, BUNDLED, StubProvider, normalization
 
 
 class StubGuesser:

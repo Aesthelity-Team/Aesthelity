@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from Backend.analysis_api import APIHandler
-from Backend.ai_normalization import coverage_for_rows, ground_ai_suggestions
+from Backend.agent.ai_normalization import coverage_for_rows, ground_ai_suggestions
 from Backend.ingredient_catalog import ReferenceIndex, build_catalog, parse_cosing_csv
 from Backend.ingredient_persistence import (
     FakeFirestore,

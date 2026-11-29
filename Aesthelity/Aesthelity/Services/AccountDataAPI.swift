@@ -123,11 +123,11 @@ struct AccountDataAPI {
         return response
     }
 
-    func explainIngredients(products: [IngredientExplanationProductPayload]) async throws -> IngredientExplanationsResponse {
+    func explainIngredients(products: [IngredientExplanationProductPayload], skin: ExplanationSkin? = nil, flagged: [String]? = nil) async throws -> IngredientExplanationsResponse {
         try checkSession()
         let response = try await client.post(
             ["api", "v1", "ingredient-explanations"],
-            body: IngredientExplanationsPayload(products: products),
+            body: IngredientExplanationsPayload(products: products, skin: skin, flagged: flagged),
             as: IngredientExplanationsResponse.self
         )
         try checkSession()

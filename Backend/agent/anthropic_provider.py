@@ -36,18 +36,18 @@ from analysis_engine.ai_analysis import (
     OpenRouterAnalysisProvider,
     _SCHEMA as ANALYSIS_SCHEMA,
 )
-from Backend.ai_normalization import (
+from Backend.agent.ai_normalization import (
     OpenRouterNormalizationProvider,
     ProviderError,
     load_backend_env,
     validate_matching_output,
 )
-from Backend.prompts.ingredient_matching_v2 import (
+from Backend.agent.prompts.ingredient_matching_v2 import (
     PROMPT as MATCHING_PROMPT,
     SCHEMA as MATCHING_SCHEMA,
 )
-from Backend.analysis_agent import run_agent
-from Backend.prompts.routine_analysis_v2 import PROMPT as ANALYSIS_PROMPT
+from Backend.agent.analysis_agent import run_agent
+from Backend.agent.prompts.routine_analysis_v2 import PROMPT as ANALYSIS_PROMPT
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"

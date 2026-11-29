@@ -167,11 +167,13 @@ struct AnalysisFindingPayload: Codable, Equatable {
     let reasonCode: String?
     let originalText: String?
     let rowIndex: Int?
+    /// A short suggestion of what to change. Only AI-researched findings carry one.
+    var action: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case ruleID, ruleStatus, outcome, categoryID, severity, productIDs, ingredientIDs
         case matchedClassIDs, explanation, reason, limitations, findingID, evidence
-        case reasonCode, originalText, rowIndex
+        case reasonCode, originalText, rowIndex, action
     }
 
     var isUnknownOrCoverageGap: Bool {

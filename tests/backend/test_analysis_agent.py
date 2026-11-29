@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from analysis_engine.ai_analysis import AIAnalysisProviderError, analyze_normalized_routine
-from Backend.anthropic_provider import (
+from Backend.agent.anthropic_provider import (
     AnthropicAnalysisProvider,
     AnthropicClient,
     DailyCallBudget,
@@ -57,7 +57,7 @@ def provider(transport, limit=100):
 
 def run(transport):
     with mock.patch.dict(os.environ, {"AESTHELITY_AGENT_MODE": "1"}):
-        with mock.patch("Backend.anthropic_provider.load_backend_env"):
+        with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
             return analyze_normalized_routine(normalization(), ROUTINE, CANONICAL, REFERENCES, provider(transport))
 
 
@@ -137,7 +137,7 @@ class AgentLoopTests(unittest.TestCase):
             reply(use("routine_analysis", FINDING)),
         )
         with mock.patch.dict(os.environ, {"AESTHELITY_AGENT_MODE": "1"}):
-            with mock.patch("Backend.anthropic_provider.load_backend_env"):
+            with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
                 limited = provider(transport, limit=2)
                 with self.assertRaises(AIAnalysisProviderError) as caught:
                     limited.generate({"period": "pm", "products": [], "approvedReferences": []})
@@ -147,7 +147,7 @@ class AgentLoopTests(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != "AESTHELITY_AGENT_MODE"}
         transport = ScriptedTransport(reply(use("routine_analysis", FINDING)))
         with mock.patch.dict(os.environ, env, clear=True):
-            with mock.patch("Backend.anthropic_provider.load_backend_env"):
+            with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
                 result = analyze_normalized_routine(normalization(), ROUTINE, CANONICAL, REFERENCES, provider(transport))
         self.assertEqual(len(transport.calls), 1)
         self.assertEqual(result["findings"][0]["outcome"], "caution")

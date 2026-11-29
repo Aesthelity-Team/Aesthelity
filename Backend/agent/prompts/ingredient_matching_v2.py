@@ -12,7 +12,7 @@ Statuses (model output)
     tentative   Plausible best guess; uncertainty must be explained.
     unknown     Blank, gibberish, unsupported, or unidentifiable text.
 
-Field rules enforced by SCHEMA and by Backend/ai_normalization.py validation
+Field rules enforced by SCHEMA and by Backend/agent/ai_normalization.py validation
     identified  -> normalizedName required, bestGuess null
     tentative   -> normalizedName null, bestGuess optional, explanation required
     unknown     -> normalizedName null, bestGuess null, explanation required

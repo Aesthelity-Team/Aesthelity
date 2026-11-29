@@ -17,9 +17,9 @@ from a source a person can check. This script does that in three safe steps.
 
 Examples (from the repo root, with the same environment as the API):
 
-  python Backend/verify_product_lists.py status
-  python Backend/verify_product_lists.py propose --limit 5 --out product_list_proposals.json
-  python Backend/verify_product_lists.py apply --proposals product_list_proposals.json --approve-all-verified --yes
+  python Backend/agent/verify_product_lists.py status
+  python Backend/agent/verify_product_lists.py propose --limit 5 --out product_list_proposals.json
+  python Backend/agent/verify_product_lists.py apply --proposals product_list_proposals.json --approve-all-verified --yes
 
 Uses ANTHROPIC_API_KEY. Web search must be enabled for your organization in the Claude
 Console. Model: ANTHROPIC_VERIFY_MODEL (default claude-sonnet-5-5). Web search costs
@@ -41,11 +41,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from Backend.ai_normalization import load_backend_env  # noqa: E402
+from Backend.agent.ai_normalization import load_backend_env  # noqa: E402
 from Backend.ingredient_catalog import _PARENTHETICAL, _PARENTHETICAL_INNER, name_key  # noqa: E402
 
 API_URL = "https://api.anthropic.com/v1/messages"

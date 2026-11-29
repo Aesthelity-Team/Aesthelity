@@ -55,7 +55,7 @@ continue later with `--start-after <collection/docId>`. The approved
 AI-primary matching for catalog and manually entered products. The approved
 alias catalog and EU CosIng snapshot are **validators / grounding sources**,
 not a hand-maintained alias-rule list for the model. Prompt and schema live in
-`Backend/prompts/ingredient_matching_v2.py` (`PROMPT_VERSION =
+`Backend/agent/prompts/ingredient_matching_v2.py` (`PROMPT_VERSION =
 ingredient-matching-v2`).
 
 ### Flow

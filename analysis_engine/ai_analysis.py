@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 from uuid import uuid4
 
-from Backend.ai_normalization import (
+from Backend.agent.ai_normalization import (
     OpenRouterNormalizationProvider,
     ProviderError,
 )

@@ -651,18 +651,28 @@ struct AnalysisCoverageCard: View {
     }
 }
 
+extension AnalysisFindingOutcome {
+    /// Conflict and allergen are red, caution is orange, anything we could not read is gray.
+    var tint: Color {
+        switch self {
+        case .conflict, .allergen: return .red
+        case .caution: return .orange
+        case .unknown: return .gray
+        }
+    }
+}
+
+extension AnalysisFindingPayload {
+    var outcomeTint: Color {
+        guard case .known(let value) = outcome else { return .gray }
+        return value.tint
+    }
+}
+
 struct AnalysisFindingBadge: View {
     let finding: AnalysisFindingPayload
 
-    private var tint: Color {
-        if !finding.isSupported { return .orange }
-        switch finding.severity {
-        case .known(.high): return .red
-        case .known(.moderate): return .orange
-        case .known(.low): return .blue
-        default: return AppTheme.Semantic.inkBrand
-        }
-    }
+    private var tint: Color { finding.outcomeTint }
 
     var body: some View {
         if let label = finding.badgeLabel {

@@ -112,7 +112,8 @@ def _make_server(demo_mode: bool = False) -> AnalysisHTTPServer:
         demo_mode=demo_mode,
     )
     server.best_guess_provider = None  # never reach a real model from tests
-    server.notes_researcher = None  # research is opt-in per test
+    server.researcher = None  # research is opt-in per test
+    server.knowledge_store = None
 
     def fake_verifier(token: str) -> dict:
         if token == "valid-token":

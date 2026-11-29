@@ -7,22 +7,40 @@ struct IngredientExplanationProductPayload: Encodable, Equatable {
     let ingredientTexts: [String]
 }
 
+/// The only personal fact sent for explanations: skin type. Concerns stay on the device.
+struct ExplanationSkin: Encodable, Equatable {
+    let skinType: String?
+}
+
 struct IngredientExplanationsPayload: Encodable {
     var contractVersion: Int = 1
     let products: [IngredientExplanationProductPayload]
+    /// Skin type only, so the second sentence can relate to this person's skin type.
+    var skin: ExplanationSkin? = nil
+    /// Ingredients the analysis flagged. Only those (and active ingredients) are written by the AI.
+    var flagged: [String]? = nil
 }
 
 struct IngredientExplanation: Decodable, Equatable, Identifiable {
     let id: String
     let name: String
+    /// One sentence: what the ingredient is for.
     let summary: String
+    /// One sentence: how that relates to this person's skin. Empty when only database wording exists.
     let detail: String
     /// "ai", "cache", or "fallback" (database wording when no plain-language text was available).
     let source: String?
+    /// False for ingredients that only show the free database wording (shown as a short list).
+    var focus: Bool? = nil
+    /// True when the analysis flagged this ingredient.
+    var flagged: Bool? = nil
+
+    var isFocus: Bool { focus ?? true }
+    var isFlagged: Bool { flagged ?? false }
 
     /// Where the information comes from, so the reader knows what they are looking at.
     var sourceNote: String {
-        source == "fallback"
+        source == "fallback" || source == "database"
             ? "Source: EU CosIng ingredient database."
             : "Source: EU CosIng ingredient database. Wording simplified by AI."
     }

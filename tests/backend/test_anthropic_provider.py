@@ -15,8 +15,8 @@ from analysis_engine.ai_analysis import (
     AIAnalysisProviderError,
     analyze_normalized_routine,
 )
-from Backend.ai_normalization import ProviderError
-from Backend.anthropic_provider import (
+from Backend.agent.ai_normalization import ProviderError
+from Backend.agent.anthropic_provider import (
     AnthropicAnalysisProvider,
     AnthropicClient,
     AnthropicNormalizationProvider,
@@ -252,7 +252,7 @@ class AnalysisProviderEndToEndTests(unittest.TestCase):
 
 class ProviderSelectionTests(unittest.TestCase):
     def test_anthropic_is_selected_by_environment_and_openrouter_is_the_default(self):
-        with mock.patch("Backend.anthropic_provider.load_backend_env"):
+        with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
             with mock.patch.dict(os.environ, {"AESTHELITY_AI_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k"}):
                 self.assertIsInstance(normalization_provider_from_environment(), AnthropicNormalizationProvider)
                 analysis = analysis_provider_from_environment()

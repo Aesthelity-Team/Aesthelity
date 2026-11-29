@@ -26,7 +26,7 @@ import json
 import time
 from typing import Any
 
-from Backend.ai_normalization import ProviderError
+from Backend.agent.ai_normalization import ProviderError
 
 DEFAULT_MAX_TURNS = 6
 DEFAULT_DEADLINE_SECONDS = 24.0

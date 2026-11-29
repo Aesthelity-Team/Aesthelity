@@ -1,4 +1,4 @@
-"""AI-primary matching for #98 (Backend/ai_normalization.py)."""
+"""AI-primary matching for #98 (Backend/agent/ai_normalization.py)."""
 
 import copy
 import io
@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from Backend.analysis_api import APIHandler
 from Backend.analysis_engine_input import analysis_normalization, analysis_product, canonical_records
-from Backend.ai_normalization import (
+from Backend.agent.ai_normalization import (
     DEFAULT_FALLBACK_MODEL,
     DEFAULT_MODEL,
     OpenRouterNormalizationProvider,
@@ -371,7 +371,7 @@ class ProviderTransportTests(unittest.TestCase):
             "OPENROUTER_API_KEY": "sk-test-not-real",
             "OPENAI_API_KEY": "",
         }
-        with patch.dict(os.environ, env, clear=True), patch("Backend.ai_normalization.load_backend_env"):
+        with patch.dict(os.environ, env, clear=True), patch("Backend.agent.ai_normalization.load_backend_env"):
             provider = OpenRouterNormalizationProvider.from_environment()
         self.assertEqual(provider.model, DEFAULT_MODEL)
         self.assertEqual(provider.fallback_model, DEFAULT_FALLBACK_MODEL)
@@ -412,8 +412,8 @@ class ProviderTransportTests(unittest.TestCase):
             timeout=30.0,
             deadline_seconds=0.12,
         )
-        with patch("Backend.ai_normalization.time.monotonic", monotonic), patch(
-            "Backend.ai_normalization.urlopen", return_value=drip
+        with patch("Backend.agent.ai_normalization.time.monotonic", monotonic), patch(
+            "Backend.agent.ai_normalization.urlopen", return_value=drip
         ) as urlopen_mock:
             with self.assertRaises(ProviderError) as caught:
                 provider.complete_messages(
@@ -458,7 +458,7 @@ class ProviderTransportTests(unittest.TestCase):
             deadline_seconds=0.10,
             transport=transport,
         )
-        with patch("Backend.ai_normalization.time.monotonic", monotonic):
+        with patch("Backend.agent.ai_normalization.time.monotonic", monotonic):
             result = provider.complete_messages(
                 [{"role": "user", "content": "Fictional test"}],
                 schema={"type": "object"},
@@ -503,7 +503,7 @@ class ProviderTransportTests(unittest.TestCase):
             timeout=30.0,
             deadline_seconds=30.0,
         )
-        with patch("Backend.ai_normalization.urlopen", return_value=body):
+        with patch("Backend.agent.ai_normalization.urlopen", return_value=body):
             with self.assertRaises(ProviderError) as caught:
                 provider.complete_messages(
                     [{"role": "user", "content": "Fictional test"}],
@@ -628,7 +628,7 @@ LIVE = os.environ.get("AESTHELITY_LIVE_AI_TEST") == "1"
 @unittest.skipUnless(LIVE, "set AESTHELITY_LIVE_AI_TEST=1 to run the live OpenRouter smoke test")
 class LiveAINormalizationTests(unittest.TestCase):
     def test_messy_labels_then_engine_accepts_adapter_output(self):
-        from Backend.ai_normalization import load_backend_env
+        from Backend.agent.ai_normalization import load_backend_env
         from Backend.ingredient_catalog import load_reference_index
 
         load_backend_env()

@@ -15,7 +15,7 @@ from analysis_engine.ai_feedback import (
 )
 from analysis_engine.demo import CATALOG, demo_input
 from analysis_engine.evaluate import evaluate_routine
-from Backend.ai_normalization import OpenRouterNormalizationProvider
+from Backend.agent.ai_normalization import OpenRouterNormalizationProvider
 
 
 class FakeFeedbackProvider:
@@ -102,7 +102,7 @@ class AIFeedbackTests(unittest.TestCase):
         self.assertIn("productIDs", encoded)
         self.assertIn("ingredientIDs", encoded)
 
-    @patch("Backend.ai_normalization.urlopen")
+    @patch("Backend.agent.ai_normalization.urlopen")
     def test_openrouter_provider_uses_shared_client_and_strict_output(self, urlopen_mock):
         response_data = {
             "choices": [{

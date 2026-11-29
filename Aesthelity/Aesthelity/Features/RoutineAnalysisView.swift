@@ -120,10 +120,17 @@ struct RoutineAnalysisView: View {
                         .opacity(currentSteps.isEmpty ? 0.5 : 1)
                         .accessibilityIdentifier("run-personal-analysis")
                         if busy {
-                            Text("We check your routine against our rules and research trusted sources for what they miss. This can take up to a minute.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(AppTheme.Semantic.inkSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 6) {
+                                ProgressView()
+                                    .progressViewStyle(.linear)
+                                    .tint(AppTheme.Semantic.inkBrand)
+                                    .accessibilityIdentifier("analysis-progress")
+                                Text("Checking your routine against our rules and researching trusted sources for anything the rules don't cover. The first time can take up to a minute.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
                         }
                     }
 
@@ -138,7 +145,11 @@ struct RoutineAnalysisView: View {
                             .accessibilityIdentifier("personal-analysis-message")
                     }
                     if let result {
-                        PersonalAnalysisResultView(result: result.response, names: result.productNames)
+                        PersonalAnalysisResultView(
+                            result: result.response,
+                            names: result.productNames,
+                            skinType: profileStore.profile.skinType?.title
+                        )
                         IngredientExplanationsSection(
                             products: result.request.products.map(\.productID),
                             names: result.productNames,
@@ -352,11 +363,13 @@ struct RoutineAnalysisView: View {
         explanationBusy = true
         explanationMessage = nil
         let products = IngredientExplanationInput.products(from: saved.request)
+        let skin = ExplanationSkin(skinType: profileStore.profile.skinType?.title)
+        let flagged = WhatToChange.flaggedIngredients(in: saved.response.findings)
         explanationTask = Task { @MainActor in
             defer { if operation == id { explanationBusy = false } }
             do {
                 let api = try AccountDataAPI.configured()
-                let value = try await api.explainIngredients(products: products)
+                let value = try await api.explainIngredients(products: products, skin: skin, flagged: flagged)
                 try api.checkSession()
                 guard operation == id else { return }
                 explanations = value
@@ -391,6 +404,7 @@ private struct IngredientExplanationsSection: View {
     let busy: Bool
     let message: String?
     let load: () -> Void
+    @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -398,9 +412,22 @@ private struct IngredientExplanationsSection: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             if let explanations {
-                ForEach(products, id: \.self) { productID in
-                    productBlock(productID, explanations.products.first { $0.productID == productID })
+                Text("Only the ingredients that matter most are explained: anything flagged above and the active ingredients. The rest are listed by name.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                DisclosureGroup(isExpanded: $expanded) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(products, id: \.self) { productID in
+                            productBlock(productID, explanations.products.first { $0.productID == productID })
+                        }
+                    }
+                    .padding(.top, 10)
+                } label: {
+                    Text("Ingredient details")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppTheme.Semantic.inkBrand)
                 }
+                .accessibilityIdentifier("ingredient-details-toggle")
                 Text(explanations.disclaimer)
                     .font(.system(size: 11))
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
@@ -448,36 +475,55 @@ private struct IngredientExplanationsSection: View {
                     .font(.system(size: 12))
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 ForEach(product.groups) { group in
+                    let focused = group.ingredients.filter(\.isFocus)
+                    if !focused.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(group.title)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(AppTheme.Semantic.inkBrand)
-                        ForEach(group.ingredients) { ingredient in
-                            DisclosureGroup {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(ingredient.detail)
-                                        .font(.system(size: 12))
-                                    Text(ingredient.sourceNote)
-                                        .font(.system(size: 11))
-                                        .italic()
-                                }
-                                .foregroundStyle(AppTheme.Semantic.inkSecondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
+                        ForEach(focused) { ingredient in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
                                     Text(ingredient.name)
                                         .font(.system(size: 14, weight: .semibold))
                                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
-                                    Text(ingredient.summary)
+                                    if ingredient.isFlagged {
+                                        Text("Flagged above")
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                                            .background(Color.orange.opacity(0.18), in: Capsule())
+                                    }
+                                }
+                                Text(ingredient.summary)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !ingredient.detail.isEmpty {
+                                    Text(ingredient.detail)
                                         .font(.system(size: 13))
-                                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                        .foregroundStyle(AppTheme.Semantic.inkBrand)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
+                                Text(ingredient.sourceNote)
+                                    .font(.system(size: 10))
+                                    .italic()
+                                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             }
-                            .tint(AppTheme.Semantic.inkBrand)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("ingredient-explanation-\(ingredient.id)")
                         }
                     }
+                    }
+                }
+                let others = product.groups.flatMap(\.ingredients).filter { !$0.isFocus }.map(\.name)
+                if !others.isEmpty {
+                    Text("Also in this product: " + others.joined(separator: ", ") + ".")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("ingredient-others-\(productID)")
                 }
                 if let unmatched = product.unmatchedTexts, !unmatched.isEmpty {
                     Text("Not recognized: \(unmatched.joined(separator: ", ")).")
@@ -502,6 +548,11 @@ private struct IngredientExplanationsSection: View {
 private struct PersonalAnalysisResultView: View {
     let result: AnalysisResponsePayload
     let names: [String: String]
+    let skinType: String?
+    @State private var showDetails = false
+
+    private var top: (cards: [WhatToChangeCard], more: Int) { WhatToChange.topCards(from: result.findings, names: names) }
+    private var allCards: [WhatToChangeCard] { WhatToChange.allCards(from: result.findings, names: names) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -519,12 +570,73 @@ private struct PersonalAnalysisResultView: View {
                     .clipShape(Capsule())
             }
 
-            AnalysisCoverageCard(response: result)
+            Text(WhatToChange.verdict(for: result))
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("analysis-verdict")
+            if let line = WhatToChange.skinLine(skinType: skinType, findings: result.findings) {
+                Text(line)
+                    .font(.system(size: 13))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("analysis-skin-line")
+            }
+
+            if result.hasIncompleteAssessment {
+                AnalysisCoverageCard(response: result)
+            }
+
+            if !top.cards.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What to change first")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    Text("Red items first, then orange. Each one says why it matters and what you could try.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                }
+                ForEach(Array(top.cards.enumerated()), id: \.element.id) { index, card in
+                    changeCard(card, detailed: false)
+                        .accessibilityIdentifier("what-to-change-\(index)")
+                }
+                if top.more > 0 {
+                    Text("\(top.more) more \(top.more == 1 ? "item is" : "items are") in the full details below.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                }
+            }
 
             Text("Products: " + result.productIDs.map { names[$0] ?? $0 }.joined(separator: " · "))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if top.cards.isEmpty {
+                details
+            } else {
+                DisclosureGroup(isExpanded: $showDetails) {
+                    details.padding(.top, 10)
+                } label: {
+                    Text("Full details and sources")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppTheme.Semantic.inkBrand)
+                }
+                .accessibilityIdentifier("analysis-full-details")
+            }
+        }
+        .padding(16)
+        .background(AppTheme.Semantic.surfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityIdentifier("personal-analysis-result")
+    }
+
+    /// Everything the short cards leave out: coverage, every finding with its evidence, and the version footer.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !result.hasIncompleteAssessment {
+                AnalysisCoverageCard(response: result)
+            }
 
             if result.showsNoFindings {
                 findingCard(
@@ -534,7 +646,32 @@ private struct PersonalAnalysisResultView: View {
                 )
             }
 
-            ForEach(Array(result.findings.enumerated()), id: \.offset) { _, finding in
+            // The cards at the top already say everything they have to say. Here they only get what is new:
+            // the evidence behind them and the View source button. Nothing is repeated.
+            let shown = Set(top.cards.map(\.id))
+            let extras = top.cards.filter { !$0.sources.isEmpty || !$0.evidenceNotes.isEmpty }
+            if !extras.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Evidence behind the cards above")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    ForEach(extras) { card in
+                        evidenceBlock(card)
+                    }
+                }
+            }
+            // Findings that did not fit in the top three, in the same layout plus their evidence.
+            let rest = allCards.filter { !shown.contains($0.id) }
+            if !rest.isEmpty {
+                Text("Also worth knowing")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                ForEach(rest) { card in
+                    changeCard(card, detailed: true)
+                }
+            }
+            // Gaps in the check keep their own plain layout.
+            ForEach(Array(result.findings.enumerated()).filter { !$0.element.isSupported }, id: \.offset) { _, finding in
                 findingCard(
                     title: finding.outcomeTitle,
                     category: finding.categoryID,
@@ -544,25 +681,192 @@ private struct PersonalAnalysisResultView: View {
                 )
             }
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Rule version \(result.ruleVersion) · Ingredient catalog v\(result.activeCatalogVersion)")
-                    .font(.system(size: 11, weight: .medium))
-                if let summary = result.summary {
-                    Text(summary)
-                        .font(.system(size: 11))
+            aboutThisCheck
+            Text("Rule version \(result.ruleVersion) · Ingredient catalog v\(result.activeCatalogVersion)")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(AppTheme.Semantic.inkSecondary)
+        }
+    }
+
+    /// The fine print, sorted into two short lists and collapsed so it never buries the findings.
+    @ViewBuilder
+    private var aboutThisCheck: some View {
+        let notes = AnalysisNotes.make(summary: result.summary, limitations: result.limitations + (result.coverage?.limitations ?? []))
+        if !notes.isEmpty {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !notes.labelReads.isEmpty {
+                        noteList("Label text we had to interpret", notes.labelReads, footer: notes.labelNote)
+                    }
+                    if !notes.coverage.isEmpty {
+                        noteList("What this check covers", notes.coverage, footer: nil)
+                    }
                 }
-                ForEach(Array((result.limitations + (result.coverage?.limitations ?? [])).enumerated()), id: \.offset) { _, limitation in
-                    Text(limitation)
-                        .font(.system(size: 11))
+                .padding(.top, 8)
+            } label: {
+                Text("About this check")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppTheme.Semantic.inkBrand)
+            }
+            .accessibilityIdentifier("about-this-check")
+        }
+    }
+
+    private func noteList(_ title: String, _ lines: [String], footer: String?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(AppTheme.Semantic.inkPrimary)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("•")
+                    Text(line).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(AppTheme.Semantic.inkSecondary)
+            }
+            if let footer {
+                Text(footer)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+            }
+        }
+    }
+
+    /// Only what the top card does not already say: the quote from the source, its limits, and the View source button.
+    private func evidenceBlock(_ card: WhatToChangeCard) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(card.outcome.tint).frame(width: 8, height: 8)
+                Text(card.headline)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(card.evidenceNotes.enumerated()), id: \.offset) { _, note in
+                Text(note)
+                    .font(.system(size: 12))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(Array(card.sources.enumerated()), id: \.offset) { _, credit in
+                if let url = credit.url {
+                    HStack(spacing: 8) {
+                        Link(destination: url) {
+                            Text("View source")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 7)
+                                .background(AppTheme.Semantic.inkBrand)
+                                .clipShape(Capsule())
+                        }
+                        .accessibilityLabel("View source: \(credit.name)")
+                        Text(credit.name)
+                            .font(.system(size: 11))
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                    }
                 }
             }
-            .foregroundStyle(AppTheme.Semantic.inkSecondary)
-            .padding(.top, 3)
         }
-        .padding(16)
-        .background(AppTheme.Semantic.surfaceRaised)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .accessibilityIdentifier("personal-analysis-result")
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.Semantic.surfaceBase)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityIdentifier("evidence-\(card.id)")
+    }
+
+    /// The one layout every finding uses: short bold headline, what you could try, why it matters,
+    /// source, products. The full details add the evidence quote and a "View source" button.
+    private func changeCard(_ card: WhatToChangeCard, detailed: Bool) -> some View {
+        let accent = card.outcome.tint
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(card.headline)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Text(card.isRed ? "Change first" : "Keep an eye on")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    .background(accent.opacity(0.18), in: Capsule())
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("What you could try")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AppTheme.Semantic.inkBrand)
+                Text(card.action)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !card.why.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Why it matters")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                    Text(card.why)
+                        .font(.system(size: 13))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Source")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                if card.sources.isEmpty {
+                    Text(card.origin == "AI-researched" ? "AI-researched; no source link" : "Aesthelity approved rule")
+                        .font(.system(size: 12))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                } else {
+                    ForEach(Array(card.sources.enumerated()), id: \.offset) { _, credit in
+                        Text(credit.label + (card.origin == "AI-researched" ? " · AI-researched" : ""))
+                            .font(.system(size: 12))
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if detailed, let url = credit.url {
+                            Link(destination: url) {
+                                Text("View source")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .background(AppTheme.Semantic.inkBrand)
+                                    .clipShape(Capsule())
+                            }
+                            .accessibilityLabel("View source: \(credit.name)")
+                        }
+                    }
+                }
+            }
+            if detailed, !card.evidenceNotes.isEmpty {
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(Array(card.evidenceNotes.enumerated()), id: \.offset) { _, note in
+                        Text(note)
+                            .font(.system(size: 11))
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            let productNames = card.productIDs.map { names[$0] ?? "Product" }.joined(separator: " · ")
+            if !productNames.isEmpty {
+                Text("In: \(productNames)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.Semantic.surfaceBase)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.55), lineWidth: 1.5))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityIdentifier("finding-card-\(card.id)")
     }
 
     private func findingCard(
@@ -572,7 +876,8 @@ private struct PersonalAnalysisResultView: View {
         products: String? = nil,
         finding: AnalysisFindingPayload? = nil
     ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let accent = finding?.outcomeTint ?? Color.green  // no finding means "No recorded conflicts"
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title)
                     .font(.system(size: 15, weight: .bold))
@@ -606,6 +911,8 @@ private struct PersonalAnalysisResultView: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppTheme.Semantic.surfaceBase)
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(accent.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accent.opacity(0.55), lineWidth: 1.5))
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

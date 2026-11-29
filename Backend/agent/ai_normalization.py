@@ -24,7 +24,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from Backend.ingredient_catalog import name_key, resolve_ingredient_texts
-from Backend.prompts.ingredient_matching_v2 import (
+from Backend.agent.prompts.ingredient_matching_v2 import (
     FIELDS,
     PROMPT,
     PROMPT_VERSION,
@@ -80,7 +80,7 @@ def load_backend_env(path: str | Path | None = None) -> bool:
     Values are never logged or returned.
     """
 
-    env_path = Path(path) if path is not None else Path(__file__).resolve().parent / ".env"
+    env_path = Path(path) if path is not None else Path(__file__).resolve().parent.parent / ".env"
     if not env_path.is_file():
         return False
     for raw in env_path.read_text(encoding="utf-8").splitlines():
@@ -118,7 +118,7 @@ def validate_matching_output(output: Any, count: int) -> list[dict[str, Any]]:
 
     Requires ``{"ingredients": [...]}`` with exactly ``count`` rows, sequential
     indices ``0..count-1``, statuses in identified|tentative|unknown, and the
-    field invariants in ``Backend/prompts/ingredient_matching_v2.py``. Raises
+    field invariants in ``Backend/agent/prompts/ingredient_matching_v2.py``. Raises
     ``ProviderError("provider_invalid_response")`` on any violation.
     """
 

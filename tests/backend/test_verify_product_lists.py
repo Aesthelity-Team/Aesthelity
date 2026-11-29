@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from Backend import verify_product_lists as v
+from Backend.agent import verify_product_lists as v
 
 PAGE = "<html><script>x</script><body>Ingredients: Aqua (Water), Glycerin, Niacinamide, Phenoxyethanol.</body></html>"
 

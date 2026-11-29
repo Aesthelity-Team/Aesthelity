@@ -4,7 +4,7 @@ Canonical documentation: **`Backend/README.md` → Ingredient resolution (#98)**
 
 ## Prompt and schema
 
-Versioned in `Backend/prompts/ingredient_matching_v2.py`:
+Versioned in `Backend/agent/prompts/ingredient_matching_v2.py`:
 
 - `PROMPT_VERSION`: `ingredient-matching-v2`
 - Model statuses: `identified` | `tentative` | `unknown`
@@ -15,7 +15,7 @@ catalogs, and never lets AI-stated uncertainty become `confirmed`.
 
 ## Transport
 
-`Backend/ai_normalization.py` talks to OpenRouter (OpenAI-compatible API).
+`Backend/agent/ai_normalization.py` talks to OpenRouter (OpenAI-compatible API).
 Set `OPENROUTER_API_KEY` in gitignored `Backend/.env`. Optional model overrides:
 `AESTHELITY_NORMALIZATION_MODEL`, `AESTHELITY_NORMALIZATION_FALLBACK_MODEL`.
 Never log or commit key values.

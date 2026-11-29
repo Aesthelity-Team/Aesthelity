@@ -9,7 +9,7 @@ from pathlib import Path
 from analysis_engine.ai_analysis import analyze_normalized_routine
 from Backend.analysis_api import _public_analysis_body
 from Backend.ingredient_catalog import load_reference_index
-from Backend.recognized_ingredients import apply_no_rule_tier, apply_recognized_tier, explain_gray
+from Backend.agent.matching import apply_no_rule_tier, apply_recognized_tier, explain_gray
 from test_anthropic_provider import CANONICAL, REFERENCES
 
 BUNDLED = Path("Aesthelity/Aesthelity/Resources/SampleData/ingredient-aliases.json")

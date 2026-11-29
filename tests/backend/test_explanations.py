@@ -8,10 +8,12 @@ import unittest
 from pathlib import Path
 
 from Backend.ingredient_catalog import load_reference_index
-from Backend.ingredient_explanations import (
+from Backend.agent.explanations import (
     PROMPT_VERSION,
     InMemoryExplanationCache,
+    clean_skin,
     explain_ingredients,
+    skin_key,
     group_for,
     subset_for_product,
     validate_model_output,
@@ -23,17 +25,18 @@ BUNDLED = Path("Aesthelity/Aesthelity/Resources/SampleData/ingredient-aliases.js
 
 class FakeProvider:
     def __init__(self, output=None, error=None):
-        self.output, self.error, self.calls = output, error, []
+        self.output, self.error, self.calls, self.skins = output, error, [], []
 
-    def explain(self, facts):
+    def explain(self, facts, skin=None):
         self.calls.append(facts)
+        self.skins.append(skin)
         if self.error:
             raise self.error
         if self.output is not None:
             return self.output
         return {"ingredients": [
-            {"id": f["id"], "summary": f"{f['name']} helps with its job in a product.",
-             "detail": f"{f['name']} is used in many products. It is listed for a common purpose."}
+            {"id": f["id"], "purpose": f"{f['name']} helps with its job in a product.",
+             "skinNote": f"{f['name']} may be relevant to your skin."}
             for f in facts]}
 
 
@@ -44,9 +47,9 @@ class ExplanationTests(unittest.TestCase):
             self.skipTest("CosIng data file not available")
         self.ids = ["glycerin", "glycolic-acid", "aloe-barbadensis-leaf-juice", "phenoxyethanol"]
 
-    def run_explain(self, provider, cache=None, ids=None):
+    def run_explain(self, provider, cache=None, ids=None, skin=None):
         return explain_ingredients(ids or self.ids, self.reference, provider=provider,
-                                   cache=cache if cache is not None else InMemoryExplanationCache())
+                                   cache=cache if cache is not None else InMemoryExplanationCache(), skin=skin)
 
     def by_id(self, body):
         return {i["id"]: (g["groupID"], i) for g in body["groups"] for i in g["ingredients"]}
@@ -81,12 +84,13 @@ class ExplanationTests(unittest.TestCase):
 
     def test_stale_prompt_version_is_regenerated(self):
         cache = InMemoryExplanationCache()
-        cache.put_many({"glycerin": {"summary": "old", "detail": "old", "promptVersion": "older"}})
+        cache.put_many({"glycerin": {"summary": "old", "skinNotes": {"none": "old"}, "promptVersion": "older"}})
         provider = FakeProvider()
         body = self.run_explain(provider, cache, ids=["glycerin"])
         self.assertEqual(len(provider.calls), 1)
         self.assertEqual(self.by_id(body)["glycerin"][1]["source"], "ai")
         self.assertEqual(cache.items["glycerin"]["promptVersion"], PROMPT_VERSION)
+        self.assertNotEqual(cache.items["glycerin"]["summary"], "old")
 
     def test_model_failure_falls_back_to_database_functions_and_is_not_cached(self):
         cache = InMemoryExplanationCache()
@@ -94,6 +98,7 @@ class ExplanationTests(unittest.TestCase):
         entry = self.by_id(body)["glycerin"][1]
         self.assertEqual(entry["source"], "fallback")
         self.assertIn("Listed in the ingredient database", entry["summary"])
+        self.assertEqual(entry["detail"], "")
         self.assertEqual(cache.items, {})
 
     def test_no_provider_still_returns_the_fallback(self):
@@ -101,21 +106,21 @@ class ExplanationTests(unittest.TestCase):
         self.assertEqual(self.by_id(body)["glycerin"][1]["source"], "fallback")
 
     def test_validation_rejects_banned_wording_extra_ids_and_long_text(self):
-        good = {"id": "glycerin", "summary": "Helps keep water in skin.", "detail": "Often used in moisturizers."}
-        bad_words = {"id": "glycerin", "summary": "This is safe for everyone.", "detail": "Fine."}
-        extra = {"id": "other", "summary": "ok", "detail": "ok"}
-        long_row = {"id": "glycerin", "summary": "x" * 200, "detail": "ok"}
+        good = {"id": "glycerin", "purpose": "Helps keep water in skin.", "skinNote": "May help dry skin feel softer."}
+        bad_words = {"id": "glycerin", "purpose": "This is safe for everyone.", "skinNote": "Fine."}
+        extra = {"id": "other", "purpose": "ok", "skinNote": "ok"}
+        long_row = {"id": "glycerin", "purpose": "x" * 200, "skinNote": "ok"}
         self.assertEqual(list(validate_model_output({"ingredients": [good, extra]}, ["glycerin"])), ["glycerin"])
         for row in (bad_words, long_row):
             self.assertEqual(validate_model_output({"ingredients": [row]}, ["glycerin"]), {})
         for word in ["cures acne", "treats redness", "dermatologist-approved safety", "reverse aging"]:
-            row = {"id": "glycerin", "summary": word, "detail": "ok"}
+            row = {"id": "glycerin", "purpose": word, "skinNote": "ok"}
             self.assertEqual(validate_model_output({"ingredients": [row]}, ["glycerin"]), {}, word)
 
     def test_a_rejected_model_entry_falls_back_for_that_ingredient_only(self):
         output = {"ingredients": [
-            {"id": "glycerin", "summary": "This is safe.", "detail": "Fine."},
-            {"id": "phenoxyethanol", "summary": "Keeps the product fresh.", "detail": "A preservative used in many products."},
+            {"id": "glycerin", "purpose": "This is safe.", "skinNote": "Fine."},
+            {"id": "phenoxyethanol", "purpose": "Keeps the product fresh.", "skinNote": "A supporting ingredient for any skin type."},
         ]}
         body = self.run_explain(FakeProvider(output=output), ids=["glycerin", "phenoxyethanol"])
         found = self.by_id(body)
@@ -128,6 +133,64 @@ class ExplanationTests(unittest.TestCase):
         body = self.run_explain(provider, ids=ids)
         self.assertEqual(sorted(len(c) for c in provider.calls), [10, 30, 30])
         self.assertEqual(sum(len(g["ingredients"]) for g in body["groups"]), 70)
+
+    def test_only_the_skin_type_reaches_the_model_and_gives_a_second_sentence(self):
+        provider = FakeProvider()
+        skin = {"skinType": "Dry", "concerns": ["Barrier repair"], "email": "x@y.z"}
+        body = self.run_explain(provider, ids=["glycerin"], skin=skin)
+        self.assertEqual(provider.skins[0], {"skinType": "dry"})
+        entry = self.by_id(body)["glycerin"][1]
+        self.assertIn("helps with its job", entry["summary"])
+        self.assertIn("your skin", entry["detail"])
+
+    def test_one_entry_per_ingredient_holds_one_skin_sentence_per_skin_type(self):
+        cache, provider = InMemoryExplanationCache(), FakeProvider()
+        dry, oily = {"skinType": "Dry", "concerns": ["A"]}, {"skinType": "Oily", "concerns": ["B"]}
+        self.run_explain(provider, cache, ids=["glycerin"], skin=dry)
+        self.run_explain(provider, cache, ids=["glycerin"], skin={"skinType": "dry", "concerns": ["Z"]})
+        self.assertEqual(len(provider.calls), 1)  # concerns do not matter
+        purpose = cache.items["glycerin"]["summary"]
+        self.run_explain(provider, cache, ids=["glycerin"], skin=oily)
+        self.assertEqual(len(provider.calls), 2)
+        entry = cache.items["glycerin"]
+        self.assertEqual(sorted(entry["skinNotes"]), ["dry", "oily"])
+        self.assertEqual(entry["summary"], purpose)  # the purpose sentence is kept for everyone
+        self.run_explain(provider, cache, ids=["glycerin"], skin=None)
+        self.assertEqual(sorted(cache.items["glycerin"]["skinNotes"]), ["dry", "none", "oily"])
+        self.assertEqual(len(cache.items), 1)
+
+    def test_skin_key_is_only_the_skin_type(self):
+        self.assertEqual(skin_key({"skinType": " Dry ", "concerns": ["B"]}), "dry")
+        self.assertEqual(skin_key({"skinType": "Mystery"}), "none")
+        self.assertEqual(skin_key(None), "none")
+        self.assertEqual(clean_skin({"skinType": "Dry", "name": "Mia"}), {"skinType": "dry"})
+        self.assertEqual(clean_skin(None), {"skinType": None})
+
+    def test_focus_mode_writes_only_flagged_and_active_ingredients(self):
+        provider = FakeProvider()
+        body = explain_ingredients(self.ids, self.reference, provider=provider, cache=InMemoryExplanationCache(),
+                                   skin={"skinType": "dry"}, flagged=["phenoxyethanol"])
+        self.assertEqual(sorted(f["id"] for f in provider.calls[0]), ["glycolic-acid", "phenoxyethanol"])
+        found = {k: v[1] for k, v in self.by_id(body).items()}
+        self.assertTrue(found["phenoxyethanol"]["focus"] and found["phenoxyethanol"]["flagged"])
+        self.assertTrue(found["phenoxyethanol"]["detail"])  # flagged: both sentences
+        self.assertTrue(found["glycolic-acid"]["focus"] and not found["glycolic-acid"]["flagged"])
+        self.assertEqual(found["glycolic-acid"]["detail"], "")  # active but not flagged: purpose only
+        self.assertTrue(found["glycolic-acid"]["summary"])
+        self.assertFalse(found["glycerin"]["focus"])
+        self.assertEqual(found["glycerin"]["source"], "database")
+        self.assertIn("Listed in the ingredient database", found["glycerin"]["summary"])
+
+    def test_without_the_flagged_list_everything_is_explained_as_before(self):
+        provider = FakeProvider()
+        body = self.run_explain(provider)
+        self.assertEqual(len(provider.calls[0]), 4)
+        self.assertTrue(all(i["focus"] for _, i in self.by_id(body).values()))
+
+    def test_an_empty_flagged_list_still_explains_the_actives(self):
+        provider = FakeProvider()
+        explain_ingredients(self.ids, self.reference, provider=provider, cache=InMemoryExplanationCache(), flagged=[])
+        self.assertEqual([f["id"] for f in provider.calls[0]], ["glycolic-acid"])
 
     def test_subset_for_product_keeps_label_order_and_counts_actives(self):
         body = self.run_explain(FakeProvider())
@@ -183,6 +246,18 @@ class ExplanationEndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["contractVersion"], 1)
         self.assertEqual(body["groups"][0]["groupID"], "active")
+
+    def test_the_flagged_list_limits_what_is_written_and_marks_the_flagged_ones(self):
+        self.server.explanation_provider = FakeProvider()
+        self.server.explanation_cache = InMemoryExplanationCache()
+        status, body = self.post({"contractVersion": 1, "ingredientIDs": ["glycerin", "phenoxyethanol"],
+                                  "flagged": ["Phenoxyethanol"]})
+        self.assertEqual(status, 200)
+        found = {i["id"]: i for g in body["groups"] for i in g["ingredients"]}
+        self.assertTrue(found["phenoxyethanol"]["flagged"])
+        self.assertFalse(found["glycerin"]["focus"])
+        status, _ = self.post({"contractVersion": 1, "ingredientIDs": ["glycerin"], "flagged": "nope"})
+        self.assertEqual(status, 400)
 
     def test_rejects_bad_input(self):
         for ids in ([], "glycerin", [1], ["x"] * 81, [""]):

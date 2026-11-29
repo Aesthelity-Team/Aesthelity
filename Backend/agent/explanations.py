@@ -1,4 +1,7 @@
-"""Plain-language ingredient explanations, grouped by purpose.
+"""Explainer lane: plain-language ingredient explanations, grouped by purpose.
+
+Each ingredient gets two short sentences: what it is for (`summary`) and how that relates to
+this person's skin type (`detail`). Their skin type is the only personal fact sent.
 
 Design (all enforced here, not by the prompt):
 
@@ -10,8 +13,10 @@ Design (all enforced here, not by the prompt):
 * The model output is validated: exact ID set, length limits, and no claims about safety,
   treatment, cure or diagnosis. Anything invalid becomes the fallback line.
 * Fallback needs no AI: "Listed as: humectant, solvent." The section never goes blank.
-* Explanations are general (not tailored to a person), so they are cached per ingredient
-  and shared. A cached entry is reused only for the same prompt version.
+* The purpose sentence is general and the skin sentence depends only on the skin type. One
+  entry per ingredient holds the purpose and at most 5 skin sentences (normal, dry, oily,
+  combination, or no skin type), shared by everyone. No concerns or identity are stored. A
+  cached entry is reused only for the same playbook version.
 * Separate from the safety analysis. It never changes a finding, a color, or completeness.
 """
 
@@ -24,10 +29,11 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from Backend.ai_normalization import ProviderError
-from Backend.recognized_ingredients import RISKY_FUNCTIONS, RISKY_NAME
+from Backend.agent import playbook
+from Backend.agent.ai_normalization import ProviderError
+from Backend.agent.matching import RISKY_FUNCTIONS, RISKY_NAME
 
-PROMPT_VERSION = "ingredient-explanations-v1"
+PROMPT_VERSION = playbook.load("explain").version
 COLLECTION = "ingredientExplanations"
 MAX_INGREDIENTS = 300
 CHUNK_SIZE = 30
@@ -80,10 +86,10 @@ _SCHEMA = {
                 "type": "object",
                 "properties": {
                     "id": {"type": "string"},
-                    "summary": {"type": "string"},
-                    "detail": {"type": "string"},
+                    "purpose": {"type": "string"},
+                    "skinNote": {"type": "string"},
                 },
-                "required": ["id", "summary", "detail"],
+                "required": ["id", "purpose", "skinNote"],
                 "additionalProperties": False,
             },
         }
@@ -91,24 +97,6 @@ _SCHEMA = {
     "required": ["ingredients"],
     "additionalProperties": False,
 }
-
-PROMPT = """You explain skincare ingredients to a regular person in calm, plain language.
-For each ingredient you get facts from an official ingredient database: its name, the functions
-it is listed for, and a short description. Use only those facts.
-
-For every ingredient return:
-- summary: ONE short sentence (under 20 words) saying what it is or does in a product.
-- detail: ONE or TWO sentences with a little more, for someone who taps "see more".
-
-Rules:
-- Say what the ingredient is used for ("helps keep water in the skin", "keeps the product fresh").
-  Do not promise results and do not describe effects on the person's skin beyond that.
-- Never use these words, even negated: safe, safety, dangerous, toxic, harmful, diagnose, prescribe,
-  cure, heal, treat, guarantee, detox, anti-aging, reverse, miracle, clinically proven.
-- Do not mention percentages, brands, studies or other ingredients.
-- No scary language and no medical advice. Short, friendly, everyday words.
-- Return one entry for every id given, using exactly that id.
-Return your answer only by calling the tool."""
 
 
 def display_name(record: Mapping[str, Any]) -> str:
@@ -142,7 +130,7 @@ def _fallback(record: Mapping[str, Any]) -> dict[str, str]:
         text = "Listed in the ingredient database as: " + ", ".join(functions[:4]) + "."
     else:
         text = "Listed in the ingredient database. No plain-language description is available yet."
-    return {"summary": text, "detail": text}
+    return {"summary": text, "detail": ""}
 
 
 def _facts(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -162,9 +150,9 @@ def validate_model_output(raw: Any, wanted: list[str]) -> dict[str, dict[str, st
         return good
     allowed = set(wanted)
     for row in rows:
-        if not isinstance(row, Mapping) or set(row) != {"id", "summary", "detail"}:
+        if not isinstance(row, Mapping) or set(row) != {"id", "purpose", "skinNote"}:
             continue
-        ingredient_id, summary, detail = row["id"], row["summary"], row["detail"]
+        ingredient_id, summary, detail = row["id"], row["purpose"], row["skinNote"]
         if ingredient_id not in allowed or ingredient_id in good:
             continue
         if not all(isinstance(value, str) and value.strip() for value in (summary, detail)):
@@ -178,6 +166,15 @@ def validate_model_output(raw: Any, wanted: list[str]) -> dict[str, dict[str, st
     return good
 
 
+def merge_entry(existing: Mapping[str, Any] | None, new: Mapping[str, Any]) -> dict[str, Any]:
+    """Add new skin sentences to an entry of the same version. An older version is replaced."""
+    merged = dict(new)
+    if existing and existing.get("promptVersion") == new.get("promptVersion"):
+        merged["summary"] = existing.get("summary") or new.get("summary")
+        merged["skinNotes"] = {**(existing.get("skinNotes") or {}), **(new.get("skinNotes") or {})}
+    return merged
+
+
 class InMemoryExplanationCache:
     def __init__(self) -> None:
         self.items: dict[str, dict[str, Any]] = {}
@@ -187,7 +184,7 @@ class InMemoryExplanationCache:
 
     def put_many(self, entries: Mapping[str, Mapping[str, Any]]) -> None:
         for key, value in entries.items():
-            self.items[key] = dict(value)
+            self.items[key] = merge_entry(self.items.get(key), value)
 
 
 class FirestoreExplanationCache:
@@ -210,7 +207,10 @@ class FirestoreExplanationCache:
     def put_many(self, entries: Mapping[str, Mapping[str, Any]]) -> None:
         for ingredient_id, value in entries.items():
             try:
-                self.db.collection(COLLECTION).document(ingredient_id).set(dict(value))
+                document = self.db.collection(COLLECTION).document(ingredient_id)
+                snapshot = document.get()
+                existing = (snapshot.to_dict() or {}) if snapshot.exists else None
+                document.set(merge_entry(existing, value))
             except Exception:
                 continue
 
@@ -223,7 +223,7 @@ class AnthropicExplanationProvider:
 
     @classmethod
     def from_environment(cls) -> "AnthropicExplanationProvider | None":
-        from Backend.anthropic_provider import (
+        from Backend.agent.anthropic_provider import (
             DEFAULT_NORMALIZATION_MODEL, AnthropicClient, ai_provider_name,
         )
         import os
@@ -236,39 +236,62 @@ class AnthropicExplanationProvider:
             max_tokens=4096,
         ))
 
-    def explain(self, facts: list[dict[str, Any]]) -> Any:
+    def explain(self, facts: list[dict[str, Any]], skin: Mapping[str, Any] | None = None) -> Any:
         return self.client.call_tool(
-            system=PROMPT,
-            user_text=json.dumps(facts, ensure_ascii=False),
+            system=playbook.load("explain").system,
+            user_text=json.dumps({"skin": dict(skin or {}), "ingredients": facts}, ensure_ascii=False),
             schema=_SCHEMA,
             tool_name="ingredient_explanations",
         )
 
 
-def _generate_chunk(provider: Any, chunk: list[Mapping[str, Any]]) -> dict[str, dict[str, str]]:
+SKIN_TYPES = ("normal", "dry", "oily", "combination")
+
+
+def skin_key(skin: Any) -> str:
+    """The one skin fact that matters here: normal, dry, oily, combination, or none."""
+    value = skin.get("skinType") if isinstance(skin, Mapping) else None
+    value = value.strip().lower() if isinstance(value, str) else ""
+    return value if value in SKIN_TYPES else "none"
+
+
+def clean_skin(skin: Any) -> dict[str, Any]:
+    """Skin type only. Concerns and anything else are dropped before they reach the model or the cache."""
+    key = skin_key(skin)
+    return {"skinType": None if key == "none" else key}
+
+
+def _generate_chunk(provider: Any, chunk: list[Mapping[str, Any]], skin: Mapping[str, Any]) -> dict[str, dict[str, str]]:
     try:
         ids = [record["id"] for record in chunk]
-        return validate_model_output(provider.explain([_facts(record) for record in chunk]), ids)
+        return validate_model_output(provider.explain([_facts(record) for record in chunk], skin), ids)
     except (ProviderError, Exception):
         return {}
 
 
-def _generate(provider: Any, records: list[Mapping[str, Any]]) -> dict[str, dict[str, str]]:
+def _generate(provider: Any, records: list[Mapping[str, Any]], skin: Mapping[str, Any]) -> dict[str, dict[str, str]]:
     """Ask the model in small parallel batches so long routines stay inside the app's timeout."""
     chunks = [records[i:i + CHUNK_SIZE] for i in range(0, len(records), CHUNK_SIZE)]
     if len(chunks) == 1:
-        return _generate_chunk(provider, chunks[0])
+        return _generate_chunk(provider, chunks[0], skin)
     merged: dict[str, dict[str, str]] = {}
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL_CALLS, len(chunks))) as pool:
-        for part in pool.map(lambda chunk: _generate_chunk(provider, chunk), chunks):
+        for part in pool.map(lambda chunk: _generate_chunk(provider, chunk, skin), chunks):
             merged.update(part)
     return merged
 
 
 def explain_ingredients(
-    ingredient_ids: list[str], reference: Any, *, provider: Any, cache: Any
+    ingredient_ids: list[str], reference: Any, *, provider: Any, cache: Any, skin: Mapping[str, Any] | None = None,
+    flagged: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Return grouped explanations for the given reference-catalog ingredient IDs."""
+    """Return grouped explanations for the given reference-catalog ingredient IDs.
+
+    `flagged` switches on focus mode, which keeps the cost down. Only flagged ingredients and
+    active ingredients are written by the model. Flagged ones get both sentences. Active ones
+    that nothing flagged get the purpose only, so the list never raises a worry the analysis
+    does not. Everything else shows the free database wording. `flagged=None` explains all.
+    """
     ordered: list[str] = []
     for value in ingredient_ids:
         if isinstance(value, str) and value and value not in ordered:
@@ -277,33 +300,48 @@ def explain_ingredients(
     unknown = [i for i in ordered if i not in records]
     known = [i for i in ordered if i in records]
 
+    skin = clean_skin(skin)
+    key = skin_key(skin)
     cached = cache.get_many(known) if cache is not None else {}
-    texts: dict[str, dict[str, str]] = {}
-    source: dict[str, str] = {}
+    purposes: dict[str, str] = {}
+    skin_notes: dict[str, str] = {}
     for ingredient_id, entry in cached.items():
-        if (
-            entry.get("promptVersion") == PROMPT_VERSION
-            and isinstance(entry.get("summary"), str)
-            and isinstance(entry.get("detail"), str)
-        ):
-            texts[ingredient_id] = {"summary": entry["summary"], "detail": entry["detail"]}
-            source[ingredient_id] = "cache"
+        if entry.get("promptVersion") != PROMPT_VERSION or not isinstance(entry.get("summary"), str):
+            continue
+        note = (entry.get("skinNotes") or {}).get(key)
+        if isinstance(note, str):
+            purposes[ingredient_id], skin_notes[ingredient_id] = entry["summary"], note
+    texts: dict[str, dict[str, str]] = {
+        i: {"summary": purposes[i], "detail": skin_notes[i]} for i in purposes
+    }
+    source: dict[str, str] = {i: "cache" for i in texts}
 
-    missing = [i for i in known if i not in texts]
+    focus_mode = flagged is not None
+    flagged_ids = {i for i in (flagged or []) if i in records}
+    explain_ids = set(known) if not focus_mode else {
+        i for i in known if i in flagged_ids or group_for(records[i]) == "active"
+    }
+    missing = [i for i in known if i not in texts and i in explain_ids]
     if missing and provider is not None:
-        generated = _generate(provider, [records[i] for i in missing])
+        generated = _generate(provider, [records[i] for i in missing], skin)
         stamp = datetime.now(timezone.utc).isoformat()
+        entries: dict[str, dict[str, Any]] = {}
         for ingredient_id, text in generated.items():
+            old = cached.get(ingredient_id)
+            keep = old["summary"] if old and old.get("promptVersion") == PROMPT_VERSION and isinstance(old.get("summary"), str) else None
+            text = {"summary": keep or text["summary"], "detail": text["detail"]}  # the purpose stays the same for everyone
             texts[ingredient_id] = text
             source[ingredient_id] = "ai"
-        if generated and cache is not None:
-            cache.put_many({
-                i: {**text, "promptVersion": PROMPT_VERSION, "createdAt": stamp} for i, text in generated.items()
-            })
+            entries[ingredient_id] = {"promptVersion": PROMPT_VERSION, "createdAt": stamp,
+                                      "summary": text["summary"], "skinNotes": {key: text["detail"]}}
+        if entries and cache is not None:
+            cache.put_many(entries)
     for ingredient_id in known:
         if ingredient_id not in texts:
             texts[ingredient_id] = _fallback(records[ingredient_id])
-            source[ingredient_id] = "fallback"
+            source[ingredient_id] = "fallback" if ingredient_id in explain_ids else "database"
+        elif focus_mode and ingredient_id not in flagged_ids:
+            texts[ingredient_id] = {"summary": texts[ingredient_id]["summary"], "detail": ""}
 
     buckets: dict[str, list[dict[str, Any]]] = {key: [] for key, _ in GROUPS}
     for ingredient_id in known:
@@ -314,6 +352,8 @@ def explain_ingredients(
             "summary": texts[ingredient_id]["summary"],
             "detail": texts[ingredient_id]["detail"],
             "source": source[ingredient_id],
+            "focus": (not focus_mode) or ingredient_id in explain_ids,
+            "flagged": ingredient_id in flagged_ids,
         })
     groups = [
         {"groupID": key, "title": title, "ingredients": buckets[key]}
