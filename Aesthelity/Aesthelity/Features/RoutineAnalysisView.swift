@@ -20,7 +20,10 @@ struct RoutineAnalysisView: View {
     @State private var message: String?
     @State private var needsSignIn = false
     @State private var saveNote: String?
-    @State private var explanations: IngredientExplanationsResponse?
+    /// Ingredient lists the person asked for, by product. Nothing is requested until a button is tapped.
+    @State private var explained: [String: IngredientExplanationProduct] = [:]
+    @State private var explanationDisclaimer: String?
+    @State private var loadingProductIDs: Set<String> = []
     @State private var explanationBusy = false
     @State private var explanationMessage: String?
     @State private var explanationTask: Task<Void, Never>?
@@ -153,10 +156,12 @@ struct RoutineAnalysisView: View {
                         IngredientExplanationsSection(
                             products: result.request.products.map(\.productID),
                             names: result.productNames,
-                            explanations: explanations,
+                            explained: explained,
+                            disclaimer: explanationDisclaimer,
                             busy: explanationBusy,
+                            loadingIDs: loadingProductIDs,
                             message: explanationMessage,
-                            load: { loadExplanations(for: result) }
+                            load: { productID in loadExplanations(for: result, productID: productID) }
                         )
                         analysisStatusLine(result)
                     } else {
@@ -193,9 +198,6 @@ struct RoutineAnalysisView: View {
         .onChange(of: auth.userId) { _, _ in invalidate(); autoLoad() }
         .onChange(of: auth.isAnonymous) { _, _ in invalidate(); autoLoad() }
         .task { autoLoad() }
-        .onChange(of: result?.savedAt) { _, new in
-            if new != nil { startFollowUps() }
-        }
         .onDisappear { invalidate() }
     }
 
@@ -351,28 +353,35 @@ struct RoutineAnalysisView: View {
         }
     }
 
-    /// After a result appears (new or saved), load the ingredient explanations without a button press.
-    private func startFollowUps() {
-        guard let saved = result else { return }
-        if explanations == nil, !explanationBusy { loadExplanations(for: saved) }
-    }
-
-    private func loadExplanations(for saved: SavedPersonalAnalysis) {
+    /// Only runs when the person taps a button. `productID` nil means every product that is not loaded yet.
+    /// The backend saves each finished list, so asking again for the same product is instant and free.
+    private func loadExplanations(for saved: SavedPersonalAnalysis, productID: String? = nil) {
+        let wanted = IngredientExplanationInput.products(from: saved.request).filter { product in
+            if let productID { return product.productID == productID }
+            return explained[product.productID] == nil
+        }
+        guard !wanted.isEmpty, !explanationBusy else { return }
         explanationTask?.cancel()
         let id = operation
         explanationBusy = true
+        loadingProductIDs = Set(wanted.map(\.productID))
         explanationMessage = nil
-        let products = IngredientExplanationInput.products(from: saved.request)
         let skin = ExplanationSkin(skinType: profileStore.profile.skinType?.title)
         let flagged = WhatToChange.flaggedIngredients(in: saved.response.findings)
         explanationTask = Task { @MainActor in
-            defer { if operation == id { explanationBusy = false } }
+            defer {
+                if operation == id {
+                    explanationBusy = false
+                    loadingProductIDs = []
+                }
+            }
             do {
                 let api = try AccountDataAPI.configured()
-                let value = try await api.explainIngredients(products: products, skin: skin, flagged: flagged)
+                let value = try await api.explainIngredients(products: wanted, skin: skin, flagged: flagged)
                 try api.checkSession()
                 guard operation == id else { return }
-                explanations = value
+                for product in value.products { explained[product.productID] = product }
+                explanationDisclaimer = value.disclaimer
             } catch is CancellationError {
             } catch {
                 guard operation == id else { return }
@@ -385,7 +394,9 @@ struct RoutineAnalysisView: View {
         task?.cancel()
         explanationTask?.cancel()
         saveNote = nil
-        explanations = nil
+        explained = [:]
+        explanationDisclaimer = nil
+        loadingProductIDs = []
         explanationBusy = false
         explanationMessage = nil
         operation = UUID()
@@ -400,56 +411,69 @@ struct RoutineAnalysisView: View {
 private struct IngredientExplanationsSection: View {
     let products: [String]
     let names: [String: String]
-    let explanations: IngredientExplanationsResponse?
+    let explained: [String: IngredientExplanationProduct]
+    let disclaimer: String?
     let busy: Bool
+    let loadingIDs: Set<String>
     let message: String?
-    let load: () -> Void
-    @State private var expanded = false
+    /// nil asks for every product that is not loaded yet.
+    let load: (String?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("What's in these products?")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
-            if let explanations {
-                Text("Only the ingredients that matter most are explained: anything flagged above and the active ingredients. The rest are listed by name.")
-                    .font(.system(size: 12))
-                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
-                DisclosureGroup(isExpanded: $expanded) {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(products, id: \.self) { productID in
-                            productBlock(productID, explanations.products.first { $0.productID == productID })
+            Text("Choose a product to see what's in it. Each list is looked up once and saved, so opening it again is instant.")
+                .font(.system(size: 12))
+                .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(products, id: \.self) { productID in
+                if let product = explained[productID] {
+                    productBlock(productID, product)
+                } else {
+                    HStack(spacing: 10) {
+                        Text(names[productID] ?? productID)
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button(action: { load(productID) }) {
+                            HStack(spacing: 6) {
+                                if loadingIDs.contains(productID) { ProgressView().controlSize(.small).tint(.white) }
+                                Text(loadingIDs.contains(productID) ? "Loading…" : "See ingredients")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(AppTheme.Semantic.inkBrand.opacity(busy ? 0.5 : 1))
+                            .clipShape(Capsule())
                         }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                        .accessibilityIdentifier("explain-ingredients-\(productID)")
                     }
-                    .padding(.top, 10)
-                } label: {
-                    Text("Ingredient details")
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(AppTheme.Semantic.surfaceBase)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            if products.count > 1, products.contains(where: { explained[$0] == nil }) {
+                Button(action: { load(nil) }) {
+                    Text("Explain all products")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(AppTheme.Semantic.inkBrand)
                 }
-                .accessibilityIdentifier("ingredient-details-toggle")
-                Text(explanations.disclaimer)
-                    .font(.system(size: 11))
-                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
-            } else {
-                Text("Get a short, plain-language explanation of each ingredient, product by product.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
-                Button(action: load) {
-                    HStack(spacing: 8) {
-                        if busy { ProgressView().tint(.white) }
-                        Text(busy ? "Loading…" : "Explain the ingredients")
-                            .font(.system(size: 15, weight: .semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(AppTheme.Semantic.inkBrand)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
                 .buttonStyle(.plain)
                 .disabled(busy)
-                .accessibilityIdentifier("explain-ingredients")
+                .accessibilityIdentifier("explain-all-ingredients")
+            }
+            if let disclaimer, !explained.isEmpty {
+                Text(disclaimer)
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
             if let message {
                 Text(message)
@@ -468,7 +492,7 @@ private struct IngredientExplanationsSection: View {
     private func productBlock(_ productID: String, _ product: IngredientExplanationProduct?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(names[productID] ?? productID)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             if let product, !product.groups.isEmpty {
                 Text(product.overview)
@@ -482,6 +506,8 @@ private struct IngredientExplanationsSection: View {
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(AppTheme.Semantic.inkBrand)
                         ForEach(focused) { ingredient in
+                            HStack(alignment: .top, spacing: 10) {
+                            IngredientThumb(groupID: group.groupID)
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(ingredient.name)
@@ -506,12 +532,14 @@ private struct IngredientExplanationsSection: View {
                                         .foregroundStyle(AppTheme.Semantic.inkBrand)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
+                                IngredientConcernsView(concerns: ingredient.concerns)
                                 Text(ingredient.sourceNote)
                                     .font(.system(size: 10))
                                     .italic()
                                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             .accessibilityIdentifier("ingredient-explanation-\(ingredient.id)")
                         }
                     }
@@ -524,6 +552,45 @@ private struct IngredientExplanationsSection: View {
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("ingredient-others-\(productID)")
+                }
+                if let identified = product.identifiedIngredients, !identified.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Identified by AI")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(AppTheme.Semantic.inkBrand)
+                        Text("These names were not directly matched to our ingredient catalog, so AI identified them. They are not verified catalog matches.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        ForEach(identified) { item in
+                            HStack(alignment: .top, spacing: 10) {
+                                IngredientThumb(groupID: "other")
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.name)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                                    if item.originalText.lowercased() != item.name.lowercased() {
+                                        Text("On the label: \(item.originalText)")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                    }
+                                    if let summary = item.summary, !summary.isEmpty {
+                                        Text(summary)
+                                            .font(.system(size: 13))
+                                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    IngredientConcernsView(concerns: item.concerns)
+                                    Text("Resolved by AI, not directly mapped to our catalog. \(item.confidenceLabel).")
+                                        .font(.system(size: 10))
+                                        .italic()
+                                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .accessibilityIdentifier("ingredient-identified-\(item.id)")
+                        }
+                    }
                 }
                 if let unmatched = product.unmatchedTexts, !unmatched.isEmpty {
                     Text("Not recognized: \(unmatched.joined(separator: ", ")).")
@@ -541,6 +608,118 @@ private struct IngredientExplanationsSection: View {
         .background(AppTheme.Semantic.surfaceBase)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityIdentifier("ingredient-explanations-\(productID)")
+    }
+}
+
+/// A small placeholder picture for an ingredient, chosen by what the ingredient does. Real photos of ingredients
+/// do not exist for most of them, so this keeps every card the same shape until product photos are added.
+private struct IngredientThumb: View {
+    let groupID: String
+
+    private var symbol: String {
+        switch groupID {
+        case "active": return "sparkles"
+        case "soothing": return "leaf.fill"
+        case "moisturizing": return "drop.fill"
+        case "conditioning": return "heart.fill"
+        case "protective": return "shield.fill"
+        case "cleansing": return "humidity.fill"
+        case "preservative": return "clock.fill"
+        case "texture": return "square.stack.3d.up.fill"
+        case "fragrance": return "wind"
+        default: return "ellipsis.circle.fill"
+        }
+    }
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(AppTheme.Semantic.inkBrand)
+            .frame(width: 34, height: 34)
+            .background(AppTheme.Semantic.inkBrand.opacity(0.10))
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// "Source: publisher" that opens the page, so a reader can check where a note came from.
+private struct IngredientSourceLine: View {
+    let source: IngredientSourceLink?
+
+    var body: some View {
+        if let source, let publisher = source.publisher, !publisher.isEmpty {
+            let note = (source.checked ?? false) ? "" : " (page not verified)"
+            if let text = source.url, let url = URL(string: text), url.scheme == "https" {
+                Link(destination: url) {
+                    Text("Source: \(publisher)\(note)")
+                        .font(.system(size: 11))
+                        .underline()
+                        .foregroundStyle(AppTheme.Semantic.inkBrand)
+                }
+            } else {
+                Text("Source: \(publisher)\(note)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+            }
+        }
+    }
+}
+
+/// Under each description: whether sources say the ingredient may clog pores, cause breakouts or dry the skin,
+/// how common that is when a source says, and a reviewer's own statement when there is one.
+private struct IngredientConcernsView: View {
+    let concerns: IngredientConcerns?
+
+    var body: some View {
+        if let concerns, concerns.status != "not-checked" {
+            VStack(alignment: .leading, spacing: 5) {
+                if let items = concerns.items, !items.isEmpty {
+                    ForEach(items) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.label)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                                .background(Color.orange.opacity(0.18), in: Capsule())
+                            Text(item.note)
+                                .font(.system(size: 12))
+                                .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let common = item.howCommon, !common.isEmpty {
+                                Text("How common: \(common)")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            IngredientSourceLine(source: item.source)
+                        }
+                    }
+                } else if let message = concerns.message, !message.isEmpty {
+                    Text(message)
+                        .font(.system(size: 11))
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let assessment = concerns.assessment {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(assessment.publisher ?? "A reviewer") says: \u{201C}\(assessment.quote)\u{201D}")
+                            .font(.system(size: 12))
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        IngredientSourceLine(source: assessment.source)
+                        if let disclaimer = assessment.disclaimer, !disclaimer.isEmpty {
+                            Text(disclaimer)
+                                .font(.system(size: 10))
+                                .italic()
+                                .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
     }
 }
 

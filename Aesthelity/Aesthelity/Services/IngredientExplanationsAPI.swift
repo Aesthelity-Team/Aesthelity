@@ -21,6 +21,65 @@ struct IngredientExplanationsPayload: Encodable {
     var flagged: [String]? = nil
 }
 
+/// A web page behind a note, so the reader can check it.
+struct IngredientSourceLink: Decodable, Equatable {
+    let title: String?
+    let url: String?
+    let publisher: String?
+    let checked: Bool?
+}
+
+/// "May clog pores", "May cause breakouts for some people" or "May be drying", each with its source.
+struct IngredientConcernItem: Decodable, Equatable, Identifiable {
+    let type: String
+    let label: String
+    let note: String
+    let howCommon: String?
+    let confidence: String?
+    let source: IngredientSourceLink?
+    var id: String { type }
+}
+
+/// What a safety reviewer (for example CIR, SCCS or the FDA) says about the ingredient in cosmetics, in its own words.
+struct IngredientAssessment: Decodable, Equatable {
+    let publisher: String?
+    let quote: String
+    let source: IngredientSourceLink?
+    let disclaimer: String?
+}
+
+/// status: "found", "none-found" (we looked and no page said so) or "not-checked" (no profile yet).
+struct IngredientConcerns: Decodable, Equatable {
+    let status: String?
+    let items: [IngredientConcernItem]?
+    let message: String?
+    let assessment: IngredientAssessment?
+}
+
+/// A name our catalog could not match that the AI identified (and, when needed, looked up on the web).
+struct IdentifiedIngredient: Decodable, Equatable, Identifiable {
+    let originalText: String
+    let name: String
+    let summary: String?
+    /// "exact", "high", "medium" or "low".
+    let confidence: String?
+    /// "web" or "ai".
+    let source: String?
+    let activeLooking: Bool?
+    let concerns: IngredientConcerns?
+    var id: String { originalText }
+
+    var confidenceLabel: String {
+        switch confidence {
+        case "exact": return "Exact name match"
+        case "high": return "High confidence"
+        case "medium": return "Medium confidence"
+        case "low": return "Low confidence, please double-check"
+        default: return "Identified by AI"
+        }
+    }
+}
+
 struct IngredientExplanation: Decodable, Equatable, Identifiable {
     let id: String
     let name: String
@@ -34,6 +93,8 @@ struct IngredientExplanation: Decodable, Equatable, Identifiable {
     var focus: Bool? = nil
     /// True when the analysis flagged this ingredient.
     var flagged: Bool? = nil
+    /// Pore, breakout and dryness notes (and a reviewer's statement, when there is one).
+    var concerns: IngredientConcerns? = nil
 
     var isFocus: Bool { focus ?? true }
     var isFlagged: Bool { flagged ?? false }
@@ -58,6 +119,8 @@ struct IngredientExplanationProduct: Decodable, Equatable, Identifiable {
     let overview: String
     let groups: [IngredientExplanationGroup]
     let unmatchedTexts: [String]?
+    /// Names the catalog could not match that the AI identified.
+    var identifiedIngredients: [IdentifiedIngredient]? = nil
     var id: String { productID }
 }
 

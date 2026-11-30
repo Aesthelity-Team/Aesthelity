@@ -32,8 +32,18 @@ from typing import Any
 from Backend.agent import playbook
 from Backend.agent.ai_normalization import ProviderError
 from Backend.agent.matching import RISKY_FUNCTIONS, RISKY_NAME
+from Backend.agent.research import batch_get
 
 PROMPT_VERSION = playbook.load("explain").version
+
+
+def focus_mode_enabled() -> bool:
+    """Cost-saving mode: only flagged and active ingredients get a written description.
+    Off by default, so every ingredient in a product gets its one-sentence description.
+    AESTHELITY_EXPLAIN_FOCUS=1 turns it on."""
+    import os
+
+    return os.environ.get("AESTHELITY_EXPLAIN_FOCUS", "0").strip().lower() in {"1", "true", "on", "yes"}
 COLLECTION = "ingredientExplanations"
 MAX_INGREDIENTS = 300
 CHUNK_SIZE = 30
@@ -194,15 +204,7 @@ class FirestoreExplanationCache:
         self.db = db
 
     def get_many(self, ids: list[str]) -> dict[str, dict[str, Any]]:
-        found: dict[str, dict[str, Any]] = {}
-        for ingredient_id in ids:
-            try:
-                snapshot = self.db.collection(COLLECTION).document(ingredient_id).get()
-                if snapshot.exists:
-                    found[ingredient_id] = snapshot.to_dict() or {}
-            except Exception:
-                continue
-        return found
+        return batch_get(self.db, COLLECTION, ids)
 
     def put_many(self, entries: Mapping[str, Mapping[str, Any]]) -> None:
         for ingredient_id, value in entries.items():

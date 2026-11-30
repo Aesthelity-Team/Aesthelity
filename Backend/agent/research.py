@@ -62,6 +62,7 @@ DEFAULT_DOMAINS = (
     "pubmed.ncbi.nlm.nih.gov", "ncbi.nlm.nih.gov", "nih.gov", "aad.org", "dermnetnz.org",
     "cir-safety.org", "ec.europa.eu", "fda.gov", "mayoclinic.org", "clevelandclinic.org",
     "health.harvard.edu", "cosmeticsinfo.org", "incidecoder.com", "ewg.org",
+    "paulaschoice.com", "skinsort.com",
 )
 KINDS = ("interaction", "skin-fit", "ingredient-note")
 EMPHASIS = ("info", "caution")
@@ -158,6 +159,43 @@ LABEL_TOOL = {
     },
 }
 
+CONCERN_TYPES = ("pore-clogging", "breakouts", "dryness")
+MAX_DESCRIPTION_CHARS = 180
+MAX_CONCERN_CHARS = 240
+MAX_COMMON_CHARS = 100
+PROFILE_TOOL = {
+    "name": "report_profile",
+    "description": "Report the source-backed profile of this one ingredient.",
+    "input_schema": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "canonicalName": {"type": "string"},
+            "alsoKnownAs": _STRINGS,
+            "catalogMatch": {"type": "string"},
+            "description": {"type": "string"},
+            "identity": {"type": "array", "items": _SOURCE_ITEM},
+            "assessment": _SOURCE_ITEM,
+            "concerns": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "type": {"type": "string", "enum": list(CONCERN_TYPES)},
+                        "note": {"type": "string"},
+                        "howCommon": {"type": "string"},
+                        "confidence": {"type": "string", "enum": list(CONFIDENCE)},
+                        "source": _SOURCE_ITEM,
+                    },
+                    "required": ["type", "note", "howCommon", "confidence", "source"],
+                },
+            },
+        },
+        "required": ["canonicalName", "alsoKnownAs", "catalogMatch", "description", "identity", "concerns"],
+    },
+}
+
 Post = Callable[[dict[str, Any]], dict[str, Any]]
 Fetch = Callable[[str], str]
 
@@ -165,9 +203,10 @@ Fetch = Callable[[str], str]
 class ResearchError(Exception):
     """Sanitized failure; the code is safe to log."""
 
-    def __init__(self, code: str):
+    def __init__(self, code: str, detail: str = ""):
         super().__init__(code)
         self.code = code
+        self.detail = detail  # the API's own message, shown only by the seed script
 
 
 # ----------------------------------------------------------------------------- settings
@@ -384,6 +423,81 @@ def validate_labels(raw: Mapping[str, Any], wanted: set[str], seen: set[str], fe
     return out
 
 
+def _verify_sources(sources: list[dict[str, str]], fetch: Fetch) -> list[dict[str, Any]]:
+    """Open each page and keep a source only when its quote is on the page. A page that cannot
+    be opened keeps the link, marked unchecked."""
+    pages: dict[str, str | None] = {}
+    for url in sorted({s["url"] for s in sources}):
+        try:
+            pages[url] = fetch(url)
+        except Exception:
+            pages[url] = None
+    kept = []
+    for source in sources:
+        page = pages.get(source["url"])
+        if page is None:
+            kept.append({**source, "checked": False})
+        elif _quote_on_page(source["quote"], page):
+            kept.append({**source, "checked": True})
+    return kept
+
+
+def empty_profile() -> dict[str, Any]:
+    return {"canonicalName": "", "alsoKnownAs": [], "catalogMatch": "", "description": "", "identity": [],
+            "concerns": []}
+
+
+def validate_profile(raw: Any, offered: list[str], seen: set[str], fetch: Fetch) -> dict[str, Any]:
+    """A profile in which every claim has a verified source. Anything else is dropped."""
+    out = empty_profile()
+    if not isinstance(raw, Mapping):
+        return out
+    identity = _verify_sources(_clean_sources(raw.get("identity"), seen), fetch)
+    if identity:
+        out["identity"] = identity
+        name = raw.get("canonicalName")
+        if isinstance(name, str) and name.strip() and len(name) <= 120 and not _BANNED.search(name):
+            out["canonicalName"] = name.strip()
+        description = raw.get("description")
+        if (isinstance(description, str) and description.strip() and len(description) <= MAX_DESCRIPTION_CHARS
+                and not _BANNED.search(description) and len(re.findall(r"[.!?](?:\s|$)", description.strip())) <= 1):
+            out["description"] = description.strip()
+        match = raw.get("catalogMatch")
+        if isinstance(match, str) and match.strip():
+            lowered = {name_key(o): o for o in offered}
+            out["catalogMatch"] = lowered.get(name_key(match), "")
+        also = raw.get("alsoKnownAs")
+        out["alsoKnownAs"] = [a.strip()[:80] for a in also if isinstance(a, str) and a.strip()][:6] if isinstance(also, list) else []
+    concerns: dict[str, dict[str, Any]] = {}
+    for item in (raw.get("concerns") if isinstance(raw.get("concerns"), list) else [])[:6]:
+        if not isinstance(item, dict) or item.get("type") not in CONCERN_TYPES or item["type"] in concerns:
+            continue
+        note, confidence = item.get("note"), item.get("confidence")
+        if (not isinstance(note, str) or not note.strip() or len(note) > MAX_CONCERN_CHARS or _BANNED.search(note)
+                or confidence not in CONFIDENCE):
+            continue
+        kept = _verify_sources(_clean_sources([item.get("source")], seen), fetch)
+        if not kept:
+            continue
+        common = item.get("howCommon")
+        common = common.strip() if isinstance(common, str) else ""
+        quote = kept[0]["quote"]
+        if (len(common) > MAX_COMMON_CHARS or _BANNED.search(common)
+                or any(number not in quote for number in re.findall(r"\d+(?:\.\d+)?", common))):
+            common = ""  # a number or frequency the quote does not contain is dropped
+        concerns[item["type"]] = {
+            "type": item["type"], "note": note.strip(), "howCommon": common,
+            "confidence": confidence if kept[0]["checked"] else "low", "source": kept[0],
+        }
+    out["concerns"] = list(concerns.values())
+    # A reviewer's own conclusion about use in cosmetics, kept word for word and only when its page was opened
+    # and the quote is really on it. The app shows it as that source's statement, never as ours.
+    kept = _verify_sources(_clean_sources([raw.get("assessment")], seen), fetch) if raw.get("assessment") else []
+    if kept and kept[0]["checked"]:
+        out["assessment"] = kept[0]
+    return out
+
+
 # ----------------------------------------------------------------------------- the researcher
 
 class Researcher:
@@ -416,8 +530,8 @@ class Researcher:
             return converse(self.post, system=system, user_text=json.dumps(user, ensure_ascii=False), tool=tool)
         except ResearchError:
             raise
-        except Exception:
-            raise ResearchError("unavailable") from None
+        except Exception as error:
+            raise ResearchError("unavailable", " ".join(str(error).split())[:240]) from None
 
     def research_ingredient(self, name: str, aliases: list[str]) -> list[dict[str, Any]]:
         """Verified facts for one ingredient. Raises ResearchError when the run failed."""
@@ -427,6 +541,16 @@ class Researcher:
             INGREDIENT_TOOL,
         )
         return validate_facts(raw, seen, _memoized(self.fetch))
+
+    def profile_ingredient(self, name: str, aliases: list[str], catalog_names: list[str]) -> dict[str, Any]:
+        """Source-backed profile of one ingredient. Raises ResearchError when the run failed."""
+        raw, seen = self._run(
+            playbook.load("profile").system,
+            {"ingredient": name, "alsoKnownAs": aliases[:6], "catalogNames": catalog_names[:60],
+             "concernTypes": list(CONCERN_TYPES)},
+            PROFILE_TOOL,
+        )
+        return validate_profile(raw, catalog_names, seen, _memoized(self.fetch))
 
     def identify_labels(self, labels: list[str]) -> list[dict[str, Any]]:
         raw, seen = self._run(playbook.load("label").system, {"unidentifiedLabels": labels}, LABEL_TOOL)
@@ -446,6 +570,32 @@ class InMemoryStore:
         self.items[key] = copy.deepcopy(doc)
 
 
+def batch_get(db: Any, collection: str, keys: list[str]) -> dict[str, dict[str, Any]]:
+    """Documents by key, in ONE round trip (a lookup of dozens of ingredients used to take seconds because each
+    document was fetched on its own). Falls back to one at a time if the batch call is not available.
+    Any failure is a miss, never an error."""
+    keys = list(dict.fromkeys(keys))
+    if not keys:
+        return {}
+    found: dict[str, dict[str, Any]] = {}
+    try:
+        refs = [db.collection(collection).document(key) for key in keys]
+        for snapshot in db.get_all(refs):
+            if snapshot.exists:
+                found[snapshot.id] = snapshot.to_dict() or {}
+        return found
+    except Exception:
+        found = {}
+    for key in keys:
+        try:
+            snapshot = db.collection(collection).document(key).get()
+            if snapshot.exists:
+                found[key] = snapshot.to_dict() or {}
+        except Exception:
+            continue
+    return found
+
+
 class FirestoreStore:
     """Any failure is a cache miss, never an error for the person."""
 
@@ -453,15 +603,7 @@ class FirestoreStore:
         self.db = db
 
     def get_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
-        found: dict[str, dict[str, Any]] = {}
-        for key in keys:
-            try:
-                snapshot = self.db.collection(COLLECTION).document(key).get()
-                if snapshot.exists:
-                    found[key] = snapshot.to_dict() or {}
-            except Exception:
-                continue
-        return found
+        return batch_get(self.db, COLLECTION, keys)
 
     def put(self, key: str, doc: dict[str, Any]) -> None:
         try:

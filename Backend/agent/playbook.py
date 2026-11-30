@@ -1,20 +1,21 @@
-"""Builds each lane's system prompt from the plain-text files in this folder.
+"""Builds each AI job's system prompt from the one file PROMPTS.md in this folder.
 
-A lane's prompt = identity/soul.md + identity/identity.md + identity/user.md + its own
-playbooks/<lane>.md. Editing those files changes how the agent behaves; no Python needed.
-The first line of a playbook, `version: name-v1`, is stored with anything the agent
-produces. Change it when you change what the agent should produce, so old results are
-researched again.
+A job's prompt = the three `## shared:` sections (soul, identity, user) + its own `## lane: <name>` section.
+The first line of a lane, `version: name-v1`, is stored with anything the AI produces. Change it only when you
+want old results produced again, so old results are researched again (that costs money).
 """
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
-IDENTITY_FILES = ("soul.md", "identity.md", "user.md")
+PROMPTS_FILE = HERE / "PROMPTS.md"
+SHARED = ("soul", "identity", "user")
+_SECTION = re.compile(r"(?m)^## (shared|lane): (\S+)[ \t]*$")
 
 
 class Playbook(NamedTuple):
@@ -23,12 +24,25 @@ class Playbook(NamedTuple):
 
 
 @lru_cache(maxsize=None)
+def _sections() -> dict[tuple[str, str], str]:
+    text = PROMPTS_FILE.read_text(encoding="utf-8")
+    matches = list(_SECTION.finditer(text))
+    out: dict[tuple[str, str], str] = {}
+    for n, match in enumerate(matches):
+        end = matches[n + 1].start() if n + 1 < len(matches) else len(text)
+        out[(match.group(1), match.group(2))] = text[match.end():end].strip()
+    return out
+
+
+@lru_cache(maxsize=None)
 def load(lane: str) -> Playbook:
-    """lane is a file name in playbooks/ without .md: research, label, identify or explain."""
-    text = (HERE / "playbooks" / f"{lane}.md").read_text(encoding="utf-8")
-    first, _, rest = text.partition("\n")
+    """lane is a `## lane:` name in PROMPTS.md: research, label, identify, resolve, profile or explain."""
+    sections = _sections()
+    if ("lane", lane) not in sections:
+        raise ValueError(f"PROMPTS.md has no '## lane: {lane}' section")
+    first, _, rest = sections[("lane", lane)].partition("\n")
     if not first.startswith("version:"):
-        raise ValueError(f"playbooks/{lane}.md must start with a 'version:' line")
+        raise ValueError(f"The '{lane}' section of PROMPTS.md must start with a 'version:' line")
     version = first.split(":", 1)[1].strip()
-    identity = [(HERE / "identity" / name).read_text(encoding="utf-8").strip() for name in IDENTITY_FILES]
-    return Playbook("\n\n".join([*identity, rest.strip()]), version)
+    shared = [sections[("shared", name)] for name in SHARED]
+    return Playbook("\n\n".join([*shared, rest.strip()]), version)

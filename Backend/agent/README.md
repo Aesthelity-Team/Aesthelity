@@ -12,19 +12,19 @@ Definition of done: every ingredient is either covered by an approved rule, iden
 
 ## G: Give it an identity
 
-Plain-text files. Edit them to change how the agent behaves; no Python needed.
+Every prompt is in one plain-text file: `PROMPTS.md`. Edit it to change how the agent behaves; no Python needed.
 
-| File | What it is |
+| Section in `PROMPTS.md` | What it is for |
 | --- | --- |
-| `identity/soul.md` | How it behaves: calm, hedged, honest about gaps, never says "safe" |
-| `identity/identity.md` | Who it is, its lanes, and what it must never do |
-| `identity/user.md` | Who it works for: people with a skin profile, and the Aesthelity team |
-| `playbooks/research.md` | The researcher's job, step by step |
-| `playbooks/label.md` | The label reader's job (web lookup for unclear label text) |
-| `playbooks/identify.md` | The identifier's job (best guess from the official list) |
-| `playbooks/explain.md` | The explainer's job (two sentences per ingredient; the second is by skin type only) |
+| `shared: soul`, `identity`, `user` | Calm, hedged, honest about gaps; who the agent is and what it never does; who it works for. Added to every job. |
+| `lane: explain` | Two short sentences per ingredient (what it is for, and how that relates to the person's skin type) |
+| `lane: profile` | Web lookup for one ingredient: description plus pore / breakout / dryness notes |
+| `lane: resolve` | Quick identity step for names our catalog could not match |
+| `lane: identify` | Best guess for unclear label text from the official list |
+| `lane: label` | Web lookup for unclear label text |
+| `lane: research` | Interaction and skin-fit notes for one ingredient |
 
-`playbook.py` joins soul + identity + user + one playbook into each lane's prompt. The first line of a playbook (`version: research-v1`) is saved with what the agent produces. Change it when you change what the agent should produce, so old notes get researched again.
+`playbook.py` joins the three shared sections and one lane into each job's prompt. The first line of a lane (`version: research-v2`) is saved with what the agent produces. Change it only when you want old results produced again (that costs money). Changing the wording alone does not re-research anything.
 
 ## E: Equip (tools and context)
 
@@ -76,6 +76,13 @@ The explainer (`explanations.py`) runs separately, after the analysis, to write 
 | `AESTHELITY_RESEARCH_MAX_INGREDIENTS` | New ingredients researched per analysis | 6 |
 | `AESTHELITY_NOTES_DOMAINS` | Trusted sites, comma separated (`*` for any) | built-in list |
 | `AESTHELITY_BEST_GUESS=0` | Turns off best-guess label reading | on |
+| `AESTHELITY_AI_RESOLVE=0` | Turns off the AI identity step for label text the catalog cannot match | on |
+| `AESTHELITY_WEB_PROFILES=0` | Turns off web profiles (description and pore/breakout/dryness notes) | on |
+| `AESTHELITY_PROFILE_MAX_AGE_DAYS` | Days before a saved profile is researched again | 365 |
+| `AESTHELITY_PROFILE_MAX_PER_REQUEST` | How many new ingredients may be researched on the web in one request (the background pass after the ingredient list is sent) | 4 |
+| `AESTHELITY_EXPLAIN_INLINE_PROFILES` | How many new ingredients may be researched while the app waits for "what's in this product". 0 = answer from what is saved and research the rest in the background | 0 |
+| `AESTHELITY_EXPLAIN_CACHE_DAYS` | How long a finished "what's in this product" answer is reused before it is built again (one saved copy per product list and skin type, in `ingredientKnowledge`, key `listcache-...`). Answers with names nothing could identify are reused for 1 day. | 30 |
+| `AESTHELITY_EXPLAIN_FOCUS=1` | Cost-saving mode: only flagged and active ingredients get a written description | off |
 | `AESTHELITY_RECOGNIZED_MODE=0` | Turns off the recognized-ingredient tier (ingredients on the full official list that no approved rule covers no longer keep a result gray) | on |
 
 Web search is on by default for Console organizations. If research never finds anything, check that an admin has not turned it off at Settings > Capabilities in the Claude Console.
@@ -92,3 +99,45 @@ Web search is on by default for Console organizations. If research never finds a
 
 `python -m unittest discover -s tests/backend` (offline; the AI is replaced by fakes).
 Research and seeding: `test_research.py`. Matching: `test_matching.py`, `test_best_guess.py`. Explanations: `test_explanations.py`.
+
+## AI identity step (unmatched names)
+
+Label text our catalog cannot match (trade names, common names, typos) is sent to the AI before the rules run
+(`resolve_unmatched.py`, prompt `lane: resolve` in `PROMPTS.md`). The AI only identifies; the approved rules still decide.
+
+- Names the AI places on an approved ingredient (medium or high confidence) are judged by the rules. Low confidence is shown and stays a gap.
+- Other identifications are shown in the summary with their confidence and "not in our catalog" where that applies. A skin active our rules do not cover says its interactions were not checked.
+- Text that is not an ingredient (random letters) stays a gap.
+- Answers are remembered in `ingredientKnowledge` (keys `resolve-...`), so a name is asked about once.
+- Server log: `AI resolve: texts=N, asked=N, reused=N, answered=N (...)`, or the reason it did not run.
+
+## Web profiles: description and pore / breakout / dryness notes
+
+For an ingredient the agent searches trusted sites (`lane: profile` in `PROMPTS.md`, code in `profiles.py` and `research.py`)
+and records: the standard name and other names, which catalog name it matches, a one-sentence description, and any
+note that a page says the ingredient may clog pores, cause breakouts or be drying. Code opens every page and keeps a
+claim only when its quote is on the page. Profiles are reused for 365 days and never change a finding or a color.
+
+- Names the quick identity step cannot place on the catalog get this web second look. A match to the catalog is used
+  (an approved ingredient only when the source quote was confirmed). Otherwise the standard name found on the web is
+  shown, with its description, and marked "not in our catalog".
+- `POST /api/v1/ingredient-explanations` now describes every ingredient (focus mode is off). Each ingredient card has
+  `concerns`: `{"status": "found" | "none-found" | "not-checked", "items": [{"type", "label", "note", "confidence",
+  "source": {"title", "url", "publisher", "checked"}}], "message"}`. Each product has `identifiedIngredients` (names
+  our catalog could not match, with `name`, `summary`, `confidence`, `source` "web" or "ai", `concerns`) and
+  `unmatchedTexts` for names nothing could identify.
+- At most `AESTHELITY_PROFILE_MAX_PER_REQUEST` new ingredients are researched per request, so lines fill in over the
+  first few views. To fill the library ahead of time: `python Backend/agent/seed_profiles.py --dry-run`, then
+  `--from-products 150`. Basic fillers (water, salts, thickeners, colorants) are skipped unless you add `--include-basics`.
+- A profile can also carry an `assessment`: a safety reviewer's own sentence (CIR, EU SCCS, FDA) about using the
+  ingredient in cosmetics, copied word for word and kept only when the page was opened and the quote is on it. The card
+  shows it as that source's statement with a "not about your skin, use your own judgment" line. It never changes a
+  color, a finding or the "No recorded conflicts" label. Profiles saved before this have none until redone.
+- Comedogenic ratings are disputed, so each note keeps the hedged wording and the limits the source gives.
+
+Where the prompts are: all in `PROMPTS.md`.
+
+Profile prompt versions: the `profile` lane in `PROMPTS.md` is now `profile-v2` (the description says what the ingredient does in
+skin care, and each pore/breakout/dryness note can carry `howCommon`, only when the source gives a rating or frequency).
+Profiles written by `profile-v1` stay in use, so nothing is researched again by surprise. To redo them with the new
+prompt on purpose: `python Backend/agent/seed_profiles.py --upgrade --dry-run`, then run it without `--dry-run`.

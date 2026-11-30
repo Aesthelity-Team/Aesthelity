@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from Backend.ingredient_catalog import load_reference_index
@@ -247,11 +249,22 @@ class ExplanationEndpointTests(unittest.TestCase):
         self.assertEqual(body["contractVersion"], 1)
         self.assertEqual(body["groups"][0]["groupID"], "active")
 
-    def test_the_flagged_list_limits_what_is_written_and_marks_the_flagged_ones(self):
+    def test_every_ingredient_gets_a_description_unless_focus_mode_is_on(self):
         self.server.explanation_provider = FakeProvider()
         self.server.explanation_cache = InMemoryExplanationCache()
         status, body = self.post({"contractVersion": 1, "ingredientIDs": ["glycerin", "phenoxyethanol"],
                                   "flagged": ["Phenoxyethanol"]})
+        self.assertEqual(status, 200)
+        found = {i["id"]: i for g in body["groups"] for i in g["ingredients"]}
+        self.assertTrue(found["glycerin"]["focus"])
+        self.assertFalse(found["glycerin"]["flagged"])
+
+    def test_the_flagged_list_limits_what_is_written_and_marks_the_flagged_ones(self):
+        self.server.explanation_provider = FakeProvider()
+        self.server.explanation_cache = InMemoryExplanationCache()
+        with mock.patch.dict(os.environ, {"AESTHELITY_EXPLAIN_FOCUS": "1"}):
+            status, body = self.post({"contractVersion": 1, "ingredientIDs": ["glycerin", "phenoxyethanol"],
+                                      "flagged": ["Phenoxyethanol"]})
         self.assertEqual(status, 200)
         found = {i["id"]: i for g in body["groups"] for i in g["ingredients"]}
         self.assertTrue(found["phenoxyethanol"]["flagged"])
