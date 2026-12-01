@@ -91,10 +91,10 @@ class RecognizedTierTests(unittest.TestCase):
         partial = self.run_flow(["Aloe Barbadensis Leaf Juice"], list_status="partial")
         self.assertEqual(partial["completeness"], "incomplete")
 
-    def test_insufficient_evidence_from_the_ai_stays_gray(self):
+    def test_the_ai_is_not_asked_when_no_reference_applies(self):
         output = {"assessment": "insufficient_evidence", "findings": []}
         result = self.run_flow(["Aloe Barbadensis Leaf Juice"], output=output)
-        self.assertEqual(result["completeness"], "incomplete")
+        self.assertEqual(result["completeness"], "complete")
 
     def test_mixed_list_keeps_gray_for_the_unrecognized_row_only(self):
         result = self.run_flow(["Aloe Barbadensis Leaf Juice", "Zzz Madeup Ingredient 123"])
@@ -170,11 +170,16 @@ class NoRuleTierTests(unittest.TestCase):
                 self.assertEqual(after["completeness"], "incomplete")
 
     def test_does_not_apply_when_a_rule_does_apply(self):
+        routine = normalization([])
+        routine["products"][0]["ingredients"].append(
+            {"index": 1, "originalText": "Glycolic Acid", "status": "matched", "canonicalName": "Glycolic Acid",
+             "proposedName": None, "reason": "test"})
         result = analyze_normalized_routine(
-            normalization([]), {"period": "pm", "recordedAllergies": {"status": "known", "ingredientIDs": []}},
-            CANONICAL, REFERENCES, StubProvider({"assessment": "insufficient_evidence", "findings": []}))
+            routine, {"period": "pm", "recordedAllergies": {"status": "known", "ingredientIDs": []}},
+            CANONICAL, REFERENCES, StubProvider(NO_FINDINGS))
         after = apply_no_rule_tier(result, allergy_status="known")
-        self.assertEqual(after["completeness"], "incomplete")
+        self.assertEqual(after["outcome"], "findings")
+        self.assertNotIn("noApplicableRules", after["coverage"])
 
 
 if __name__ == "__main__":

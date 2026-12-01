@@ -8,17 +8,10 @@ confirmed ingredients and never presents an empty result as a safety guarantee.
 
 from __future__ import annotations
 
-import json
-import os
 import re
 from collections.abc import Mapping
 from typing import Any, Protocol
 from uuid import uuid4
-
-from Backend.agent.ai_normalization import (
-    OpenRouterNormalizationProvider,
-    ProviderError,
-)
 
 PROMPT_VERSION = "ai-analysis-v1"
 MAX_RESPONSE_BYTES = 128_000
@@ -82,48 +75,6 @@ class AIAnalysisProvider(Protocol):
 
     def generate(self, context: dict[str, Any]) -> Any: ...
 
-
-class OpenRouterAnalysisProvider:
-    """Evidence-analysis provider using the shared OpenRouter client."""
-
-    def __init__(self, client: OpenRouterNormalizationProvider):
-        self.client = client
-        self.model = client.model
-
-    @classmethod
-    def from_environment(cls) -> "OpenRouterAnalysisProvider":
-        client = OpenRouterNormalizationProvider.from_environment()
-        analysis_model = os.environ.get("AESTHELITY_ANALYSIS_MODEL")
-        if analysis_model:
-            client.model = analysis_model
-        client.fallback_model = (
-            os.environ.get("AESTHELITY_ANALYSIS_FALLBACK_MODEL") or None
-        )
-        return cls(client)
-
-    def generate(self, context: dict[str, Any]) -> Any:
-        try:
-            return self.client.complete_messages(
-                [
-                    {"role": "system", "content": PROMPT},
-                    {
-                        "role": "user",
-                        "content": json.dumps(context, ensure_ascii=False),
-                    },
-                ],
-                schema=_SCHEMA,
-                schema_name="routine_analysis",
-                model=self.model,
-            )
-        except ProviderError as error:
-            code = str(error)
-            mapped_code = {
-                "provider_unconfigured": "not_configured",
-                "provider_rate_limited": "rate_limited",
-                "provider_incomplete_or_refused": "refused",
-                "provider_invalid_response": "invalid_response",
-            }.get(code, "unavailable")
-            raise AIAnalysisProviderError(mapped_code) from None
 
 def _canonical_key(value: str) -> str:
     return " ".join(value.casefold().split())
@@ -504,6 +455,80 @@ def _validate_model_output(value: Any, context: dict[str, Any]) -> list[dict[str
     return validated
 
 
+def _decide_findings(
+    products: list[dict[str, Any]], references: list[dict[str, Any]], context: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The code decides which approved references apply. The model never does.
+
+    One finding per reference whose stated conditions the routine meets. Ingredient and
+    product links come from the reference's own ingredient list and classes, never from model output.
+    The wording here is plain text taken from the reference. The model may replace it (see
+    `_apply_wording`), but it cannot add, drop or change a finding.
+    """
+    rows = [row for product in products for row in product["ingredients"]]
+    routine_ids = {row["ingredientID"] for row in rows}
+    decided: list[dict[str, Any]] = []
+    for ref in references:
+        if ref["allowedOutcome"] not in _OUTCOMES or not _reference_matches_routine(ref, context):
+            continue
+        if ref["matchCriteria"].get("recordedAllergyRequired"):
+            linked = _recorded_allergy_matches(ref, context, routine_ids)
+            classes: set[str] = set()
+        else:
+            linked = set(ref["canonicalIngredientIDs"])
+            classes = set(ref["canonicalIngredientClasses"])
+        ingredient_ids: list[str] = []
+        for row in rows:
+            ingredient_id = row["ingredientID"]
+            if ingredient_id in ingredient_ids:
+                continue
+            if ingredient_id in linked or (classes & set(row["classes"])):
+                ingredient_ids.append(ingredient_id)
+        if not ingredient_ids:
+            continue
+        product_ids = [
+            product["productID"] for product in products
+            if any(row["ingredientID"] in ingredient_ids for row in product["ingredients"])
+        ]
+        decided.append({
+            "findingID": str(uuid4()),
+            "ruleID": ref["referenceID"],
+            "ruleStatus": "approved",
+            "outcome": ref["allowedOutcome"],
+            "severity": ref["severity"],
+            "categoryID": ref["categoryID"],
+            "productIDs": product_ids,
+            "ingredientIDs": ingredient_ids,
+            "explanation": str(ref["claim"]).strip(),
+            "reason": "The routine meets this approved reference's stated conditions.",
+            "evidence": [{
+                "referenceID": ref["referenceID"],
+                "referenceVersion": ref["referenceVersion"],
+                "source": ref["source"],
+                "claim": ref["claim"],
+            }],
+            "limitations": [item for item in ref["limitations"] if isinstance(item, str)],
+        })
+    return decided
+
+
+def _apply_wording(
+    decided: list[dict[str, Any]], model_output: Any, context: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Use the model's wording for a decided finding when it is valid. Everything else stays as decided."""
+    wording = {
+        item["ruleID"]: item for item in _validate_model_output(model_output, context)
+        if len(item["evidence"]) == 1
+    }
+    out = []
+    for finding in decided:
+        said = wording.get(finding["ruleID"])
+        if said and said["outcome"] == finding["outcome"]:
+            finding = {**finding, "explanation": said["explanation"], "reason": said["reason"], "ruleStatus": "ai-assisted"}
+        out.append(finding)
+    return out
+
+
 def analyze_normalized_routine(
     normalization: Mapping[str, Any],
     routine_context: Mapping[str, Any],
@@ -562,35 +587,28 @@ def analyze_normalized_routine(
     if missing_context_refs:
         incomplete = True
     provider_status = "ok"
+    wording_status = "ok"
     if normalization.get("providerStatus") != "ok":
         provider_status = "normalization_unavailable"
     elif not relevant_refs:
         provider_status = "no_relevant_references"
         incomplete = True
     else:
-        try:
-            model_output = provider.generate(context)
-            findings.extend(_validate_model_output(model_output, context))
-            if model_output["assessment"] == "insufficient_evidence":
-                incomplete = True
-                findings.append({
-                    "findingID": str(uuid4()),
-                    "ruleID": "coverage.reference-evidence-insufficient",
-                    "ruleStatus": "system-coverage",
-                    "outcome": "unknown",
-                    "categoryID": "coverage-gap",
-                    "productIDs": [product["productID"] for product in products],
-                    "ingredientIDs": sorted(known_ids),
-                    "explanation": "The available approved references were not sufficient to assess the full routine.",
-                    "reason": "insufficient-evidence",
-                    "limitations": ["No safety conclusion was produced."],
-                })
-        except AIAnalysisProviderError as error:
-            provider_status = str(error)
-            incomplete = True
-        except Exception:
-            provider_status = "unavailable"
-            incomplete = True
+        # The code decides what applies. The model only words it, so a model failure or a model
+        # that "forgets" a finding cannot change the result.
+        decided = _decide_findings(products, relevant_refs, context)
+        if decided:
+            wording_context = {**context, "approvedReferences": [
+                ref for ref in relevant_refs if ref["referenceID"] in {item["ruleID"] for item in decided}
+            ]}
+            try:
+                model_output = provider.generate(wording_context)
+                decided = _apply_wording(decided, model_output, wording_context)
+            except AIAnalysisProviderError as error:
+                wording_status = str(error)
+            except Exception:
+                wording_status = "unavailable"
+        findings.extend(decided)
 
     # The server emits explicit unknown rows for every unresolved ingredient
     # and for provider/reference failures; a model cannot turn those into a
@@ -651,6 +669,7 @@ def analyze_normalized_routine(
         "canonicalDataVersion": normalization.get("canonicalDataVersion"),
         "referenceVersion": normalization.get("referenceVersion"),
         "analysisProviderStatus": provider_status,
+        "analysisWordingStatus": wording_status,
         "period": routine_context["period"],
         "outcome": outcome,
         "completeness": completeness,

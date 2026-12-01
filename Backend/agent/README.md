@@ -67,7 +67,7 @@ The explainer (`explanations.py`) runs separately, after the analysis, to write 
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| `AESTHELITY_AI_PROVIDER` | `anthropic` (the default) or `openrouter`. Any other value is an error | `anthropic` |
+| `AESTHELITY_AI_PROVIDER` | `anthropic` is the only supported provider. Any other value is an error | `anthropic` |
 | `ANTHROPIC_API_KEY` | Your key, in the gitignored `Backend/.env` | |
 | `ANTHROPIC_NOTES_MODEL` | Research model (Haiku is cheaper and faster, Sonnet more thorough) | claude-haiku-5-5 |
 | `ANTHROPIC_ANALYSIS_MODEL` | Model for the rules-gap analysis step. Keep it on Sonnet: Haiku's wording was rejected by the claim check (`unsupported_claim`) and left gaps. | claude-sonnet-5-5 |

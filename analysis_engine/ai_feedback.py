@@ -7,14 +7,7 @@ When the provider is unavailable, callers receive the engine's original text.
 
 from __future__ import annotations
 
-import json
-import os
 from typing import Any, Protocol
-
-from Backend.agent.ai_normalization import (
-    OpenRouterNormalizationProvider,
-    ProviderError,
-)
 
 
 PROMPT_VERSION = "analysis-feedback-v1"
@@ -64,49 +57,6 @@ class FeedbackProvider(Protocol):
 
     def generate(self, context: dict[str, Any]) -> Any: ...
 
-
-class OpenRouterFeedbackProvider:
-    """Feedback provider using the shared OpenRouter client."""
-
-    def __init__(self, client: OpenRouterNormalizationProvider):
-        self.client = client
-        self.model = client.model
-
-    @classmethod
-    def from_environment(cls) -> "OpenRouterFeedbackProvider":
-        client = OpenRouterNormalizationProvider.from_environment()
-        analysis_model = os.environ.get("AESTHELITY_ANALYSIS_MODEL")
-        if analysis_model:
-            client.model = analysis_model
-
-        client.fallback_model = (
-            os.environ.get("AESTHELITY_ANALYSIS_FALLBACK_MODEL") or None
-        )
-        return cls(client)
-
-    def generate(self, context: dict[str, Any]) -> Any:
-        try:
-            return self.client.complete_messages(
-                [
-                    {"role": "system", "content": PROMPT},
-                    {
-                        "role": "user",
-                        "content": json.dumps(context, ensure_ascii=False),
-                    },
-                ],
-                schema=_SCHEMA,
-                schema_name="routine_analysis_feedback",
-                model=self.model,
-            )
-        except ProviderError as error:
-            code = str(error)
-            mapped_code = {
-                "provider_unconfigured": "ai_unconfigured",
-                "provider_rate_limited": "ai_rate_limited",
-                "provider_incomplete_or_refused": "ai_refused_or_incomplete",
-                "provider_invalid_response": "ai_invalid_response",
-            }.get(code, "ai_unavailable")
-            raise FeedbackProviderError(mapped_code) from None
 
 def _ingredient_names(catalog: dict[str, Any]) -> dict[str, str]:
     rows = catalog.get("ingredients", []) if isinstance(catalog, dict) else []

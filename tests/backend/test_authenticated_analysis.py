@@ -727,15 +727,15 @@ class AIAnalysisEndpointTests(unittest.TestCase):
                         else:
                             self.assertNotIn("allergen", [item["outcome"] for item in body["findings"]])
 
-    def test_complete_input_with_no_model_finding(self) -> None:
+    def test_a_model_that_finds_nothing_cannot_clear_a_rule_that_applies(self) -> None:
         self.server.analysis_provider = _NoFindingsProvider()
         status, body = _request(self.server, "POST", body=_supported_request())
 
         self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "noFindings")
+        self.assertEqual(body["outcome"], "findings")
         self.assertEqual(body["completeness"], "complete")
-        self.assertEqual(body["displayLabel"], "No recorded conflicts")
-        self.assertEqual(body["findings"], [])
+        self.assertNotIn("displayLabel", body)
+        self.assertEqual([item["outcome"] for item in body["findings"]], ["caution"])
         self.assertEqual(body["coverage"]["status"], "complete")
         self.assertEqual(body["ruleVersion"], "ai-analysis-v1")
         self.assertEqual(body["period"], "pm")
@@ -889,9 +889,9 @@ class AIAnalysisEndpointTests(unittest.TestCase):
         status, body = _request(self.server, "POST", body=payload)
 
         self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "noFindings")
+        self.assertEqual(body["outcome"], "findings")
         self.assertEqual(body["completeness"], "complete")
-        self.assertEqual(body["displayLabel"], "No recorded conflicts")
+        self.assertEqual([item["outcome"] for item in body["findings"]], ["caution"])
         names = [row["canonicalName"] for row in body["normalization"]["products"][0]["ingredients"]]
         self.assertEqual(names, ["Retinol", "Glycolic Acid"])
 
@@ -902,6 +902,7 @@ class AIAnalysisEndpointTests(unittest.TestCase):
             item for item in fixture["findings"] if item.get("ruleID") == "coverage.allergy-input-unknown"
         )
         payload = _supported_request()
+        payload["products"] = payload["products"][:1]  # nothing here triggers a rule
         payload["recordedAllergies"] = {"status": "unknown"}
         status, body = _request(self.server, "POST", body=payload)
 
@@ -1001,26 +1002,25 @@ class AIAnalysisEndpointTests(unittest.TestCase):
         status, body = _request(self.server, "POST", body=_supported_request())
 
         self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "unknown")
-        self.assertEqual(body["completeness"], "incomplete")
+        self.assertEqual(body["outcome"], "findings")
         self.assertEqual(body["ruleVersion"], "ai-analysis-v1")
         self.assertNotIn("displayLabel", body)
         encoded = json.dumps(body)
         self.assertNotIn("secret detail", encoded)
         self.assertNotIn("provider exploded", encoded)
-        self.assertTrue(all(item["outcome"] == "unknown" for item in body["findings"]))
+        # The model only words the result, so the rule's finding survives with its own text.
+        self.assertEqual([item["outcome"] for item in body["findings"]], ["caution"])
+        self.assertEqual(body["findings"][0]["ruleStatus"], "approved")
 
     def test_invalid_model_output_fails_closed_without_falling_through(self) -> None:
         self.server.analysis_provider = _InvalidOutputProvider()
         status, body = _request(self.server, "POST", body=_supported_request())
 
         self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "unknown")
-        self.assertEqual(body["completeness"], "incomplete")
+        self.assertEqual(body["outcome"], "findings")
         self.assertEqual(body["ruleVersion"], "ai-analysis-v1")
         self.assertNotIn("displayLabel", body)
-        self.assertTrue(all(item["outcome"] == "unknown" for item in body["findings"]))
-        self.assertNotIn("approved", {item["ruleStatus"] for item in body["findings"]})
+        self.assertEqual([item["outcome"] for item in body["findings"]], ["caution"])
 
     def test_missing_and_revoked_tokens_stay_401(self) -> None:
         for token in (None, "revoked-token", "not-json"):

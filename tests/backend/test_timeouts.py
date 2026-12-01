@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from Backend.agent import ai_normalization, anthropic_provider, timeouts
+from Backend.agent import anthropic_provider, timeouts
 
 APP_ANALYSIS_WAIT = 150.0  # AccountDataAPI.analyze
 APP_DEFAULT_WAIT = 30.0    # AuthenticatedAPIClient default
@@ -14,8 +14,6 @@ CLOUD_RUN_LIMIT = 160.0    # Backend/docs/CLOUD_RUN.md
 class TimeoutTests(unittest.TestCase):
     def test_every_ai_call_default_comes_from_the_one_place(self):
         self.assertEqual(anthropic_provider.DEFAULT_TIMEOUT_SECONDS, timeouts.AI_CALL_SECONDS)
-        self.assertEqual(ai_normalization.DEFAULT_TIMEOUT, timeouts.AI_CALL_SECONDS)
-        self.assertEqual(ai_normalization.PROVIDER_DEADLINE_SECONDS, timeouts.AI_CALL_SECONDS)
 
     def test_a_single_ai_call_fits_inside_the_apps_normal_wait(self):
         self.assertLess(timeouts.AI_CALL_SECONDS, APP_DEFAULT_WAIT)

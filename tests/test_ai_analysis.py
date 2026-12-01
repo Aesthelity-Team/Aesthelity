@@ -166,15 +166,17 @@ class AIAnalysisTests(unittest.TestCase):
         self.assertEqual(returned["status"], "unknown")
         self.assertNotIn("ingredientID", returned)
 
-    def test_provider_failure_returns_unknown_not_no_findings(self):
+    def test_a_model_failure_does_not_change_what_the_rules_decided(self):
         result = analyze_normalized_routine(
-            normalization(row(0, "Retinol", "Retinol")), context(), CANONICAL, REFERENCES,
-            FakeProvider(error="unavailable"),
+            normalization(row(0, "Retinol", "Retinol"), row(1, "Glycolic Acid", "Glycolic Acid")),
+            context(), CANONICAL, REFERENCES, FakeProvider(error="unavailable"),
         )
-        self.assertEqual(result["analysisProviderStatus"], "unavailable")
-        self.assertEqual(result["outcome"], "findings")
-        self.assertEqual(result["completeness"], "incomplete")
-        self.assertTrue(any(item["outcome"] == "unknown" for item in result["findings"]))
+        self.assertEqual(result["analysisWordingStatus"], "unavailable")
+        self.assertEqual(result["completeness"], "complete")
+        [finding] = result["findings"]
+        self.assertEqual(finding["ruleID"], "aad-exfoliation-retinoid-sensitivity")
+        self.assertEqual(finding["ruleStatus"], "approved")
+        self.assertEqual(finding["evidence"][0]["claim"], finding["explanation"])
         self.assertNotIn("displayLabel", result)
 
     def test_unapproved_or_missing_reference_fails_to_unknown(self):
@@ -188,11 +190,13 @@ class AIAnalysisTests(unittest.TestCase):
 
     def test_model_cannot_invent_product_or_ingredient_links(self):
         result = analyze_normalized_routine(
-            normalization(row(0, "Retinol", "Retinol")), context(), CANONICAL, REFERENCES,
+            normalization(row(0, "Retinol", "Retinol"), row(1, "Glycolic Acid", "Glycolic Acid")), context(), CANONICAL, REFERENCES,
             FakeProvider(candidate("aad-exfoliation-retinoid-sensitivity", "caution", ["other-product"], ["retinol"])),
         )
-        self.assertEqual(result["analysisProviderStatus"], "invalid_response")
-        self.assertTrue(any(item["outcome"] == "unknown" for item in result["findings"]))
+        self.assertEqual(result["analysisWordingStatus"], "invalid_response")
+        [finding] = result["findings"]
+        self.assertEqual(finding["productIDs"], ["product"])
+        self.assertEqual(finding["ingredientIDs"], ["retinol", "glycolic-acid"])
 
     def test_untrusted_normalized_id_is_not_accepted(self):
         bad = normalization(row(0, "Retinol", "Invented Ingredient"))
@@ -221,8 +225,54 @@ class AIAnalysisTests(unittest.TestCase):
                 ["retinol", "glycolic-acid"], explanation="This routine is safe to use.",
             )),
         )
-        self.assertEqual(result["analysisProviderStatus"], "unsupported_claim")
-        self.assertTrue(any(item["outcome"] == "unknown" for item in result["findings"]))
+        self.assertEqual(result["analysisWordingStatus"], "unsupported_claim")
+        [finding] = result["findings"]
+        self.assertNotIn("safe to use", finding["explanation"])
+        self.assertEqual(finding["ruleStatus"], "approved")
+
+    def test_valid_model_wording_replaces_the_template_text(self):
+        result = analyze_normalized_routine(
+            normalization(row(0, "Retinol", "Retinol"), row(1, "Glycolic Acid", "Glycolic Acid")),
+            context(), CANONICAL, REFERENCES,
+            FakeProvider(candidate(
+                "aad-exfoliation-retinoid-sensitivity", "caution", ["product"],
+                ["retinol", "glycolic-acid"], explanation="Retinol and glycolic acid may irritate together.",
+            )),
+        )
+        [finding] = result["findings"]
+        self.assertEqual(finding["explanation"], "Retinol and glycolic acid may irritate together.")
+        self.assertEqual(finding["ruleStatus"], "ai-assisted")
+
+    def test_a_model_that_finds_nothing_cannot_remove_a_decided_finding(self):
+        result = analyze_normalized_routine(
+            normalization(row(0, "Retinol", "Retinol"), row(1, "Glycolic Acid", "Glycolic Acid")),
+            context(), CANONICAL, REFERENCES, FakeProvider(),
+        )
+        self.assertEqual([item["outcome"] for item in result["findings"]], ["caution"])
+        self.assertEqual(result["outcome"], "findings")
+
+    def test_a_model_cannot_add_a_finding_the_rules_did_not_decide(self):
+        result = analyze_normalized_routine(
+            normalization(row(0, "Retinol", "Retinol")), context(), CANONICAL, REFERENCES,
+            FakeProvider(candidate("aad-exfoliation-retinoid-sensitivity", "caution", ["product"], ["retinol"])),
+        )
+        self.assertEqual(result["findings"], [])
+        self.assertEqual(result["outcome"], "noFindings")
+
+    def test_the_model_is_only_shown_the_references_that_apply(self):
+        provider = FakeProvider()
+        analyze_normalized_routine(
+            normalization(row(0, "Retinol", "Retinol"), row(1, "Glycolic Acid", "Glycolic Acid")),
+            context(), CANONICAL, REFERENCES, provider,
+        )
+        shown = [ref["referenceID"] for ref in provider.contexts[0]["approvedReferences"]]
+        self.assertEqual(shown, ["aad-exfoliation-retinoid-sensitivity"])
+
+    def test_no_model_call_when_no_reference_applies(self):
+        provider = FakeProvider()
+        analyze_normalized_routine(normalization(row(0, "Retinol", "Retinol")), context(), CANONICAL, REFERENCES, provider)
+        self.assertEqual(provider.contexts, [])
+
     def test_rejects_more_than_50_products_before_provider_call(self):
         provider = FakeProvider()
         other_products = [

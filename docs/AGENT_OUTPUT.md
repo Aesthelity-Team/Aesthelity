@@ -116,3 +116,7 @@ Field notes:
 ## Final checks
 
 `Backend/agent/invariants.py` runs after every other step and re-checks the promises on the finished result. Recorded allergens always have a finding. A result is not complete while ingredients are unidentified. The green label only appears on a complete, finding-free result where approved rules ran. Every repair adds a finding, lowers completeness, or removes a label, and is logged as `AESTHELITY-INVARIANT: <reason>`. A repair in the log means an earlier step has a bug worth fixing.
+
+## Who decides a finding
+
+The code decides which approved references apply (`_decide_findings` in `analysis_engine/ai_analysis.py`). One finding is made per reference whose stated conditions the routine meets, and its product and ingredient links come from the reference, not from the model. The model is shown only the references that apply and may only reword a finding. It cannot add, drop or change one. If the model fails, is invalid, or returns nothing, the finding stays with plain text taken from the reference (`ruleStatus: approved`), and the server logs `AI wording step did not complete`. When the model's wording is used, `ruleStatus` is `ai-assisted`. The response fields are unchanged.

@@ -194,12 +194,6 @@ ROUTINE = {"period": "pm", "recordedAllergies": {"status": "known", "ingredientI
 class AnalysisProviderEndToEndTests(unittest.TestCase):
     """The model's output must still pass the existing reference validator."""
 
-    def setUp(self):
-        # These tests cover the single-call path, whatever Backend/.env enables locally.
-        patcher = mock.patch.dict(os.environ, {"AESTHELITY_AGENT_MODE": "0"})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def run_analysis(self, model_output):
         transport = FakeTransport(body=envelope("routine_analysis", model_output))
         provider = AnthropicAnalysisProvider(client(transport))
@@ -233,7 +227,9 @@ class AnalysisProviderEndToEndTests(unittest.TestCase):
             "reason": "Fine.",
         }]}
         result, _ = self.run_analysis(output)
-        self.assertEqual([f["outcome"] for f in result["findings"] if f["outcome"] == "caution"], [])
+        self.assertEqual(result["analysisWordingStatus"], "unsupported_claim")
+        [finding] = [f for f in result["findings"] if f["outcome"] == "caution"]
+        self.assertNotIn("safe to use", finding["explanation"])
 
     def test_provider_failure_maps_to_the_existing_error_codes(self):
         cases = {
@@ -252,7 +248,7 @@ class AnalysisProviderEndToEndTests(unittest.TestCase):
 
 
 class ProviderSelectionTests(unittest.TestCase):
-    def test_anthropic_is_the_default_and_openrouter_must_be_asked_for(self):
+    def test_anthropic_is_the_default_provider(self):
         with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
             with mock.patch.dict(os.environ, {"AESTHELITY_AI_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k"}):
                 self.assertIsInstance(normalization_provider_from_environment(), AnthropicNormalizationProvider)
@@ -265,8 +261,8 @@ class ProviderSelectionTests(unittest.TestCase):
                 self.assertEqual(ai_provider_name(), "anthropic")
                 self.assertIsInstance(analysis_provider_from_environment(), AnthropicAnalysisProvider)
             with mock.patch.dict(os.environ, {**env, "AESTHELITY_AI_PROVIDER": "openrouter"}, clear=True):
-                self.assertEqual(ai_provider_name(), "openrouter")
-                self.assertNotIsInstance(analysis_provider_from_environment(), AnthropicAnalysisProvider)
+                with self.assertRaises(ValueError):  # no longer supported
+                    ai_provider_name()
 
     def test_an_unknown_provider_name_is_an_error_not_a_silent_switch(self):
         with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):

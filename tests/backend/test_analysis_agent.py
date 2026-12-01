@@ -114,20 +114,22 @@ class AgentLoopTests(unittest.TestCase):
             reply(use("routine_analysis", bad)),
         )
         result = run(transport)
-        self.assertEqual(result["completeness"], "incomplete")
-        self.assertNotEqual(result["analysisProviderStatus"], "ok")
-        self.assertFalse([f for f in result["findings"] if f["outcome"] == "caution"])
+        # The invented reference is rejected, but the rules still decided the caution.
+        self.assertEqual(result["analysisWordingStatus"], "invalid_response")
+        [finding] = [f for f in result["findings"] if f["outcome"] == "caution"]
+        self.assertEqual(finding["ruleID"], "aad-exfoliation-retinoid-sensitivity")
+        self.assertEqual(finding["ruleStatus"], "approved")
 
     def test_turn_cap_fails_closed(self):
         loop = [reply(use("get_routine_products")) for _ in range(10)]
         result = run(ScriptedTransport(*loop))
-        self.assertEqual(result["completeness"], "incomplete")
-        self.assertEqual(result["analysisProviderStatus"], "invalid_response")
+        self.assertEqual(result["analysisWordingStatus"], "invalid_response")
+        self.assertTrue([f for f in result["findings"] if f["outcome"] == "caution"])
 
     def test_text_only_reply_fails_closed(self):
         transport = ScriptedTransport(reply({"type": "text", "text": "Looks fine!"}, stop_reason="end_turn"))
         result = run(transport)
-        self.assertEqual(result["completeness"], "incomplete")
+        self.assertNotEqual(result["analysisWordingStatus"], "ok")
         self.assertNotEqual(result["outcome"], "noFindings")
 
     def test_every_turn_is_charged_to_the_daily_budget(self):

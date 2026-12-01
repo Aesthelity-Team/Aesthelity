@@ -301,22 +301,20 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r Backend/requirements.txt
 # Application Default Credentials: see docs/FIRESTORE_SETUP.md
-# Put OPENROUTER_API_KEY in gitignored Backend/.env (never commit or print the value)
+# Put ANTHROPIC_API_KEY in gitignored Backend/.env (never commit or print the value)
 AESTHELITY_DEMO_MODE=1 python Backend/analysis_api.py
 ```
 
-Env var **names** (values stay local): `OPENROUTER_API_KEY`,
-`AESTHELITY_NORMALIZATION_MODEL`, `AESTHELITY_NORMALIZATION_FALLBACK_MODEL`,
-`OPENROUTER_BASE_URL`, `FIREBASE_PROJECT_ID`, `FIRESTORE_DATABASE_ID`,
-`AESTHELITY_DEMO_MODE`, `AESTHELITY_API_HOST`, `AESTHELITY_API_PORT`,
-`AESTHELITY_LIVE_AI_TEST`.
+Env var **names** (values stay local): `ANTHROPIC_API_KEY`,
+`ANTHROPIC_NORMALIZATION_MODEL`, `ANTHROPIC_ANALYSIS_MODEL`,
+`AESTHELITY_AI_DAILY_CALL_LIMIT`, `FIREBASE_PROJECT_ID`, `FIRESTORE_DATABASE_ID`,
+`AESTHELITY_DEMO_MODE`, `AESTHELITY_API_HOST`, `AESTHELITY_API_PORT`.
 
 ```sh
 .venv/bin/python -m unittest discover -s tests/backend -p 'test_*.py'
 .venv/bin/python -m unittest discover -s tests
 ```
 
-Live OpenRouter smoke test: `AESTHELITY_LIVE_AI_TEST=1` (skipped otherwise).
 Unit tests use a fake AI provider and FakeFirestore — no network and no real
 writes.
 

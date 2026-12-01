@@ -129,9 +129,9 @@ class DemoReferenceTests(unittest.TestCase):
             provider,
         )
         response = _public_analysis_body(result, catalog_version=3, catalog_source="test")
-        self.assertEqual(response["outcome"], "unknown")
-        self.assertEqual(response["completeness"], "incomplete")
-        self.assertTrue(all(finding["outcome"] == "unknown" for finding in response["findings"]))
+        [finding] = response["findings"]
+        self.assertEqual(finding["outcome"], "allergen")
+        self.assertEqual(finding["ingredientIDs"], ["linalool"])
 
     def test_linalool_finding_carries_evidence_in_public_response(self):
         record = REFERENCES_V1_1[0]

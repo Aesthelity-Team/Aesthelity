@@ -1,22 +1,21 @@
 """Anthropic Messages API providers for ingredient matching (#98) and AI analysis.
 
-Drop-in replacements for the OpenRouter providers. They expose the same methods
-the rest of the backend already calls:
+The providers the backend calls:
 
 * ``AnthropicNormalizationProvider.resolve(texts)`` -> ``{"ingredients": [...]}``
 * ``AnthropicAnalysisProvider.generate(context)``   -> analysis JSON dict
 
 Structured output is requested through a single tool (tool_choice auto, because
-newer models reject a forced choice), so the model must return JSON that matches the same schemas the OpenRouter path already uses. Everything
+newer models reject a forced choice), so the model must return JSON that matches the schemas in this folder. Everything
 the model returns still goes through the existing validators (catalog grounding
 for ingredients, reference validation for findings), so this module adds a
 transport, not a new source of truth.
 
-Failure behavior matches the old providers: any error raises a sanitized
+Failure behavior: any error raises a sanitized
 ``ProviderError`` / ``AIAnalysisProviderError`` code, and callers already turn
 that into an "unknown / coverage gap" result instead of guessing.
 
-Select it with ``AESTHELITY_AI_PROVIDER=anthropic``. The API key is read from
+Anthropic is the only supported provider (``AESTHELITY_AI_PROVIDER=anthropic``, the default). The API key is read from
 ``ANTHROPIC_API_KEY`` and must stay on the server.
 """
 
@@ -33,11 +32,9 @@ from urllib.request import Request, urlopen
 
 from analysis_engine.ai_analysis import (
     AIAnalysisProviderError,
-    OpenRouterAnalysisProvider,
     _SCHEMA as ANALYSIS_SCHEMA,
 )
 from Backend.agent.ai_normalization import (
-    OpenRouterNormalizationProvider,
     ProviderError,
     load_backend_env,
     validate_matching_output,
@@ -46,7 +43,6 @@ from Backend.agent.prompts.ingredient_matching_v2 import (
     PROMPT as MATCHING_PROMPT,
     SCHEMA as MATCHING_SCHEMA,
 )
-from Backend.agent.analysis_agent import run_agent
 from Backend.agent.timeouts import AI_CALL_SECONDS
 from Backend.agent.prompts.routine_analysis_v2 import PROMPT as ANALYSIS_PROMPT
 
@@ -232,7 +228,7 @@ class AnthropicClient:
 
 
 class AnthropicNormalizationProvider:
-    """Ingredient-name matching. Same interface as OpenRouterNormalizationProvider.resolve."""
+    """Ingredient-name matching."""
 
     def __init__(self, client: AnthropicClient):
         self.client = client
@@ -270,7 +266,7 @@ class AnthropicNormalizationProvider:
 
 
 class AnthropicAnalysisProvider:
-    """Evidence-grounded analysis. Same interface as OpenRouterAnalysisProvider.generate."""
+    """Evidence-grounded analysis wording (the code decides which references apply)."""
 
     def __init__(self, client: AnthropicClient):
         self.client = client
@@ -292,14 +288,6 @@ class AnthropicAnalysisProvider:
 
     def generate(self, context: dict[str, Any]) -> Any:
         try:
-            if agent_mode_enabled():
-                return run_agent(
-                    self.client,
-                    system=ANALYSIS_PROMPT,
-                    context=context,
-                    final_tool_name="routine_analysis",
-                    final_schema=ANALYSIS_SCHEMA,
-                )
             return self.client.call_tool(
                 system=ANALYSIS_PROMPT,
                 user_text=json.dumps(context, ensure_ascii=False),
@@ -316,13 +304,7 @@ class AnthropicAnalysisProvider:
             raise AIAnalysisProviderError(mapped_code) from None
 
 
-def agent_mode_enabled() -> bool:
-    """Tool-using agent loop instead of one prompt. Off unless AESTHELITY_AGENT_MODE=1."""
-    load_backend_env()
-    return os.environ.get("AESTHELITY_AGENT_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
-
-
-SUPPORTED_PROVIDERS = ("anthropic", "openrouter")
+SUPPORTED_PROVIDERS = ("anthropic",)
 
 
 def ai_provider_name() -> str:
@@ -341,12 +323,10 @@ def ai_provider_name() -> str:
 
 
 def normalization_provider_from_environment() -> Any:
-    if ai_provider_name() == "anthropic":
-        return AnthropicNormalizationProvider.from_environment()
-    return OpenRouterNormalizationProvider.from_environment()
+    ai_provider_name()  # fails early on an unsupported value
+    return AnthropicNormalizationProvider.from_environment()
 
 
 def analysis_provider_from_environment() -> Any:
-    if ai_provider_name() == "anthropic":
-        return AnthropicAnalysisProvider.from_environment()
-    return OpenRouterAnalysisProvider.from_environment()
+    ai_provider_name()
+    return AnthropicAnalysisProvider.from_environment()

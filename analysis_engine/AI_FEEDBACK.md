@@ -10,15 +10,18 @@ or change any engine field.
 
 ```python
 from analysis_engine import evaluate_routine
-from analysis_engine.ai_feedback import OpenRouterFeedbackProvider, add_ai_feedback
+from analysis_engine.ai_feedback import add_ai_feedback
 
 result = evaluate_routine(routine, active_catalog)
 response = add_ai_feedback(
     result,
     active_catalog,
-    OpenRouterFeedbackProvider.from_environment(),
+    provider,  # any object with .model and .generate(context)
 )
 ```
+
+The backend does not use this layer today, and the OpenRouter provider that shipped with it was removed.
+Pass your own provider.
 
 The returned object preserves the original `findings` and adds `aiFeedback`:
 
@@ -36,15 +39,7 @@ does not label the routine safe.
 
 ## Local configuration
 
-The integration layer should configure these variables on the backend only:
-
-```sh
-export OPENROUTER_API_KEY='your-key'
-export AESTHELITY_ANALYSIS_MODEL='model-id-enabled-for-your-project'
-export AESTHELITY_ANALYSIS_FALLBACK_MODEL='fallback-model-id'
-```
-
-Never put the key in iOS code or a committed file. The provider sends structured
+Keep any provider key on the backend only. Never put the key in iOS code or a committed file. The provider sends structured
 finding data, ingredient IDs/names, and the approved engine explanation/reason.
 It does not send raw label rows, user IDs, or the full recorded-allergy list. An
 allergen finding still includes its matched ingredient ID.

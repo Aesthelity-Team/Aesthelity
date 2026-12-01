@@ -370,16 +370,24 @@ class RoutineEngineContractTests(unittest.TestCase):
         self.assertEqual(len([f for f in result["findings"] if f["outcome"] == "caution"]), 1)
 
     def test_all_complete_routine_can_be_complete(self):
-        routine = analysis_routine_normalization([
-            product_envelope("serum", ["Retinol"], "complete"),
-            product_envelope("toner", ["Glycolic Acid"], "complete"),
-        ])
+        routine = analysis_routine_normalization([product_envelope("serum", ["Retinol"], "complete")])
         self.assertEqual(routine["routineListStatus"], "complete")
         provider = FakeProvider({"assessment": "no_findings", "findings": []})
         result = ENGINE.analyze_normalized_routine(
             routine, self.CONTEXT, canonical_records(APPROVED), [CAUTION_REFERENCE], provider)
         self.assertEqual(result["completeness"], "complete")
         self.assertEqual(result["outcome"], "noFindings")
+
+    def test_a_model_that_finds_nothing_cannot_clear_a_reference_that_applies(self):
+        routine = analysis_routine_normalization([
+            product_envelope("serum", ["Retinol"], "complete"),
+            product_envelope("toner", ["Glycolic Acid"], "complete"),
+        ])
+        provider = FakeProvider({"assessment": "no_findings", "findings": []})
+        result = ENGINE.analyze_normalized_routine(
+            routine, self.CONTEXT, canonical_records(APPROVED), [CAUTION_REFERENCE], provider)
+        self.assertEqual(result["outcome"], "findings")
+        self.assertEqual([f["outcome"] for f in result["findings"]], ["caution"])
 
 
 if __name__ == "__main__":

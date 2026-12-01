@@ -28,7 +28,6 @@ sys.path.insert(0, str(ROOT))
 from analysis_engine import AnalysisInputError  # noqa: E402
 from analysis_engine.ai_analysis import (  # noqa: E402
     AIAnalysisInputError,
-    OpenRouterAnalysisProvider,
     PROMPT_VERSION as ANALYSIS_VERSION,
     analyze_normalized_routine,
 )
@@ -86,7 +85,6 @@ from Backend.analysis_reference_store import (  # noqa: E402
 )
 from Backend.agent.ai_normalization import (  # noqa: E402
     PROMPT_VERSION as AI_PROMPT_VERSION,
-    OpenRouterNormalizationProvider,
     catalog_issue_status_rows,
     coverage_for_rows,
     match_ingredients,
@@ -184,7 +182,7 @@ def _error_body(code: str, message: str, request_id: str | None = None) -> dict[
 
 
 def _analysis_provider(server: Any) -> Any:
-    """Use an injected provider in tests. Production builds OpenRouter from the environment once."""
+    """Use an injected provider in tests. Production builds the Anthropic provider from the environment once."""
 
     provider = getattr(server, "analysis_provider", None)
     if provider is not None:
@@ -858,6 +856,8 @@ class APIHandler(BaseHTTPRequestHandler):
             )
             if result.get("analysisProviderStatus") not in (None, "ok", "normalization_unavailable"):
                 print(f"AI analysis step did not complete: {result.get('analysisProviderStatus')}")
+            if result.get("analysisWordingStatus") not in (None, "ok"):
+                print(f"AI wording step did not complete (rules still applied): {result.get('analysisWordingStatus')}")
             result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
             result = _agent_team(self.server).run(
                 result, payload=payload, products=products, reference=reference,
