@@ -127,7 +127,7 @@ enum WhatToChange {
         func things(_ n: Int) -> String { n == 1 ? "1 thing" : "\(n) things" }
         switch (red, orange) {
         case (0, 0):
-            return response.showsNoFindings ? AnalysisResponsePayload.noFindingsTitle : AnalysisResponsePayload.incompleteTitle
+            return response.showsNoFindings ? response.clearTitle : AnalysisResponsePayload.incompleteTitle
         case (_, 0): return "\(things(red)) to change first"
         case (0, _): return "\(things(orange)) to keep an eye on"
         default: return "\(things(red)) to change first, \(orange) to keep an eye on"

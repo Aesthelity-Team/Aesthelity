@@ -47,6 +47,7 @@ from Backend.agent.explanations import (
     skin_key,
     subset_for_product,
 )
+from Backend.agent.allergens import flag_recorded_allergens
 from Backend.agent.manager import AgentTeam
 from Backend.agent.matching import (
     AnthropicBestGuessProvider,
@@ -576,6 +577,8 @@ def _public_analysis_body(
     coverage["status"] = completeness
     if outcome == "unknown":
         summary = "The assessment is incomplete. Review the coverage details. This is not a safety result."
+    elif outcome == "noFindings" and coverage.get("noApplicableRules"):
+        summary = "Nothing was flagged, and this is not a safety guarantee."  # the note below says why
     elif outcome == "noFindings":
         summary = (
             "No evidence-backed findings were returned from the approved references. "
@@ -608,7 +611,8 @@ def _public_analysis_body(
         "limitations": list(result.get("limitations") or []),
         "summary": summary,
     }
-    if outcome == "noFindings" and completeness == "complete":
+    # The green label is only for routines where approved rules ran. "No saved rules apply" has none.
+    if outcome == "noFindings" and completeness == "complete" and not coverage.get("noApplicableRules"):
         body["displayLabel"] = "No recorded conflicts"
     return body
 
@@ -805,7 +809,9 @@ class APIHandler(BaseHTTPRequestHandler):
         self._send(200, body)
         # Save the finished answer so this product list is never built again. Only when nothing is still being
         # researched, so a half-finished answer is never frozen in.
-        if not concern_stats.get("unresolved", 0):
+        # A list that fell back to the plain database lines (the AI was down or failed) is never saved,
+        # so the next request tries again instead of serving the fallback for 30 days.
+        if not concern_stats.get("unresolved", 0) and body.get("providerStatus") == "ok":
             leftover = any(t not in described for t in unmatched_texts)
             _list_cache_put(_knowledge_store(self.server), list_key, body, days=1 if leftover else None)
         if inline == 0:
@@ -857,6 +863,8 @@ class APIHandler(BaseHTTPRequestHandler):
                 allergy_status=allergies["status"],
             )
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
+            # Last, so nothing above can hide it: a recorded allergen is always flagged.
+            result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
             if recognized_mode_enabled():
                 if result.get("completeness") != "complete":
                     for reason in explain_gray(result, allergy_status=allergies["status"]):

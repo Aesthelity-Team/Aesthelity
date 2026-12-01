@@ -134,14 +134,20 @@ def _finalize(
     return out
 
 
-def apply_no_rule_tier(result: Mapping[str, Any], *, allergy_status: str | None) -> dict[str, Any]:
-    """Always on. Team decision: no applicable rule is not the same as an unknown result.
+NO_RULE_TEXT = (
+    "None of our saved interaction rules apply to this routine's ingredients, so no interactions were checked."
+)
 
-    When every ingredient is accounted for but no approved rule applies to the routine,
-    the engine reports "no_relevant_references" and stays gray. Here that case becomes
-    "No recorded conflicts" with an explicit note that no approved rule applied, so
-    nothing was checked for interactions. It is never a safety statement. Anything else
-    that makes the result incomplete keeps it gray.
+
+def apply_no_rule_tier(result: Mapping[str, Any], *, allergy_status: str | None) -> dict[str, Any]:
+    """Always on. No applicable rule is a complete result, but never the green "No recorded conflicts".
+
+    When every ingredient is accounted for but no approved rule applies to the routine, the
+    engine reports "no_relevant_references". Nothing was checked, so the result must not look
+    like a clean bill. It stays complete (nothing is missing or broken), has no green label, and
+    says plainly that none of our saved interaction rules apply. The app shows a neutral
+    "No saved rules apply" card for it. Green stays reserved for routines where approved rules
+    ran and found nothing. Review feedback on PR #129 asked for this change.
     """
     out = copy.deepcopy(dict(result))
     if (
@@ -164,22 +170,17 @@ def apply_no_rule_tier(result: Mapping[str, Any], *, allergy_status: str | None)
     coverage = out.setdefault("coverage", {})
     coverage["status"] = "complete"
     coverage["noApplicableRules"] = True
-    coverage.setdefault("limitations", []).append(
-        "No approved rule applies to this routine's ingredients, so no interactions were checked."
-    )
+    coverage.setdefault("limitations", []).append(NO_RULE_TEXT)
+    out.pop("displayLabel", None)
     if not kept:
-        out["displayLabel"] = "No recorded conflicts"
-        out["summary"] = (
-            "No evidence-backed findings were returned from the approved references. "
-            "This is not a safety guarantee."
-        )
+        out["summary"] = NO_RULE_TEXT + " This is not a safety guarantee."
     return out
 
 
 def summary_note(coverage: Mapping[str, Any]) -> str:
     note = ""
     if coverage.get("noApplicableRules"):
-        note += " No approved rule applies to this routine's ingredients, so no interactions were checked."
+        note += " " + NO_RULE_TEXT
     count = int(coverage.get("recognizedWithoutRuleCount", 0) or 0)
     if count:
         note += SUMMARY_NOTE.format(n=count, s="" if count == 1 else "s")

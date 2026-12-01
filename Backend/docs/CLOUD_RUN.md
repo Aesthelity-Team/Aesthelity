@@ -29,10 +29,12 @@ check the service account's permissions first.
 ```bash
 gcloud run deploy aesthelity-api --source . --region us-west1 \
   --service-account "$SA" --allow-unauthenticated \
-  --min-instances 0 --max-instances 2 --concurrency 20 --timeout 60 \
+  --min-instances 0 --max-instances 2 --concurrency 20 --timeout 160 \
   --set-env-vars AESTHELITY_AI_PROVIDER=anthropic,FIREBASE_PROJECT_ID=aesthelity-2026,FIRESTORE_DATABASE_ID=ogdb,AESTHELITY_AI_DAILY_CALL_LIMIT=300 \
   --set-secrets ANTHROPIC_API_KEY=anthropic-api-key:latest
 ```
+- `--timeout 160` must stay longer than the app's 150s wait for an analysis. The other time limits are listed in
+  `Backend/agent/timeouts.py`.
 - `--allow-unauthenticated` only lets requests reach the server. The analysis and
   private-data routes still require a valid Firebase ID token.
 - **Some GET routes are public by design today** (`/health`, `/api/v1/ingredient-aliases`,

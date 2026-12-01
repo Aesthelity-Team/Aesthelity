@@ -21,6 +21,7 @@ from Backend.agent.anthropic_provider import (
     AnthropicClient,
     AnthropicNormalizationProvider,
     DailyCallBudget,
+    ai_provider_name,
     analysis_provider_from_environment,
     normalization_provider_from_environment,
 )
@@ -251,7 +252,7 @@ class AnalysisProviderEndToEndTests(unittest.TestCase):
 
 
 class ProviderSelectionTests(unittest.TestCase):
-    def test_anthropic_is_selected_by_environment_and_openrouter_is_the_default(self):
+    def test_anthropic_is_the_default_and_openrouter_must_be_asked_for(self):
         with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
             with mock.patch.dict(os.environ, {"AESTHELITY_AI_PROVIDER": "anthropic", "ANTHROPIC_API_KEY": "k"}):
                 self.assertIsInstance(normalization_provider_from_environment(), AnthropicNormalizationProvider)
@@ -259,8 +260,19 @@ class ProviderSelectionTests(unittest.TestCase):
                 self.assertIsInstance(analysis, AnthropicAnalysisProvider)
                 self.assertEqual(analysis.model, "claude-sonnet-5-5")
             env = {k: v for k, v in os.environ.items() if k != "AESTHELITY_AI_PROVIDER"}
+            env["ANTHROPIC_API_KEY"] = "k"
             with mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(ai_provider_name(), "anthropic")
+                self.assertIsInstance(analysis_provider_from_environment(), AnthropicAnalysisProvider)
+            with mock.patch.dict(os.environ, {**env, "AESTHELITY_AI_PROVIDER": "openrouter"}, clear=True):
+                self.assertEqual(ai_provider_name(), "openrouter")
                 self.assertNotIsInstance(analysis_provider_from_environment(), AnthropicAnalysisProvider)
+
+    def test_an_unknown_provider_name_is_an_error_not_a_silent_switch(self):
+        with mock.patch("Backend.agent.anthropic_provider.load_backend_env"):
+            with mock.patch.dict(os.environ, {"AESTHELITY_AI_PROVIDER": "anthropik"}):
+                with self.assertRaises(ValueError):
+                    ai_provider_name()
 
 
 class PresentationTests(unittest.TestCase):

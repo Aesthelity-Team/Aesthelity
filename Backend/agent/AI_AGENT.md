@@ -10,7 +10,7 @@ When someone taps Analyze, the backend works in this order (the full map is in `
 2. **Matching** maps label ingredients to the official list, including names in parentheses, and reads smudged or misspelled label text as a labeled best guess.
 3. **Research** checks the ingredient library first. A note under 30 days old is reused with no web search. Only new or old ingredients are researched, by a small agent per ingredient that searches trusted sites. The new note replaces the old one.
 4. **Picking what applies** is plain code. An interaction counts only when both ingredients are in the routine in different products. A skin note counts only when it names the person's skin type or a concern. Only facts marked "caution" become findings, so a routine with nothing specific to flag stays green.
-5. **No-rule check** adds a note when no approved rule applied, so a result is never silently green.
+5. **No-rule check** shows a neutral "No saved rules apply" (complete, no green label) when no approved rule applied, so a routine nothing was checked against is never green.
 
 Ingredient explanations are separate and now have two sentences: what the ingredient is for, and how that relates to the person's skin type. To save storage, each ingredient has one stored document with the "what it's for" sentence once, plus one skin sentence per skin type (at most 5). Concerns are not sent or stored for explanations. To keep cost and clutter down, only flagged ingredients and active ingredients are explained; the rest are listed by name. Actives that nothing flagged get one sentence, so the list never worries the reader more than the result does.
 
@@ -20,8 +20,9 @@ Ingredient explanations are separate and now have two sentences: what the ingred
 | --- | --- | --- |
 | Red | Conflict or a listed allergen | Approved rules and the skin profile only |
 | Yellow | Caution | Approved rules, or AI research (capped here) |
-| Green | "No recorded conflicts" (not a safety guarantee) | Approved rules only |
+| Green | "No recorded conflicts" (not a safety guarantee) | Approved rules only, and only when rules actually ran |
 | Gray | Incomplete check | Anything that could not be resolved |
+| Neutral | "No saved rules apply" (nothing was checked, not a safety guarantee) | The no-rule check |
 
 The AI is held to these rules:
 

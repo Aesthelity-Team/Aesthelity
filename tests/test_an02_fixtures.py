@@ -217,7 +217,7 @@ class FixtureInventory(unittest.TestCase):
             for item in doc["expected"]["findings"]:
                 if "severity" in item:
                     found.setdefault(item["ruleID"], set()).add(item["severity"])
-        self.assertEqual(found["irritation.retinol-benzoyl-peroxide-with-exfoliant"], {"moderate"})
+        self.assertEqual(found["irritation.active-with-exfoliant"], {"moderate"})
         self.assertEqual(found["interaction.benzoyl-peroxide-with-tretinoin"], {"high"})
         self.assertEqual(found["allergy.recorded-ingredient"], {"high"})
 

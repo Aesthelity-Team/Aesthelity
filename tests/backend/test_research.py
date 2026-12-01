@@ -415,12 +415,15 @@ class EndpointTests(unittest.TestCase):
         status, response = _request(self.serve(researcher), "POST", body=VALID_NORMAL_PAYLOAD)
         self.assertEqual(status, 200)
         self.assertEqual(response["outcome"], "noFindings")
+        self.assertNotIn("displayLabel", response)  # no saved rule applied, so no green label
+        self.assertTrue(response["coverage"]["noApplicableRules"])
         self.assertEqual(researcher.ingredient_calls, [])
 
     def test_a_failing_researcher_never_breaks_the_analysis(self):
         status, response = _request(self.serve(FakeResearcher(fail=True)), "POST", body=self.payload())
         self.assertEqual(status, 200)
         self.assertEqual(response["outcome"], "noFindings")
+        self.assertNotIn("displayLabel", response)  # no saved rule applied, so no green label
 
     def test_the_old_ai_notes_route_is_gone(self):
         status, _ = _request(self.serve(FakeResearcher()), "POST", "/api/v1/ai-notes", body={"contractVersion": 1})

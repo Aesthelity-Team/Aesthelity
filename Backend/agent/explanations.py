@@ -264,10 +264,12 @@ def clean_skin(skin: Any) -> dict[str, Any]:
 
 
 def _generate_chunk(provider: Any, chunk: list[Mapping[str, Any]], skin: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """One model call. A failed call gives {} here; explain_ingredients sees the gap and reports it."""
     try:
         ids = [record["id"] for record in chunk]
         return validate_model_output(provider.explain([_facts(record) for record in chunk], skin), ids)
-    except (ProviderError, Exception):
+    except Exception as error:  # includes ProviderError: nothing the model does may break the answer
+        print(f"Ingredient explanation call failed: {type(error).__name__}")
         return {}
 
 
@@ -281,6 +283,20 @@ def _generate(provider: Any, records: list[Mapping[str, Any]], skin: Mapping[str
         for part in pool.map(lambda chunk: _generate_chunk(provider, chunk, skin), chunks):
             merged.update(part)
     return merged
+
+
+def provider_status(source: Mapping[str, str], wanted: list[str]) -> str:
+    """"ok" when every ingredient that should have a written explanation has one.
+
+    "partial" when some fell back to the plain database line, "unavailable" when all did.
+    Anything other than "ok" must never be saved as the finished answer.
+    """
+    if not wanted:
+        return "ok"
+    missed = [i for i in wanted if source.get(i) == "fallback"]
+    if not missed:
+        return "ok"
+    return "unavailable" if len(missed) == len(wanted) else "partial"
 
 
 def explain_ingredients(
@@ -371,6 +387,7 @@ def explain_ingredients(
         "overview": overview + ".",
         "groups": groups,
         "unknownIDs": unknown,
+        "providerStatus": provider_status(source, [i for i in known if i in explain_ids]),
         "disclaimer": DISCLAIMER,
     }
 

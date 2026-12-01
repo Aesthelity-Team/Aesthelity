@@ -106,6 +106,17 @@ class ExplanationTests(unittest.TestCase):
     def test_no_provider_still_returns_the_fallback(self):
         body = self.run_explain(None, ids=["glycerin"])
         self.assertEqual(self.by_id(body)["glycerin"][1]["source"], "fallback")
+        self.assertEqual(body["providerStatus"], "unavailable")
+
+    def test_provider_status_says_whether_every_explanation_was_written(self):
+        ok = self.run_explain(FakeProvider(), ids=["glycerin", "phenoxyethanol"])
+        self.assertEqual(ok["providerStatus"], "ok")
+        down = self.run_explain(FakeProvider(error=RuntimeError("down")), ids=["glycerin", "phenoxyethanol"])
+        self.assertEqual(down["providerStatus"], "unavailable")
+        half = FakeProvider(output={"ingredients": [{
+            "id": "glycerin", "purpose": "Helps keep water in skin.", "skinNote": "May help dry skin feel softer."}]})
+        partial = self.run_explain(half, ids=["glycerin", "phenoxyethanol"])
+        self.assertEqual(partial["providerStatus"], "partial")
 
     def test_validation_rejects_banned_wording_extra_ids_and_long_text(self):
         good = {"id": "glycerin", "purpose": "Helps keep water in skin.", "skinNote": "May help dry skin feel softer."}

@@ -10,7 +10,7 @@ When someone taps Analyze, the backend works in this order:
 2. **Exact matching** maps label ingredients to the catalog, including names in parentheses.
 3. **Best guess** reads smudged or misspelled label text, picks only from real catalog names, and labels each guess with its confidence.
 4. **AI research** looks up what trusted sources say about ingredients the rules could not cover, tailored to the person's skin type, concerns and listed allergens.
-5. **No-rule check** adds a note when no approved rule applied, so a result is never silently green.
+5. **No-rule check** shows a neutral "No saved rules apply" (complete, no green label) when no approved rule applied, so a routine nothing was checked against is never green.
 
 Before this work, those gaps just showed as "coverage gaps". Now research resolves the ones it can, and the findings appear in the same list, tagged "AI-researched from trusted sources".
 
@@ -20,8 +20,9 @@ Before this work, those gaps just showed as "coverage gaps". Now research resolv
 | --- | --- | --- |
 | Red | Conflict or a listed allergen | Approved rules and the skin profile only |
 | Yellow | Caution | Approved rules, or AI research (capped here) |
-| Green | "No recorded conflicts" (not a safety guarantee) | Approved rules only |
+| Green | "No recorded conflicts" (not a safety guarantee) | Approved rules only, and only when rules actually ran |
 | Gray | Incomplete check | Anything that could not be resolved |
+| Neutral | "No saved rules apply" (nothing was checked, not a safety guarantee) | The no-rule check |
 
 The AI is held to these rules:
 

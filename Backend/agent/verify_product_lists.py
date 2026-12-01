@@ -30,10 +30,14 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
 import sys
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -46,6 +50,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from Backend.agent.ai_normalization import load_backend_env  # noqa: E402
+from Backend.agent.timeouts import PAGE_FETCH_SECONDS  # noqa: E402
 from Backend.ingredient_catalog import _PARENTHETICAL, _PARENTHETICAL_INNER, name_key  # noqa: E402
 
 API_URL = "https://api.anthropic.com/v1/messages"
@@ -114,17 +119,98 @@ def make_post(api_key: str, *, timeout: float = 120.0) -> Post:
     return post
 
 
-def fetch_page_text(url: str, *, timeout: float = 20.0) -> str:
-    """Plain text of an https page. Raises ValueError for anything else."""
+MAX_REDIRECTS = 3
+
+
+def _public_address(host: str, port: int) -> str:
+    """The IP address to connect to for `host`, or ValueError if any address it resolves to is not public.
+
+    Blocks private networks, loopback, link-local (including cloud metadata addresses) and reserved
+    ranges, so a page URL can never be used to reach something inside our own network.
+    """
+    try:
+        found = {item[4][0] for item in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+    except OSError:
+        raise ValueError("the page's address could not be looked up") from None
+    if not found:
+        raise ValueError("the page's address could not be looked up")
+    for address in found:
+        try:
+            public = ipaddress.ip_address(address.split("%")[0]).is_global
+        except ValueError:
+            public = False
+        if not public:
+            raise ValueError("the page is not on a public address")
+    return sorted(found)[0]
+
+
+class _PublicHTTPSConnection(http.client.HTTPSConnection):
+    """Checks the address and connects to that same address, so the check cannot be sidestepped."""
+
+    def connect(self) -> None:
+        address = _public_address(self.host, self.port)
+        sock = socket.create_connection((address, self.port), self.timeout, self.source_address)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req: Any) -> Any:
+        return self.do_open(_PublicHTTPSConnection, req)
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow a few redirects, but only to https pages that pass the same checks as the first URL."""
+
+    max_redirections = MAX_REDIRECTS
+
+    def __init__(self, allowed_domains: list[str] | None) -> None:
+        self.allowed_domains = allowed_domains
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        _check_url(newurl, self.allowed_domains)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _host_allowed(host: str, allowed_domains: list[str] | None) -> bool:
+    if allowed_domains is None:
+        return True
+    host = host.lower().rstrip(".")
+    return any(host == d.lower() or host.endswith("." + d.lower()) for d in allowed_domains)
+
+
+def _check_url(url: str, allowed_domains: list[str] | None) -> None:
     parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
+    if parsed.scheme != "https" or not parsed.hostname:
         raise ValueError("source URL must be https")
+    if parsed.username or parsed.password:
+        raise ValueError("source URL cannot carry a login")
+    if not _host_allowed(parsed.hostname, allowed_domains):
+        raise ValueError("the page is not on an allowed website")
+
+
+def fetch_page_text(url: str, *, timeout: float = PAGE_FETCH_SECONDS, allowed_domains: list[str] | None = None) -> str:
+    """Plain text of a public https page. Raises ValueError for anything else.
+
+    The page must be https on a public address (never a private, loopback or link-local one).
+    Up to three redirects are followed, and every hop must pass the same checks. When
+    `allowed_domains` is given, the page and every redirect must be on one of those sites.
+    """
+    _check_url(url, allowed_domains)
+    # No proxies: the address check must apply to the real destination, not to a proxy.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), _PublicHTTPSHandler(), _CheckedRedirects(allowed_domains)
+    )
     request = Request(url, headers={"User-Agent": "Mozilla/5.0 (Aesthelity list verification)"})
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             raw = response.read(MAX_PAGE_BYTES + 1)
             charset = response.headers.get_content_charset() or "utf-8"
+    except ValueError:
+        raise
     except (HTTPError, URLError, TimeoutError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        if isinstance(reason, ValueError):
+            raise reason from None
         raise ValueError(f"could not fetch the page ({error})") from None
     if len(raw) > MAX_PAGE_BYTES:
         raw = raw[:MAX_PAGE_BYTES]

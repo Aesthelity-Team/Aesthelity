@@ -52,6 +52,101 @@ struct AnalysisCoverageTests {
         #expect(payload.summary == "Full analysis completed with all ingredient data verified.")
     }
 
+    // MARK: - No saved rule applies
+
+    @Test func noApplicableRulesShowsANeutralCardNotTheGreenOne() throws {
+        let json = """
+        {
+            "contractVersion": 1,
+            "ruleVersion": "ai-analysis-v1",
+            "period": "am",
+            "activeCatalogVersion": 1,
+            "outcome": "noFindings",
+            "completeness": "complete",
+            "productIDs": ["cleanser_gel"],
+            "findings": [],
+            "coverage": {
+                "status": "complete",
+                "unknownIngredientCount": 0,
+                "missingReferenceCount": 0,
+                "limitations": [],
+                "noApplicableRules": true
+            },
+            "limitations": ["Informational only. This is not a diagnosis or a safety guarantee."]
+        }
+        """
+
+        let data = try #require(json.data(using: .utf8))
+        let payload = try JSONDecoder().decode(AnalysisResponsePayload.self, from: data)
+
+        #expect(payload.showsNoFindings)
+        #expect(payload.noRulesApply)
+        #expect(payload.displayLabel == nil)
+        #expect(payload.clearTitle == AnalysisResponsePayload.noRulesTitle)
+        #expect(payload.clearTitle != AnalysisResponsePayload.noFindingsTitle)
+        #expect(payload.clearExplanation.contains("not a safety guarantee"))
+    }
+
+    @Test func theAllergyCheckNamesEachRecordedAllergyThatWasNotFound() {
+        let clean = AllergyCheckPayload(recordedCount: 1, matchCount: 0, notFoundIDs: ["linalool"], allIngredientsIdentified: true)
+        #expect(clean.notFoundLines.count == 1)
+        #expect(clean.notFoundLines.first?.lowercased().contains("linalool") == true)
+        #expect(clean.notFoundLines.first?.hasSuffix("was not found in the ingredients list.") == true)
+        #expect(clean.noteLine == nil)
+
+        let partial = AllergyCheckPayload(recordedCount: 1, matchCount: 0, notFoundIDs: ["linalool"], allIngredientsIdentified: false)
+        #expect(partial.notFoundLines.first?.contains("the ingredients we could identify") == true)
+        #expect(partial.noteLine?.contains("could not be identified") == true)
+
+        let hit = AllergyCheckPayload(recordedCount: 2, matchCount: 1, notFoundIDs: ["limonene"], allIngredientsIdentified: true)
+        #expect(hit.notFoundLines.count == 1)
+        #expect(hit.noteLine == "1 recorded allergy was flagged above.")
+
+        let none = AllergyCheckPayload(recordedCount: 0, matchCount: 0, allIngredientsIdentified: true)
+        #expect(none.notFoundLines.isEmpty)
+        #expect(none.noteLine == nil)
+    }
+
+    @Test func theProgressBarFillsAndNeverReachesTheEnd() {
+        let start = AnalysisProgressBar.fraction(elapsed: 0, expectedSeconds: 45)
+        let middle = AnalysisProgressBar.fraction(elapsed: 20, expectedSeconds: 45)
+        let late = AnalysisProgressBar.fraction(elapsed: 300, expectedSeconds: 45)
+        #expect(start == 0)
+        #expect(middle > start)
+        #expect(late > middle)
+        #expect(late < 1)
+    }
+
+    @Test func aCleanResultWhereRulesRanKeepsTheGreenWording() throws {
+        let json = """
+        {
+            "contractVersion": 1,
+            "ruleVersion": "ai-analysis-v1",
+            "period": "am",
+            "activeCatalogVersion": 1,
+            "outcome": "noFindings",
+            "completeness": "complete",
+            "productIDs": ["cleanser_gel"],
+            "findings": [],
+            "coverage": {
+                "status": "complete",
+                "unknownIngredientCount": 0,
+                "missingReferenceCount": 0,
+                "limitations": []
+            },
+            "limitations": [],
+            "displayLabel": "No recorded conflicts"
+        }
+        """
+
+        let data = try #require(json.data(using: .utf8))
+        let payload = try JSONDecoder().decode(AnalysisResponsePayload.self, from: data)
+
+        #expect(payload.showsNoFindings)
+        #expect(!payload.noRulesApply)
+        #expect(payload.clearTitle == AnalysisResponsePayload.noFindingsTitle)
+    }
+
     // MARK: - Scenario 2: Partial & Incomplete Ingredient Information
 
     @Test func partialListReportsLimitedCoverageAndIdentifiesAffectedProduct() throws {

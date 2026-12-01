@@ -104,6 +104,21 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(any(k.startswith("listcache-") for k in self.server.knowledge_store.items))
 
+    def test_a_list_that_fell_back_to_database_lines_is_not_saved_and_says_so(self):
+        self.server.knowledge_store = InMemoryStore()
+        self.server.explanation_cache = InMemoryExplanationCache()
+        self.server.explanation_provider = FakeProvider(error=RuntimeError("AI is down"))
+        with mock.patch.dict("os.environ", {"AESTHELITY_WEB_PROFILES": "0", "AESTHELITY_AI_RESOLVE": "0"}):
+            status, body = self.post()
+            self.assertEqual(status, 200)
+            self.assertEqual(body["providerStatus"], "unavailable")
+            self.assertFalse(any(k.startswith("listcache-") for k in self.server.knowledge_store.items))
+            # The next request tries the AI again, and once it works the answer is saved.
+            self.server.explanation_provider = FakeProvider()
+            status, body = self.post()
+        self.assertEqual(body["providerStatus"], "ok")
+        self.assertTrue(any(k.startswith("listcache-") for k in self.server.knowledge_store.items))
+
 
 class _NeverReady:
     """A profile source that has nothing saved and cannot research (so cards stay unresolved)."""

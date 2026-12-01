@@ -144,13 +144,19 @@ class NoRuleTierTests(unittest.TestCase):
         self.assertEqual(before["analysisProviderStatus"], "no_relevant_references")
         self.assertEqual(before["completeness"], "incomplete")
 
-    def test_it_says_no_rule_applied_and_never_safe(self):
+    def test_no_rule_applied_is_complete_but_never_green_and_never_safe(self):
         _, after = self.run_flow([("Water", "matched", "Water")])
         self.assertEqual(after["completeness"], "complete")
-        self.assertEqual(after["displayLabel"], "No recorded conflicts")
+        self.assertEqual(after["outcome"], "noFindings")
+        self.assertEqual(after["findings"], [])
+        self.assertNotIn("displayLabel", after)
         self.assertTrue(after["coverage"]["noApplicableRules"])
         body = _public_analysis_body(after, catalog_version=1, catalog_source="t", allergy_status="known")
-        self.assertIn("No approved rule applies", body["summary"])
+        self.assertEqual(body["outcome"], "noFindings")
+        self.assertEqual(body["completeness"], "complete")
+        self.assertNotIn("displayLabel", body)
+        self.assertIn("None of our saved interaction rules apply", body["summary"])
+        self.assertIn("no interactions were checked", body["summary"])
         self.assertIn("not a safety guarantee", body["summary"])
 
     def test_stays_gray_for_unknown_allergies_or_unverified_ingredients_or_partial_lists(self):

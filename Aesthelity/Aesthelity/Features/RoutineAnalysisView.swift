@@ -124,10 +124,7 @@ struct RoutineAnalysisView: View {
                         .accessibilityIdentifier("run-personal-analysis")
                         if busy {
                             VStack(alignment: .leading, spacing: 6) {
-                                ProgressView()
-                                    .progressViewStyle(.linear)
-                                    .tint(AppTheme.Semantic.inkBrand)
-                                    .accessibilityIdentifier("analysis-progress")
+                                AnalysisProgressBar()
                                 Text("Checking your routine against our rules and researching trusted sources for anything the rules don't cover. The first time can take up to a minute.")
                                     .font(.system(size: 12))
                                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
@@ -819,9 +816,9 @@ private struct PersonalAnalysisResultView: View {
 
             if result.showsNoFindings {
                 findingCard(
-                    title: AnalysisResponsePayload.noFindingsTitle,
+                    title: result.clearTitle,
                     category: "Routine check",
-                    explanation: AnalysisResponsePayload.noFindingsExplanation
+                    explanation: result.clearExplanation
                 )
             }
 
@@ -1055,7 +1052,8 @@ private struct PersonalAnalysisResultView: View {
         products: String? = nil,
         finding: AnalysisFindingPayload? = nil
     ) -> some View {
-        let accent = finding?.outcomeTint ?? Color.green  // no finding means "No recorded conflicts"
+        // No finding means "No recorded conflicts" (green), unless no saved rule applied (neutral).
+        let accent = finding?.outcomeTint ?? (result.noRulesApply ? AppTheme.Semantic.inkSecondary : Color.green)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title)

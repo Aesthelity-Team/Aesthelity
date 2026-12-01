@@ -61,13 +61,13 @@ The explainer (`explanations.py`) runs separately, after the analysis, to write 
 2. The library (Firestore `ingredientKnowledge`) is checked first. A note under 30 days old is reused with no web search.
 3. Only ingredients with no fresh note are researched (up to 6 per analysis, most active first), and the new note replaces the old one.
 4. Plain code picks the stored facts that apply: an interaction when both ingredients are in the routine in different products, a skin-fit fact when it names the person's skin type or concern.
-5. Only facts marked "caution" become findings. A routine with nothing specific to flag stays green ("No recorded conflicts", never a safety guarantee).
+5. Only facts marked "caution" become findings. A routine where approved rules ran and nothing was flagged stays green ("No recorded conflicts", never a safety guarantee). A routine where no approved rule applied shows a neutral "No saved rules apply" (complete, no green label).
 
 ## Settings (environment variables)
 
 | Setting | What it does | Default |
 | --- | --- | --- |
-| `AESTHELITY_AI_PROVIDER` | `anthropic` turns the agent on | |
+| `AESTHELITY_AI_PROVIDER` | `anthropic` (the default) or `openrouter`. Any other value is an error | `anthropic` |
 | `ANTHROPIC_API_KEY` | Your key, in the gitignored `Backend/.env` | |
 | `ANTHROPIC_NOTES_MODEL` | Research model (Haiku is cheaper and faster, Sonnet more thorough) | claude-haiku-5-5 |
 | `ANTHROPIC_ANALYSIS_MODEL` | Model for the rules-gap analysis step. Keep it on Sonnet: Haiku's wording was rejected by the claim check (`unsupported_claim`) and left gaps. | claude-sonnet-5-5 |

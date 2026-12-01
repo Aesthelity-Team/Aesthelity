@@ -47,14 +47,15 @@ from Backend.agent.prompts.ingredient_matching_v2 import (
     SCHEMA as MATCHING_SCHEMA,
 )
 from Backend.agent.analysis_agent import run_agent
+from Backend.agent.timeouts import AI_CALL_SECONDS
 from Backend.agent.prompts.routine_analysis_v2 import PROMPT as ANALYSIS_PROMPT
 
 API_URL = "https://api.anthropic.com/v1/messages"
 API_VERSION = "2023-06-01"
 DEFAULT_NORMALIZATION_MODEL = "claude-haiku-5-5"
 DEFAULT_ANALYSIS_MODEL = "claude-sonnet-5-5"
-# The iOS client gives up at 30s; stay inside that after auth and Firestore reads.
-DEFAULT_TIMEOUT_SECONDS = 20.0
+# Lined up with the other limits in Backend/agent/timeouts.py.
+DEFAULT_TIMEOUT_SECONDS = AI_CALL_SECONDS
 MAX_RESPONSE_BYTES = 1_000_000
 NORMALIZATION_MAX_TOKENS = 4096
 ANALYSIS_MAX_TOKENS = 2048
@@ -321,9 +322,22 @@ def agent_mode_enabled() -> bool:
     return os.environ.get("AESTHELITY_AGENT_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+SUPPORTED_PROVIDERS = ("anthropic", "openrouter")
+
+
 def ai_provider_name() -> str:
+    """Which AI service to use. Anthropic unless AESTHELITY_AI_PROVIDER says otherwise.
+
+    The Dockerfile and the Cloud Run docs both use anthropic, so the code default matches them.
+    A value we do not know is an error, not a silent switch to another service.
+    """
     load_backend_env()
-    return os.environ.get("AESTHELITY_AI_PROVIDER", "openrouter").strip().lower()
+    name = (os.environ.get("AESTHELITY_AI_PROVIDER") or "anthropic").strip().lower()
+    if name not in SUPPORTED_PROVIDERS:
+        raise ValueError(
+            f"AESTHELITY_AI_PROVIDER={name!r} is not supported. Use one of: {', '.join(SUPPORTED_PROVIDERS)}."
+        )
+    return name
 
 
 def normalization_provider_from_environment() -> Any:

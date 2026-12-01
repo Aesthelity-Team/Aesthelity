@@ -40,6 +40,7 @@ from uuid import uuid4
 
 from Backend.agent import playbook
 from Backend.agent.matching import RISKY_NAME, _finalize, _is_risky, _lookup
+from Backend.agent.timeouts import RESEARCH_CALL_SECONDS
 from Backend.agent.verify_product_lists import fetch_page_text, make_post
 from Backend.ingredient_catalog import name_key
 
@@ -500,12 +501,17 @@ def validate_profile(raw: Any, offered: list[str], seen: set[str], fetch: Fetch)
 
 # ----------------------------------------------------------------------------- the researcher
 
+def _fetch_allowed(url: str) -> str:
+    """Open a source page only when it is on one of the allowed websites (and a public address)."""
+    return fetch_page_text(url, allowed_domains=_domains())
+
+
 class Researcher:
     """Runs the research agents. Production uses Anthropic; tests pass a fake `post`."""
 
-    def __init__(self, post: Post, fetch: Fetch = fetch_page_text):
+    def __init__(self, post: Post, fetch: Fetch | None = None):
         self.post = post
-        self.fetch = fetch
+        self.fetch = fetch or _fetch_allowed
 
     @classmethod
     def from_environment(cls) -> "Researcher | None":
@@ -514,7 +520,7 @@ class Researcher:
         if ai_provider_name() != "anthropic":
             return None
         key = os.environ.get("ANTHROPIC_API_KEY", "")
-        return cls(make_post(key, timeout=150.0)) if key else None
+        return cls(make_post(key, timeout=RESEARCH_CALL_SECONDS)) if key else None
 
     def _charge(self) -> None:
         from Backend.agent.anthropic_provider import _SHARED_BUDGET, ProviderError

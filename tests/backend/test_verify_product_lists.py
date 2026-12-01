@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import socket
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+from urllib.request import Request
 
 from Backend.agent import verify_product_lists as v
 
@@ -97,6 +100,64 @@ class CheckTests(unittest.TestCase):
     def test_https_only(self):
         with self.assertRaises(ValueError):
             v.fetch_page_text("http://example.com")
+
+
+class PageFetchSafetyTests(unittest.TestCase):
+    """A source URL comes from a model, so it can never be used to reach our own network."""
+
+    @staticmethod
+    def addresses(mapping):
+        def lookup(host, port, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (mapping[host], port))]
+        return mock.patch("socket.getaddrinfo", side_effect=lookup)
+
+    def test_private_loopback_and_metadata_addresses_are_refused(self):
+        for address in ("10.0.0.5", "192.168.1.9", "172.16.0.2", "127.0.0.1", "169.254.169.254", "0.0.0.0", "100.64.0.1"):
+            with self.addresses({"evil.example": address}), self.subTest(address=address):
+                with self.assertRaises(ValueError):
+                    v._public_address("evil.example", 443)
+
+    def test_a_public_address_is_accepted(self):
+        with self.addresses({"good.example": "93.184.216.34"}):
+            self.assertEqual(v._public_address("good.example", 443), "93.184.216.34")
+
+    def test_a_name_that_resolves_to_one_private_address_among_public_ones_is_refused(self):
+        def lookup(host, port, *args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", port)),
+                    (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", port))]
+        with mock.patch("socket.getaddrinfo", side_effect=lookup):
+            with self.assertRaises(ValueError):
+                v._public_address("mixed.example", 443)
+
+    def test_fetching_a_private_address_fails_before_any_connection_is_made(self):
+        for url in ("https://127.0.0.1/", "https://169.254.169.254/latest/meta-data/", "https://[::1]/"):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    v.fetch_page_text(url)
+
+    def test_redirects_must_stay_https_and_inside_the_allowed_websites(self):
+        handler = v._CheckedRedirects(["paulaschoice.com"])
+        request = Request("https://www.paulaschoice.com/a")
+
+        def follow(target):
+            return handler.redirect_request(request, None, 302, "Found", {}, target)
+
+        self.assertIsNotNone(follow("https://www.paulaschoice.com/b"))
+        for target in ("http://www.paulaschoice.com/b", "https://evil.example/b", "https://paulaschoice.com.evil.example/b",
+                       "https://user:pw@www.paulaschoice.com/b"):
+            with self.subTest(target=target):
+                with self.assertRaises(ValueError):
+                    follow(target)
+
+    def test_a_page_outside_the_allowed_websites_is_refused_before_it_is_opened(self):
+        with self.assertRaises(ValueError):
+            v.fetch_page_text("https://evil.example/page", allowed_domains=["paulaschoice.com", "skinsort.com"])
+
+    def test_the_researcher_only_opens_pages_on_its_allowed_websites(self):
+        from Backend.agent import research
+        with mock.patch.dict("os.environ", {"AESTHELITY_NOTES_DOMAINS": "paulaschoice.com"}):
+            with self.assertRaises(ValueError):
+                research._fetch_allowed("https://evil.example/page")
 
 
 class ResearchTests(unittest.TestCase):
