@@ -1950,6 +1950,15 @@ struct AccountDataAPITests {
         #expect(toner.unmatchedTexts == ["Mystery"])
     }
 
+    @Test func ingredientExplanationsResponseReadsProviderStatusAndStillDecodesWithoutIt() throws {
+        let withStatus = #"{"contractVersion":1,"products":[],"disclaimer":"d","providerStatus":"fallback"}"#
+        let without = #"{"contractVersion":1,"products":[],"disclaimer":"d"}"#
+        let a = try JSONDecoder().decode(IngredientExplanationsResponse.self, from: Data(withStatus.utf8))
+        let b = try JSONDecoder().decode(IngredientExplanationsResponse.self, from: Data(without.utf8))
+        #expect(a.providerStatus == "fallback")
+        #expect(b.providerStatus == nil)
+    }
+
     @Test func ingredientExplanationSourceNoteSaysWhereTheInformationComes() throws {
         let ai = IngredientExplanation(id: "a", name: "A", summary: "s", detail: "d", source: "ai")
         let fallback = IngredientExplanation(id: "b", name: "B", summary: "s", detail: "d", source: "fallback")

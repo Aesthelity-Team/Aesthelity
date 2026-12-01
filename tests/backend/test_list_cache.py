@@ -37,6 +37,14 @@ class StoreTests(unittest.TestCase):
         store.items["k"]["version"] = "list-v0:old"
         self.assertIsNone(api._list_cache_get(store, "k"))
 
+    def test_a_list_saved_by_the_previous_cache_version_is_not_served(self):
+        """Older fallback lists (list-v1) must not come back after the version bump."""
+        store = InMemoryStore()
+        api._list_cache_put(store, "k", BODY)
+        store.items["k"]["version"] = f"list-v1:{api.EXPLAIN_PROMPT_VERSION}"
+        self.assertNotEqual(store.items["k"]["version"], api._list_cache_version())
+        self.assertIsNone(api._list_cache_get(store, "k"))
+
     def test_an_answer_with_unidentified_names_lives_one_day(self):
         store = InMemoryStore()
         api._list_cache_put(store, "k", BODY, days=1)

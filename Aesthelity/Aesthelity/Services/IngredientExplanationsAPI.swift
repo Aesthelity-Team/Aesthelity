@@ -128,6 +128,8 @@ struct IngredientExplanationsResponse: Decodable, Equatable {
     let contractVersion: Int
     let products: [IngredientExplanationProduct]
     let disclaimer: String
+    /// "ok" when the list came from the AI provider; anything else means a fallback list. Optional so older responses still decode.
+    var providerStatus: String? = nil
 }
 
 enum IngredientExplanationInput {

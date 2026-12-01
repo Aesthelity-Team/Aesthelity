@@ -434,7 +434,7 @@ def _normalization_for_products(
     return analysis_routine_normalization([envelope]), formulations
 
 
-LIST_CACHE_VERSION = "list-v1"
+LIST_CACHE_VERSION = "list-v2"
 LIST_CACHE_MAX_BYTES = 900_000  # a Firestore document must stay under 1 MiB
 
 
