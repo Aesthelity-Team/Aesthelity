@@ -91,6 +91,12 @@ struct AesthelityApp: App {
             .onOpenURL { url in
                 _ = GIDSignIn.sharedInstance.handle(url)
             }
+            .task(id: authService.userId) {
+                // Signing in on a phone with nothing saved brings back the account's profile and routines.
+                guard !isRunningInTestEnvironment, authService.isAuthenticated, !authService.isAnonymous,
+                      let api = try? AccountDataAPI.configured() else { return }
+                await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: RoutineStore.shared, using: api)
+            }
             .task {
                 // Cloud routine/profile sync stays off until isolation, rules, and DB ID are verified.
                 guard CloudSyncConfiguration.isEnabled else {

@@ -119,18 +119,7 @@ struct AccountDataView: View {
                         pendingRoutines = value
                     } else {
                         // Legacy manual steps may predate embedded product snapshots.
-                        let values = routines.routines.map { routine in
-                            var value = routine
-                            value.steps = routine.steps.map { step in
-                                guard step.product == nil, let productID = step.productId,
-                                      let product = products.products.first(where: { $0.id == productID }) else { return step }
-                                return RoutineStepItem(id: step.id, stepNumber: step.stepNumber, title: step.title,
-                                                       subtitle: step.subtitle, state: step.state, hasClash: step.hasClash,
-                                                       productId: productID, product: RoutineProductSnapshot(product))
-                            }
-                            return value
-                        }
-                        let value = RoutineStorageDocument(routines: values)
+                        let value = AccountBackup.routinesDocument(routines: routines.routines, products: products.products)
                         try AccountDataValidation.routines(value)
                         try await api.save(value, kind: "routines", id: "savedRoutines")
                     }

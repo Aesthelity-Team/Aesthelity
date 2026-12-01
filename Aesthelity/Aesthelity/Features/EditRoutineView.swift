@@ -27,6 +27,13 @@ public struct EditRoutineView: View {
     // Sub-screens & sheets
     @State public var showReorderSheet: Bool = false
     @State public var showAddProductSheet: Bool = false
+    @State private var showNotificationSheet = false
+    @State private var showNotificationPreview = false
+
+    // This routine's reminder settings
+    @State private var pushRemindersEnabled: Bool
+    @State private var leadTime: NotificationLeadTime
+    @State private var quietHoursEnabled: Bool
     
     // Callbacks
     public var onBack: () -> Void
@@ -42,6 +49,9 @@ public struct EditRoutineView: View {
         self._routineName = State(wrappedValue: routine.name)
         self._selectedPeriod = State(wrappedValue: routine.period)
         self._steps = State(wrappedValue: routine.steps)
+        self._pushRemindersEnabled = State(wrappedValue: routine.pushRemindersEnabled)
+        self._leadTime = State(wrappedValue: routine.leadTime)
+        self._quietHoursEnabled = State(wrappedValue: routine.quietHoursEnabled)
         self.onBack = onBack
         self.onSave = onSave
     }
@@ -93,6 +103,9 @@ public struct EditRoutineView: View {
                     
                     // Steps List Section
                     stepsSection
+
+                    // Reminders for this routine
+                    notificationsRow
                     
                     if hasAttemptedSave && !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
                         Text(RoutineEditor.validationErrors(name: routineName, steps: steps).joined(separator: " "))
@@ -125,6 +138,24 @@ public struct EditRoutineView: View {
             }
         } message: {
             Text("\(stepPendingRemoval?.title ?? "This product") will be removed from \(routineName). You can add it back from the product library anytime.")
+        }
+        .sheet(isPresented: $showNotificationSheet) {
+            RoutineNotificationSettingsView(
+                pushRemindersEnabled: $pushRemindersEnabled,
+                leadTime: $leadTime,
+                quietHoursEnabled: $quietHoursEnabled,
+                settingsNote: settingsAllowReminders ? nil : RoutineReminderPolicy.settingsOffNote(for: selectedPeriod),
+                onBack: { showNotificationSheet = false },
+                onPreview: { showNotificationPreview = true },
+                onSave: { showNotificationSheet = false }
+            )
+            .fullScreenCover(isPresented: $showNotificationPreview) {
+                RoutineNotificationPreviewView(
+                    routineName: routineName.isEmpty ? routine.name : routineName,
+                    reminderTime: routine.reminderTime,
+                    onDismiss: { showNotificationPreview = false }
+                )
+            }
         }
         .sheet(isPresented: $showReorderSheet) {
             ReorderStepsView(
@@ -319,6 +350,49 @@ public struct EditRoutineView: View {
         }
     }
 
+    /// False when the matching Settings switch (morning or evening reminders) is off.
+    private var settingsAllowReminders: Bool {
+        RoutineReminderPolicy.settingsAllow(selectedPeriod, preferences: RoutineReminderPolicy.currentPreferences())
+    }
+
+    // MARK: - Notifications Row
+    private var notificationsRow: some View {
+        Button(action: { showNotificationSheet = true }) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color(hex: "#DFD8F5"))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "bell.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color(hex: "#50578F"))
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Notifications")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#1A1628"))
+
+                    Text(!settingsAllowReminders ? "Off in Settings"
+                         : (pushRemindersEnabled ? "\(leadTime.rawValue) (\(routine.reminderTime))" : "Off"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(hex: "#625478"))
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#625478"))
+            }
+            .padding(14)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("routine-notifications-row")
+    }
+
     // MARK: - Save Button
     private var saveButton: some View {
         LabeledButton("Save changes", variant: .primary) {
@@ -328,6 +402,9 @@ public struct EditRoutineView: View {
             updated.name = routineName.trimmingCharacters(in: .whitespacesAndNewlines)
             updated.period = selectedPeriod
             updated.steps = RoutineEditor.numbered(steps)
+            updated.pushRemindersEnabled = pushRemindersEnabled
+            updated.leadTime = leadTime
+            updated.quietHoursEnabled = quietHoursEnabled
             if onSave(updated) {
                 dismiss()
             } else {

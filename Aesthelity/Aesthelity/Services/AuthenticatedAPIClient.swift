@@ -68,6 +68,10 @@ struct AuthenticatedAPIClient {
         try await send(path, method: "GET", body: nil, as: Response.self)
     }
 
+    func delete<Response: Decodable>(_ path: [String], as: Response.Type) async throws -> Response {
+        try await send(path, method: "DELETE", body: nil, as: Response.self)
+    }
+
     func put<Body: Encodable, Response: Decodable>(
         _ path: [String], body: Body, as: Response.Type
     ) async throws -> Response {

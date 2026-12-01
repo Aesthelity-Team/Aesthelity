@@ -137,7 +137,7 @@ struct LiveAnalysisView: View {
                     .clipShape(Capsule())
             }
 
-            AnalysisCoverageCard(response: response)
+            AnalysisCoverageCard(response: response, productNames: live.productNames)
 
             Text("Products: " + response.productIDs.map { live.productNames[$0] ?? $0 }.joined(separator: " · "))
                 .font(.system(size: 13, weight: .medium))

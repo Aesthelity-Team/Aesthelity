@@ -149,6 +149,49 @@ struct AnalysisCoverageTests {
 
     // MARK: - Scenario 2: Partial & Incomplete Ingredient Information
 
+    @Test func theCoverageCardNamesWhatIsMissingAndWhatToDo() throws {
+        func gap(_ reason: String, products: [String], text: String? = nil) -> String {
+            let original = text.map { "\"\($0)\"" } ?? "null"
+            let ids = products.map { "\"\($0)\"" }.joined(separator: ",")
+            return """
+            {"ruleID": "coverage.test", "ruleStatus": "system-coverage", "outcome": "unknown",
+             "categoryID": "coverage-gap", "severity": null, "productIDs": [\(ids)], "ingredientIDs": [],
+             "matchedClassIDs": null, "explanation": "x", "reason": "\(reason)", "limitations": [],
+             "originalText": \(original), "rowIndex": null}
+            """
+        }
+        let findings = [
+            gap("allergy-status-unknown", products: ["a", "b"]),
+            gap("partial-list", products: ["b"]),
+            gap("normalization-unknown", products: ["a"], text: "Mystery extract")
+        ].joined(separator: ",")
+        let json = """
+        {"contractVersion": 1, "ruleVersion": "1.0.0", "period": "pm", "activeCatalogVersion": 1,
+         "outcome": "unknown", "completeness": "incomplete", "productIDs": ["a", "b"],
+         "findings": [\(findings)],
+         "coverage": {"status": "incomplete", "unknownIngredientCount": 1, "missingReferenceCount": 0, "limitations": []},
+         "summary": "s", "limitations": []}
+        """
+        let payload = try JSONDecoder().decode(AnalysisResponsePayload.self, from: try #require(json.data(using: .utf8)))
+        let hints = payload.missingInformationHints(productNames: ["a": "Toner", "b": "Serum"])
+
+        #expect(hints.count == 3)
+        #expect(hints[0].contains("allergy question in your skin profile"))
+        #expect(hints[1] == "Add the complete ingredient list for Serum.")
+        #expect(hints[2].contains("\u{201C}Mystery extract\u{201D}"))
+    }
+
+    @Test func aCompleteResultHasNoMissingInformationHints() throws {
+        let json = """
+        {"contractVersion": 1, "ruleVersion": "1.0.0", "period": "am", "activeCatalogVersion": 1,
+         "outcome": "noFindings", "completeness": "complete", "productIDs": ["a"], "findings": [],
+         "coverage": {"status": "complete", "unknownIngredientCount": 0, "missingReferenceCount": 0, "limitations": []},
+         "summary": "s", "limitations": []}
+        """
+        let payload = try JSONDecoder().decode(AnalysisResponsePayload.self, from: try #require(json.data(using: .utf8)))
+        #expect(payload.missingInformationHints().isEmpty)
+    }
+
     @Test func partialListReportsLimitedCoverageAndIdentifiesAffectedProduct() throws {
         let json = """
         {

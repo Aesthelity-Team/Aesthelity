@@ -130,6 +130,7 @@ public struct CreateRoutineView: View {
     
     public let viewModel: CreateRoutineViewModel
     @ObservedObject private var observedViewModel: CreateRoutineViewModel
+    @State private var showNotificationPreview = false
     
     public var routineName: String {
         get { viewModel.routineName }
@@ -336,10 +337,19 @@ public struct CreateRoutineView: View {
                 pushRemindersEnabled: $observedViewModel.pushRemindersEnabled,
                 leadTime: $observedViewModel.leadTime,
                 quietHoursEnabled: $observedViewModel.quietHoursEnabled,
+                settingsNote: RoutineReminderPolicy.settingsAllow(selectedPeriod, preferences: RoutineReminderPolicy.currentPreferences())
+                    ? nil : RoutineReminderPolicy.settingsOffNote(for: selectedPeriod),
                 onBack: { showNotificationSheet = false },
-                onPreview: {},
+                onPreview: { showNotificationPreview = true },
                 onSave: { showNotificationSheet = false }
             )
+            .fullScreenCover(isPresented: $showNotificationPreview) {
+                RoutineNotificationPreviewView(
+                    routineName: routineName.isEmpty ? "Your routine" : routineName,
+                    reminderTime: reminderTime,
+                    onDismiss: { showNotificationPreview = false }
+                )
+            }
         }
         .sheet(isPresented: $observedViewModel.showAddProductSheet) {
             RoutineProductPicker(steps: steps) { step in
@@ -805,7 +815,8 @@ public struct CreateRoutineView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
-                        Text(pushRemindersEnabled ? "\(leadTime.rawValue) (\(reminderTime))" : "Off")
+                        Text(!RoutineReminderPolicy.settingsAllow(selectedPeriod, preferences: RoutineReminderPolicy.currentPreferences()) ? "Off in Settings"
+                             : (pushRemindersEnabled ? "\(leadTime.rawValue) (\(reminderTime))" : "Off"))
                             .font(.system(size: 13))
                             .foregroundStyle(Color(hex: "#625478"))
                     }

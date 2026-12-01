@@ -8,8 +8,10 @@
 import SwiftUI
 
 public struct ProfileView: View {
-    @State private var showAccountStorage = false
+    @State private var showSignOutAlert = false
     @EnvironmentObject private var profileStore: SkinProfileStore
+    /// The routines the person actually saved, so the counts and cards below follow every change.
+    @ObservedObject private var routineStore: RoutineStore = .shared
     // MARK: - Properties & Callbacks
     public var productsCount: Int
     public var routinesCount: Int
@@ -97,8 +99,6 @@ public struct ProfileView: View {
                     
                     // 4. Skin Type Section
                     skinTypeSection
-                    Button("Profile account storage") { showAccountStorage = true }
-                        .accessibilityIdentifier("profile-account-storage")
                     
                     // 5. Skin Journal Section
                     skinJournalSection
@@ -120,8 +120,29 @@ public struct ProfileView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Constants.semanticSurfaceBase)
             .accessibilityIdentifier("profile-summary-scroll")
-            .sheet(isPresented: $showAccountStorage) { AccountDataView(scope: .profile) }
+            .onAppear { loadRoutineReminders() }
+            .onReceive(NotificationCenter.default.publisher(for: .notificationPreferencesRestored)) { _ in
+                loadRoutineReminders()
+            }
+            .onChange(of: routineRemindersEnabled) { _, newValue in saveRoutineReminders(newValue) }
         }
+    }
+
+    // MARK: - Routine reminders (shared with the AM and PM reminder switches in Settings)
+
+    /// On when either the morning or the evening reminder is on.
+    private func loadRoutineReminders() {
+        let preferences = RoutineReminderPolicy.currentPreferences()
+        routineRemindersEnabled = preferences.amRoutineReminder || preferences.pmRoutineReminder
+    }
+
+    /// Turning this switch off turns off both reminders; turning it on turns both on.
+    private func saveRoutineReminders(_ isOn: Bool) {
+        var preferences = RoutineReminderPolicy.currentPreferences()
+        guard (preferences.amRoutineReminder || preferences.pmRoutineReminder) != isOn else { return }
+        preferences.amRoutineReminder = isOn
+        preferences.pmRoutineReminder = isOn
+        NotificationPreferencesStore().save(preferences, for: authService.userId)
     }
     
     // MARK: - 1. Title Header
@@ -199,9 +220,9 @@ public struct ProfileView: View {
     // MARK: - 3. Stats Gradient Card
     private var statsGradientCard: some View {
         HStack(spacing: 0) {
-            statColumn(value: "\(productsCount)", title: "Products")
+            statColumn(value: "\(savedProductsCount)", title: "Products")
             
-            statColumn(value: "\(routinesCount)", title: "Routines")
+            statColumn(value: "\(routineStore.currentRoutines.count)", title: "Routines")
             
             Button(action: {
                 onOpenAnalysis?()
@@ -309,25 +330,36 @@ public struct ProfileView: View {
                 .foregroundStyle(Constants.semanticInkBrand)
             
             VStack(spacing: 12) {
-                routineCard(
-                    period: .am,
-                    title: "Morning Glow Routine",
-                    stepsCount: amStepsCount,
-                    subtitle: "Cleanse · Serum · Moisturize · SPF 46",
-                    iconName: "sun.max.fill",
-                    accentColor: Constants.semanticInkBrand
-                )
-                
-                routineCard(
-                    period: .pm,
-                    title: "Night Recovery Routine",
-                    stepsCount: pmStepsCount,
-                    subtitle: "Double Cleanse · Niacinamide · Recovery Cream · Eye Balm",
-                    iconName: "moon.stars.fill",
-                    accentColor: Constants.semanticInkAccent
-                )
+                if routineStore.currentRoutines.isEmpty {
+                    Text("No routines yet. Create one in My Routines.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Constants.semanticInkSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("profile-no-routines")
+                }
+                ForEach(routineStore.currentRoutines) { routine in
+                    routineCard(
+                        period: routine.period,
+                        title: routine.name,
+                        stepsCount: routine.steps.count,
+                        subtitle: Self.stepSummary(routine),
+                        iconName: routine.period == .am ? "sun.max.fill" : "moon.stars.fill",
+                        accentColor: routine.period == .am ? Constants.semanticInkBrand : Constants.semanticInkAccent
+                    )
+                }
             }
         }
+    }
+
+    /// "Cleanser · Serum · Moisturizer", or a hint when the routine has no steps yet.
+    static func stepSummary(_ routine: RoutineRecord) -> String {
+        let titles = routine.steps.map(\.title).filter { !$0.isEmpty }
+        return titles.isEmpty ? "No steps yet" : titles.joined(separator: " · ")
+    }
+
+    /// Different products across all saved routines.
+    private var savedProductsCount: Int {
+        Set(routineStore.currentRoutines.flatMap(\.steps).map(\.title).filter { !$0.isEmpty }).count
     }
     
     private func routineCard(
@@ -485,13 +517,7 @@ public struct ProfileView: View {
     // MARK: - 8. Sign Out Section
     private var signOutSection: some View {
         Button(role: .destructive, action: {
-            syncService.stopRoutineListener()
-            try? authService.signOut()
-            if let onSignOut {
-                onSignOut()
-            } else {
-                onOpenStartup?()
-            }
+            showSignOutAlert = true
         }) {
             HStack(spacing: 10) {
                 Spacer()
@@ -512,6 +538,13 @@ public struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("profile.signOut")
+        .signOutDialog(isPresented: $showSignOutAlert) {
+            if let onSignOut {
+                onSignOut()
+            } else {
+                onOpenStartup?()
+            }
+        }
     }
     
     private func preferenceToggleRow(

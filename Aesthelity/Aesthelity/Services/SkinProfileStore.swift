@@ -35,6 +35,13 @@ final class SkinProfileStore: ObservableObject {
         enqueueCloudSave(profile)
     }
 
+    /// Removes the saved profile from this phone and resets to an empty one.
+    func erase() throws {
+        try PersonalDataEraser.removeFile(at: fileURL)
+        profile = SkinProfile()
+        loadError = nil
+    }
+
     private func enqueueCloudSave(_ profile: SkinProfile) {
         guard CloudSyncConfiguration.isEnabled else { return }
         CloudSyncConfiguration.noteSyncInvocation()

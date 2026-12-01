@@ -8,7 +8,6 @@
 import SwiftUI
 
 public struct MyRoutinesView: View {
-    @State private var showAccountStorage = false
     @ObservedObject public var repository: RoutineRepository = .shared
     
     // State
@@ -31,15 +30,19 @@ public struct MyRoutinesView: View {
     private var displayedRoutines: [RoutineRecord] {
         showEmptyStateDemo ? [] : repository.routines
     }
-    
+
+    /// One period's routines, with the current one always first.
+    private func routines(for period: RoutinePeriod) -> [RoutineRecord] {
+        let all = displayedRoutines.filter { $0.period == period }
+        guard let current = repository.currentRoutine(for: period) else { return all }
+        return [current] + all.filter { $0.id != current.id }
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             // Header
             headerBar
-            Button("Routine account storage") { showAccountStorage = true }
-                .accessibilityIdentifier("routines-account-storage")
-                .padding(.vertical, 8)
-            
+            RoutineSaveAllRow(routines: repository)
             if let error = repository.loadError {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -64,9 +67,6 @@ public struct MyRoutinesView: View {
             }
         }
         .background(Color(hex: "#F7F3ED"))
-        .sheet(isPresented: $showAccountStorage) {
-            AccountDataView(scope: .routines, routines: repository)
-        }
         .onAppear {
             repository.load()
         }
@@ -181,13 +181,19 @@ public struct MyRoutinesView: View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    Text("YOUR ROUTINES")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(hex: "#625478"))
-                        .padding(.horizontal, 4)
-                    
-                    ForEach(displayedRoutines) { routine in
-                        routineCard(routine: routine)
+                    ForEach([RoutinePeriod.am, .pm], id: \.self) { period in
+                        let periodRoutines = routines(for: period)
+                        if !periodRoutines.isEmpty {
+                            Text(period == .am ? "MORNING ROUTINES" : "EVENING ROUTINES")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(hex: "#625478"))
+                                .padding(.horizontal, 4)
+                                .padding(.top, period == .pm && !routines(for: .am).isEmpty ? 6 : 0)
+
+                            ForEach(periodRoutines) { routine in
+                                routineCard(routine: routine)
+                            }
+                        }
                     }
                 }
                 .padding(20)
@@ -215,59 +221,95 @@ public struct MyRoutinesView: View {
     }
     
     private func routineCard(routine: RoutineRecord) -> some View {
-        Button(action: {
-            selectedRoutineToEdit = routine
-        }) {
-            HStack(spacing: 16) {
-                // Period Icon container
+        let isCurrent = repository.isCurrent(routine)
+        let edit = { selectedRoutineToEdit = routine }
+        return HStack(spacing: 16) {
+            // Period Icon container
+            Button(action: edit) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(Color(hex: "#DFD8F5"))
                         .frame(width: 48, height: 48)
-                    
+
                     Image(systemName: routine.period == .am ? "sun.max.fill" : "moon.fill")
                         .font(.system(size: 20))
                         .foregroundStyle(Color(hex: "#50578F"))
                 }
-                
-                // Routine Details
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
+            }
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
+
+            // Routine Details
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Button(action: edit) {
                         Text(routine.name)
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(Color(hex: "#1A1628"))
-                        
-                        // Status pill
-                        Text(routine.status.rawValue)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(routine.status == .active ? Color(hex: "#2E5224") : Color(hex: "#625478"))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(routine.status == .active ? Color(hex: "#D4EDDA") : Color(hex: "#EFEBF5"))
-                            .clipShape(Capsule())
                     }
-                    
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("routine-card-\(routine.name)")
+
+                    if isCurrent {
+                        // Tap again to leave this time of day with no current routine.
+                        Button {
+                            withAnimation { try? repository.clearCurrent(for: routine.period) }
+                        } label: {
+                            Text("Current")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color(hex: "#2E5224"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(hex: "#D4EDDA"))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Current routine. Tap to unset.")
+                        .accessibilityIdentifier("routine-unset-current-\(routine.name)")
+                    } else {
+                        // Grey pill that works as a button: jumps this routine to the top of its time of day.
+                        Button {
+                            withAnimation { try? repository.makeCurrent(id: routine.id) }
+                        } label: {
+                            Text("Make current")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color(hex: "#50578F"))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(hex: "#EFEBF5"))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("routine-make-current-\(routine.name)")
+                    }
+                }
+
+                Button(action: edit) {
                     Text("\(routine.scheduleSummary) · \(routine.steps.count) steps")
                         .font(.system(size: 13))
                         .foregroundStyle(Color(hex: "#625478"))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                
-                Spacer()
-                
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+            }
+
+            Button(action: edit) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#625478"))
+                    .frame(width: 28, height: 44)
             }
-            .padding(16)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 2)
+            .buttonStyle(.plain)
+            .accessibilityHidden(true)
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("routine-card-\(routine.name)")
+        .padding(16)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
+        )
+        .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 2)
     }
 }

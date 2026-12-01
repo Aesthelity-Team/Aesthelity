@@ -51,6 +51,13 @@ final class ManualProductStore: ObservableObject {
         products = updated
     }
 
+    /// Removes all saved manual products from this phone, including an unreadable saved file.
+    func erase() throws {
+        try PersonalDataEraser.removeFile(at: fileURL)
+        products = []
+        loadError = nil
+    }
+
     private static func validate(_ products: [ManualProduct]) throws {
         guard products.allSatisfy({ $0.schemaVersion == 1 }) else { throw StoreError.unsupportedSchemaVersion }
         guard Set(products.map(\.id)).count == products.count else { throw StoreError.duplicateProductIDs }

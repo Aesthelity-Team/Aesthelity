@@ -760,7 +760,7 @@ private struct PersonalAnalysisResultView: View {
             }
 
             if result.hasIncompleteAssessment {
-                AnalysisCoverageCard(response: result)
+                AnalysisCoverageCard(response: result, productNames: names)
             }
 
             if !top.cards.isEmpty {
@@ -811,7 +811,7 @@ private struct PersonalAnalysisResultView: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !result.hasIncompleteAssessment {
-                AnalysisCoverageCard(response: result)
+                AnalysisCoverageCard(response: result, productNames: names)
             }
 
             if result.showsNoFindings {

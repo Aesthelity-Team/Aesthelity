@@ -378,15 +378,19 @@ public struct RoutineNotificationSettingsView: View {
     public var onBack: () -> Void
     public var onPreview: () -> Void
     public var onSave: () -> Void
+    /// Shown above the switches when Settings has turned reminders off for this routine's time of day.
+    public var settingsNote: String?
     
     public init(
         pushRemindersEnabled: Binding<Bool>,
         leadTime: Binding<NotificationLeadTime>,
         quietHoursEnabled: Binding<Bool>,
+        settingsNote: String? = nil,
         onBack: @escaping () -> Void,
         onPreview: @escaping () -> Void,
         onSave: @escaping () -> Void
     ) {
+        self.settingsNote = settingsNote
         self._pushRemindersEnabled = pushRemindersEnabled
         self._leadTime = leadTime
         self._quietHoursEnabled = quietHoursEnabled
@@ -426,6 +430,17 @@ public struct RoutineNotificationSettingsView: View {
             
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
+                    if let settingsNote {
+                        Text(settingsNote)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color(hex: "#625478"))
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(hex: "#EFEBF5"))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .accessibilityIdentifier("routine-notifications-settings-note")
+                    }
+
                     // Push Reminders Toggle
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -623,11 +638,11 @@ public struct RoutineNotificationPreviewView: View {
                             .foregroundStyle(Color.white.opacity(0.6))
                     }
                     
-                    Text("Time for your \(routineName) ritual")
+                    Text("🫧 Time for your \(routineName) ritual! 🫧")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.white)
                     
-                    Text("4 gentle steps waiting · Start with Gentle Cleanser to prime your barrier.")
+                    Text("Your skin is ready for some love! Tap to start your routine 🫧")
                         .font(.system(size: 13))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .lineLimit(2)
@@ -680,11 +695,11 @@ public struct RoutineNotificationPreviewView: View {
                     }
                     
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("\(routineName) reminder")
+                        Text("🫧 \(routineName) reminder! 🫧")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
-                        Text("Scheduled for \(reminderTime) · Tap to open your routine steps.")
+                        Text("Scheduled for \(reminderTime) · Tap to open your routine steps! 🫧")
                             .font(.system(size: 13))
                             .foregroundStyle(Color(hex: "#625478"))
                     }

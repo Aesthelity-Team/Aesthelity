@@ -40,6 +40,36 @@ public struct AesthelityPillToggleStyle: ToggleStyle {
     }
 }
 
+// MARK: - Privacy information
+
+/// Plain-language description of how each kind of personal data is handled.
+/// Kept as data so a test can check that every required topic is explained.
+enum PrivacyInformation {
+    struct Topic: Equatable {
+        let title: String
+        let body: String
+    }
+
+    static let topics: [Topic] = [
+        Topic(
+            title: "Profile",
+            body: "Your skin type, concerns and recorded allergies are saved on this phone. They are not uploaded unless you choose Save to account in your profile."
+        ),
+        Topic(
+            title: "Routines",
+            body: "Your routines and the products in them are saved on this phone. A copy goes to your signed-in account only when you choose Save to account, and only you can open it."
+        ),
+        Topic(
+            title: "Reactions",
+            body: "Skin reactions and notes you record follow the same rule: they stay on this phone unless you choose to save them to your account."
+        ),
+        Topic(
+            title: "Analysis",
+            body: "When you analyze a routine, its ingredient lists, your recorded allergies and your skin type are sent over a secure connection to Aesthelity's analysis service. It uses an AI service to read ingredient names and write plain-language results, and may keep a saved copy of ingredient explanations (without your account details) so repeat requests are faster."
+        )
+    ]
+}
+
 // MARK: - Main SettingsView
 
 /// Dedicated Settings screen for Aesthelity managing skin profile details, notification preferences, and privacy controls.
@@ -63,6 +93,8 @@ public struct SettingsView: View {
     @State public var weeklySkinReportEnabled: Bool
     @State private var showingDeleteAlert: Bool = false
     @State private var showingDeleteConfirmationToast: Bool = false
+    @State private var showingSignOutAlert: Bool = false
+    private let preferencesStore = NotificationPreferencesStore()
     
     // Design constants
     private let cardBorderColor = Color(red: 0.49, green: 0.52, blue: 0.72)
@@ -140,6 +172,14 @@ public struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Constants.semanticSurfaceBase)
+        .onAppear { loadSavedPreferences() }
+        .onReceive(NotificationCenter.default.publisher(for: .notificationPreferencesRestored)) { _ in
+            loadSavedPreferences()
+        }
+        .onChange(of: currentPreferences) { _, newValue in
+            preferencesStore.save(newValue, for: authService.userId)
+        }
+        .signOutDialog(isPresented: $showingSignOutAlert) { onSignOut?() }
         .alert("Delete scan history?", isPresented: $showingDeleteAlert) {
             Button("Delete", role: .destructive) {
                 onDeleteScanHistory?()
@@ -171,6 +211,25 @@ public struct SettingsView: View {
         }
     }
     
+    // MARK: - Preferences & sign-out helpers
+    private var currentPreferences: NotificationPreferences {
+        NotificationPreferences(
+            amRoutineReminder: amRoutineReminder,
+            pmRoutineReminder: pmRoutineReminder,
+            scanAlertsEnabled: scanAlertsEnabled,
+            weeklySkinReportEnabled: weeklySkinReportEnabled
+        )
+    }
+
+    /// Shows the preferences saved for the signed-in account, if there are any.
+    private func loadSavedPreferences() {
+        guard let saved = preferencesStore.load(for: authService.userId) else { return }
+        amRoutineReminder = saved.amRoutineReminder
+        pmRoutineReminder = saved.pmRoutineReminder
+        scanAlertsEnabled = saved.scanAlertsEnabled
+        weeklySkinReportEnabled = saved.weeklySkinReportEnabled
+    }
+
     // MARK: - 1. Back Button
     private var backButtonSection: some View {
         Button(action: {
@@ -317,6 +376,33 @@ public struct SettingsView: View {
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Constants.semanticInkBrand)
             
+            VStack(alignment: .leading, spacing: 12) {
+                Text("How your data is used")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkBrand)
+                ForEach(PrivacyInformation.topics, id: \.title) { topic in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(topic.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Constants.semanticInkBrand)
+                        Text(topic.body)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Constants.semanticInkAccent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Constants.semanticSurfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(cardBorderColor, lineWidth: 1.2)
+            )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("settings.privacyInfo")
             Button(action: {
                 showingDeleteAlert = true
             }) {
@@ -370,17 +456,6 @@ public struct SettingsView: View {
                 
                 Spacer(minLength: 8)
                 
-                if authService.isAuthenticated && !authService.isAnonymous {
-                    Button("Sign Out") {
-                        syncService.stopRoutineListener()
-                        try? authService.signOut()
-                        onSignOut?()
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#842029"))
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.signOut")
-                }
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
@@ -391,15 +466,14 @@ public struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(cardBorderColor, lineWidth: 1.2)
             )
+            SaveToAccountRow()
         }
     }
     
     // MARK: - 5.6. Sign Out Button Section
     private var signOutButtonSection: some View {
         Button(role: .destructive, action: {
-            syncService.stopRoutineListener()
-            try? authService.signOut()
-            onSignOut?()
+            showingSignOutAlert = true
         }) {
             HStack(spacing: 10) {
                 Spacer()
@@ -517,8 +591,12 @@ public struct SettingsView: View {
 
 #Preview("Settings - With Tab Bar") {
     SettingsView(showsTabBar: true)
+        .environmentObject(SkinProfileStore(fileURL: URL.temporaryDirectory.appendingPathComponent("settings-preview/profile.json")))
+        .environmentObject(ManualProductStore(fileURL: URL.temporaryDirectory.appendingPathComponent("settings-preview/products.json")))
 }
 
 #Preview("Settings - Standalone") {
     SettingsView(showsTabBar: false)
+        .environmentObject(SkinProfileStore(fileURL: URL.temporaryDirectory.appendingPathComponent("settings-preview/profile.json")))
+        .environmentObject(ManualProductStore(fileURL: URL.temporaryDirectory.appendingPathComponent("settings-preview/products.json")))
 }
