@@ -496,7 +496,7 @@ def _caution_findings(
             "explanation": explanation,
             "reason": reason,
             "limitations": list(_LIMITATIONS),
-            "ruleID": "irritation.retinol-benzoyl-peroxide-with-exfoliant",
+            "ruleID": "irritation.active-with-exfoliant",
             "outcome": "caution",
             "categoryID": "ingredient-combination",
             "severity": "moderate",

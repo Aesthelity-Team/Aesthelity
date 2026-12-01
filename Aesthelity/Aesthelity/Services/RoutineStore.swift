@@ -316,6 +316,14 @@ extension RoutineStepItem {
         if let productId = productId {
             dict["productId"] = productId.uuidString
         }
+        // The ingredient snapshot is what routine analysis reads. Without it a
+        // synced routine comes back with no ingredients and saved analyses
+        // no longer match, so keep it (as JSON text) in the cloud copy.
+        if let product,
+           let data = try? JSONEncoder().encode(product),
+           let json = String(data: data, encoding: .utf8) {
+            dict["productSnapshotJSON"] = json
+        }
         return dict
     }
 
@@ -335,6 +343,10 @@ extension RoutineStepItem {
         if let prodString = dict["productId"] as? String {
             productId = UUID(uuidString: prodString)
         }
+        var snapshot: RoutineProductSnapshot? = nil
+        if let json = dict["productSnapshotJSON"] as? String, let data = json.data(using: .utf8) {
+            snapshot = try? JSONDecoder().decode(RoutineProductSnapshot.self, from: data)
+        }
         self.init(
             id: id,
             stepNumber: stepNumber,
@@ -342,8 +354,29 @@ extension RoutineStepItem {
             subtitle: subtitle,
             state: state,
             hasClash: hasClash,
-            productId: productId
+            productId: productId,
+            product: snapshot
         )
+    }
+}
+
+extension RoutineRecord {
+    /// Cloud copies saved before snapshots were synced have no ingredient data.
+    /// Keep the local snapshot for the same step so a sync never strips it.
+    /// Returns the merged routine and whether anything was restored.
+    func restoringSnapshots(from local: RoutineRecord?) -> (routine: RoutineRecord, restored: Bool) {
+        guard let local else { return (self, false) }
+        var restored = false
+        var merged = self
+        merged.steps = steps.map { step in
+            guard step.product == nil,
+                  let snapshot = local.steps.first(where: { $0.id == step.id })?.product else { return step }
+            restored = true
+            return RoutineStepItem(id: step.id, stepNumber: step.stepNumber, title: step.title,
+                                   subtitle: step.subtitle, state: step.state, hasClash: step.hasClash,
+                                   productId: step.productId, product: snapshot)
+        }
+        return (merged, restored)
     }
 }
 

@@ -620,14 +620,37 @@ struct AnalysisCoverageCard: View {
     let response: AnalysisResponsePayload
 
     private var isComplete: Bool { !response.hasIncompleteAssessment }
+    private var noRules: Bool { response.noRulesApply }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(
-                isComplete ? "Complete Data Coverage" : "Limited Data Coverage",
-                systemImage: isComplete ? "checkmark.shield" : "exclamationmark.triangle"
+                noRules ? "No saved rules apply" : (isComplete ? "All ingredients identified" : "Limited Data Coverage"),
+                systemImage: noRules ? "info.circle" : (isComplete ? "checkmark.shield" : "exclamationmark.triangle")
             )
             .font(.headline)
+
+            if isComplete && !noRules {
+                // Complete input is not the same as "everything was checked": we only have a few saved rules.
+                Text("We recognized every ingredient and the lists were complete. We check for a small set of known interactions, so this does not mean everything was checked.")
+                    .font(.caption)
+            }
+
+            if let allergyCheck = response.coverage?.allergyCheck {
+                ForEach(allergyCheck.notFoundLines, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                            .accessibilityHidden(true)
+                        Text(line).font(.caption)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("allergy-check-line")
+                }
+                if let note = allergyCheck.noteLine {
+                    Text(note).font(.caption)
+                }
+            }
 
             if !isComplete {
                 Text(AnalysisResponsePayload.incompleteTitle)
@@ -645,24 +668,34 @@ struct AnalysisCoverageCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(AppTheme.Semantic.inkPrimary)
-        .background((isComplete ? Color.green : Color.orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .background((noRules ? Color.gray : (isComplete ? Color.green : Color.orange)).opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
         .background(AppTheme.Semantic.surfaceBase, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityIdentifier("coverage-card")
+    }
+}
+
+extension AnalysisFindingOutcome {
+    /// Conflict and allergen are red, caution is orange, anything we could not read is gray.
+    var tint: Color {
+        switch self {
+        case .conflict, .allergen: return .red
+        case .caution: return .orange
+        case .unknown: return .gray
+        }
+    }
+}
+
+extension AnalysisFindingPayload {
+    var outcomeTint: Color {
+        guard case .known(let value) = outcome else { return .gray }
+        return value.tint
     }
 }
 
 struct AnalysisFindingBadge: View {
     let finding: AnalysisFindingPayload
 
-    private var tint: Color {
-        if !finding.isSupported { return .orange }
-        switch finding.severity {
-        case .known(.high): return .red
-        case .known(.moderate): return .orange
-        case .known(.low): return .blue
-        default: return AppTheme.Semantic.inkBrand
-        }
-    }
+    private var tint: Color { finding.outcomeTint }
 
     var body: some View {
         if let label = finding.badgeLabel {
@@ -688,14 +721,49 @@ struct AnalysisFindingDetails: View {
         }
         ForEach(Array((finding.evidence ?? []).enumerated()), id: \.offset) { _, reference in
             VStack(alignment: .leading, spacing: 3) {
-                Text(reference.source.title).font(.caption.weight(.semibold))
-                Text(reference.source.publisher).font(.caption)
-                Text(reference.claim).font(.caption)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Source")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(AppTheme.Semantic.inkBrand)
+                    Text(reference.source.title).font(.caption.weight(.semibold))
+                    Text(reference.source.publisher).font(.caption)
+                    Text(reference.claim).font(.caption)
+                }
+                .accessibilityElement(children: .combine)
+                if let url = URL(string: reference.source.url), url.scheme == "https" {
+                    Link("View source", destination: url)
+                        .font(.caption.weight(.semibold))
+                }
             }
-            .accessibilityElement(children: .combine)
         }
         ForEach(Array(finding.limitations.enumerated()), id: \.offset) { _, limitation in
             Text(limitation).font(.caption)
         }
+    }
+}
+
+
+/// A progress bar for one request whose real progress is unknown. It fills along a slowing curve and
+/// holds near the end until the request finishes, then the screen removes it. It is an estimate, not a measurement.
+struct AnalysisProgressBar: View {
+    /// Roughly how long a first analysis takes. The bar reaches about two thirds of the way by then.
+    var expectedSeconds: Double = 45
+    @State private var startedAt = Date()
+
+    static func fraction(elapsed: Double, expectedSeconds: Double) -> Double {
+        guard elapsed > 0, expectedSeconds > 0 else { return 0 }
+        return 0.95 * (1 - exp(-elapsed / (expectedSeconds * 0.9)))
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.1)) { context in
+            let elapsed = context.date.timeIntervalSince(startedAt)
+            ProgressView(value: Self.fraction(elapsed: elapsed, expectedSeconds: expectedSeconds))
+                .progressViewStyle(.linear)
+                .tint(AppTheme.Semantic.inkBrand)
+        }
+        .onAppear { startedAt = Date() }
+        .accessibilityLabel("Analysis in progress")
+        .accessibilityIdentifier("analysis-progress")
     }
 }

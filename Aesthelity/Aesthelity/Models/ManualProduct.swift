@@ -14,6 +14,9 @@ struct ManualProduct: Codable, Equatable, Identifiable {
     var category: DemoProductCategory?
     var rawIngredientList: String
     var ingredients: [NormalizedIngredient]
+    /// The person said this is the product's whole ingredient list. Products saved
+    /// before this existed stay "not verified", so they still count as partial.
+    var listAttestedComplete: Bool = false
 
     init(
         id: UUID = UUID(),
@@ -35,7 +38,7 @@ struct ManualProduct: Codable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, source, schemaVersion, name, brand, category, rawIngredientList, ingredients
+        case id, source, schemaVersion, name, brand, category, rawIngredientList, ingredients, listAttestedComplete
     }
 
     init(from decoder: Decoder) throws {
@@ -48,5 +51,6 @@ struct ManualProduct: Codable, Equatable, Identifiable {
         category = try container.decodeIfPresent(DemoProductCategory.self, forKey: .category)
         rawIngredientList = try container.decode(String.self, forKey: .rawIngredientList)
         ingredients = try container.decode([NormalizedIngredient].self, forKey: .ingredients)
+        listAttestedComplete = try container.decodeIfPresent(Bool.self, forKey: .listAttestedComplete) ?? false
     }
 }

@@ -30,6 +30,7 @@ struct LiveAnalysisView: View {
                     .buttonStyle(.plain)
                     .disabled(request.isLoading)
                     .accessibilityIdentifier("run-backend-analysis")
+                    if request.isLoading { AnalysisProgressBar() }
 
                     if let errorMessage = request.errorMessage {
                         errorCard(errorMessage)
@@ -145,9 +146,9 @@ struct LiveAnalysisView: View {
 
             if response.showsNoFindings {
                 findingCard(
-                    title: AnalysisResponsePayload.noFindingsTitle,
+                    title: response.clearTitle,
                     category: "Routine check",
-                    explanation: AnalysisResponsePayload.noFindingsExplanation
+                    explanation: response.clearExplanation
                 )
             }
 

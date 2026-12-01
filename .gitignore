@@ -58,3 +58,4 @@ credentials/
 *-firebase-adminsdk-*.json
 
 Aesthelity/Config/*.local.xcconfig
+Aesthelity/Config/ManualTesting.local.xcconfig

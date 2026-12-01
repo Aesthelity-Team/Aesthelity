@@ -8,6 +8,8 @@ struct ManualProductDraft: Equatable {
     var brand: String = ""
     var category: DemoProductCategory?
     var rawIngredientList: String = ""
+    /// "This is the full ingredient list from the label." On unless the person turns it off.
+    var listAttestedComplete: Bool = true
 
     struct ValidationError: Equatable {
         enum Field: Equatable { case name, brand, ingredientList }

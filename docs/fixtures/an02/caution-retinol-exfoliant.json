@@ -70,7 +70,7 @@
         "limitations": [
           "Team-approved v1 rules. This is not clinically validated or a safety guarantee. Severity, when present, is display priority and not a clinical grade."
         ],
-        "ruleID": "irritation.retinol-benzoyl-peroxide-with-exfoliant",
+        "ruleID": "irritation.active-with-exfoliant",
         "outcome": "caution",
         "categoryID": "ingredient-combination",
         "severity": "moderate",

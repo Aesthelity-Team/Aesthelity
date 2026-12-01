@@ -47,6 +47,8 @@ struct ManualProductEntryView: View {
                         .accessibilityLabel("Ingredient list")
                         .accessibilityIdentifier("manual-ingredients")
                     fieldErrors(.ingredientList)
+                    Toggle("This is the full ingredient list from the label", isOn: $draft.listAttestedComplete)
+                        .accessibilityIdentifier("manual-list-complete")
                 } header: {
                     Text("Ingredient list")
                 } footer: {
@@ -238,8 +240,10 @@ struct ManualProductEntryView: View {
         }
     }
 
-    private func save(_ product: ManualProduct) {
+    private func save(_ original: ManualProduct) {
         guard !isSaving && !isResolving else { return }
+        var product = original
+        product.listAttestedComplete = draft.listAttestedComplete
         saveError = nil
         isSaving = true
         Task {

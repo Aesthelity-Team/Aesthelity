@@ -13,7 +13,7 @@ CONTRACT_ID = "v1"
 
 REFERENCES = [
     {
-        "referenceID": "irritation.retinol-benzoyl-peroxide-with-exfoliant",
+        "referenceID": "irritation.active-with-exfoliant",
         "referenceVersion": 1,
         "reviewStatus": "approved",
         "source": {

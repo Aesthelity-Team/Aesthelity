@@ -111,6 +111,9 @@ def _make_server(demo_mode: bool = False) -> AnalysisHTTPServer:
         database_id="test",
         demo_mode=demo_mode,
     )
+    server.best_guess_provider = None  # never reach a real model from tests
+    server.researcher = None  # research is opt-in per test
+    server.knowledge_store = None
 
     def fake_verifier(token: str) -> dict:
         if token == "valid-token":
@@ -139,7 +142,7 @@ class _FakeAnalysisProvider:
                 "assessment": "findings",
                 "findings": [
                     {
-                        "referenceIDs": ["irritation.retinol-benzoyl-peroxide-with-exfoliant"],
+                        "referenceIDs": ["irritation.active-with-exfoliant"],
                         "outcome": "caution",
                         "productIDs": [product["productID"] for product in products],
                         "ingredientIDs": ["retinol", "glycolic-acid"],
@@ -226,8 +229,8 @@ class AuthenticatedAnalysisEndpointTests(unittest.TestCase):
     # Happy-path: authenticated requests return correct analysis results
     # ------------------------------------------------------------------
 
-    def test_valid_token_without_relevant_references_fails_closed(self):
-        """A routine with no relevant approved references returns unknown."""
+    def test_valid_token_without_relevant_references_reports_no_saved_rules_apply(self):
+        """No approved rule applies: a complete result with no green label, saying nothing was checked."""
         status, body = _request(self.server, "POST", body=VALID_NORMAL_PAYLOAD)
 
         self.assertEqual(status, 200)
@@ -235,14 +238,13 @@ class AuthenticatedAnalysisEndpointTests(unittest.TestCase):
         self.assertIn("ruleVersion", body)
         self.assertEqual(body["period"], "am")
         self.assertEqual(body["productIDs"], ["serum_hydrating"])
-        self.assertEqual(body["outcome"], "unknown")
-        self.assertEqual(body["completeness"], "incomplete")
-        self.assertEqual(body["findings"][0]["outcome"], "unknown")
-        self.assertEqual(
-            body["findings"][0]["ruleID"],
-            "coverage.ai-analysis-unavailable",
-        )
-        self.assertEqual(body["coverage"]["status"], "incomplete")
+        self.assertEqual(body["outcome"], "noFindings")
+        self.assertEqual(body["completeness"], "complete")
+        self.assertNotIn("displayLabel", body)
+        self.assertEqual(body["findings"], [])
+        self.assertTrue(body["coverage"]["noApplicableRules"])
+        self.assertIn("None of our saved interaction rules apply", body["summary"])
+        self.assertIn("not a safety guarantee", body["summary"])
         self.assertIn("limitations", body)
 
     def test_valid_token_caution_routine_returns_200_with_findings(self):
@@ -262,7 +264,7 @@ class AuthenticatedAnalysisEndpointTests(unittest.TestCase):
         finding = body["findings"][0]
         self.assertEqual(finding["outcome"], "caution")
         self.assertEqual(finding["ruleStatus"], "ai-assisted")
-        self.assertEqual(finding["ruleID"], "irritation.retinol-benzoyl-peroxide-with-exfoliant")
+        self.assertEqual(finding["ruleID"], "irritation.active-with-exfoliant")
         self.assertIn("retinol", finding["ingredientIDs"])
         self.assertIn("glycolic-acid", finding["ingredientIDs"])
 
@@ -685,7 +687,8 @@ class AIAnalysisEndpointTests(unittest.TestCase):
 
         scenarios = [
             (["Linalool"], {"status": "known", "ingredientIDs": ["linalool"]}, "findings", "complete"),
-            (["Linalool", "Limonene"], {"status": "known", "ingredientIDs": ["limonene"]}, "noFindings", "complete"),
+            # The linalool reference does not apply here, but a recorded limonene allergy is always flagged.
+            (["Linalool", "Limonene"], {"status": "known", "ingredientIDs": ["limonene"]}, "findings", "complete"),
             (["Linalool"], {"status": "unknown"}, "unknown", "incomplete"),
         ]
         # Isolate the linalool reference. The bundled limonene reference has its own matching rule.
@@ -715,8 +718,12 @@ class AIAnalysisEndpointTests(unittest.TestCase):
                             finding = body["findings"][0]
                             self.assertEqual(finding["outcome"], "allergen")
                             self.assertEqual(finding["severity"], "high")
-                            self.assertEqual(finding["ingredientIDs"], ["linalool"])
-                            self.assertEqual(finding["evidence"][0]["source"], reference["source"])
+                            recorded = allergies["ingredientIDs"]
+                            self.assertEqual(finding["ingredientIDs"], recorded)
+                            if recorded == ["linalool"]:
+                                self.assertEqual(finding["evidence"][0]["source"], reference["source"])
+                            else:
+                                self.assertEqual(finding["ruleID"], "allergy.recorded-ingredient")
                         else:
                             self.assertNotIn("allergen", [item["outcome"] for item in body["findings"]])
 

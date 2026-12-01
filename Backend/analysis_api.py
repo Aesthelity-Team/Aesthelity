@@ -7,9 +7,15 @@ all non-demo runs require a verified Firebase ID token for analysis requests.
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import os
 import sys
+import threading
+import time
+from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Mapping
@@ -31,6 +37,37 @@ from analysis_engine.product_input import (  # noqa: E402
     _catalog_members,
     load_alias_catalog,
 )
+from Backend.agent.explanations import (
+    PROMPT_VERSION as EXPLAIN_PROMPT_VERSION,
+    AnthropicExplanationProvider,
+    FirestoreExplanationCache,
+    clean_skin,
+    explain_ingredients,
+    focus_mode_enabled,
+    skin_key,
+    subset_for_product,
+)
+from Backend.agent.allergens import flag_recorded_allergens
+from Backend.agent.manager import AgentTeam
+from Backend.agent.matching import (
+    AnthropicBestGuessProvider,
+    apply_no_rule_tier,
+    explain_gray,
+    guess_note,
+    recognized_mode_enabled,
+    summary_note,
+)
+from Backend.agent.research import FirestoreStore, Researcher, research_note
+from Backend.agent.resolve_unmatched import (
+    AnthropicResolveProvider,
+    ai_resolve_enabled,
+    ai_resolved_note,
+    apply_ai_resolved,
+    describe_unmatched,
+    expand_split_rows,
+    resolve_unmatched_rows,
+)
+from Backend.agent.profiles import Profiles, attach_concerns, profiles_enabled
 from Backend.private_data import PrivateDataStore, PrivateDataError
 from Backend.authentication import verified_firebase_claims, verified_firebase_uid  # noqa: E402
 from Backend.ingredient_alias_store import load_approved_alias_catalog  # noqa: E402
@@ -46,12 +83,16 @@ from Backend.analysis_reference_store import (  # noqa: E402
     AnalysisReferenceStoreError,
     load_approved_analysis_records,
 )
-from Backend.ai_normalization import (  # noqa: E402
+from Backend.agent.ai_normalization import (  # noqa: E402
     PROMPT_VERSION as AI_PROMPT_VERSION,
     OpenRouterNormalizationProvider,
     catalog_issue_status_rows,
     coverage_for_rows,
     match_ingredients,
+)
+from Backend.agent.anthropic_provider import (  # noqa: E402
+    analysis_provider_from_environment,
+    normalization_provider_from_environment,
 )
 from Backend.ingredient_catalog import (  # noqa: E402
     IngredientCatalogError,
@@ -147,9 +188,90 @@ def _analysis_provider(server: Any) -> Any:
     provider = getattr(server, "analysis_provider", None)
     if provider is not None:
         return provider
-    provider = OpenRouterAnalysisProvider.from_environment()
+    provider = analysis_provider_from_environment()
     server.analysis_provider = provider
     return provider
+
+
+MAX_EXPLAIN_INGREDIENTS = 80
+MAX_EXPLAIN_TEXTS = 200
+MAX_EXPLAIN_RESOLVED = 300
+MAX_EXPLAIN_PRODUCTS = 12
+
+
+def _explanation_provider(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (fallback text only)."""
+
+    if hasattr(server, "explanation_provider"):
+        return server.explanation_provider
+    provider = AnthropicExplanationProvider.from_environment()
+    server.explanation_provider = provider
+    return provider
+
+
+def _best_guess_provider(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (no guessing)."""
+
+    if hasattr(server, "best_guess_provider"):
+        return server.best_guess_provider
+    provider = AnthropicBestGuessProvider.from_environment()
+    server.best_guess_provider = provider
+    return provider
+
+
+def _resolve_provider(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (no AI identity step)."""
+
+    if hasattr(server, "resolve_provider"):
+        return server.resolve_provider
+    provider = AnthropicResolveProvider.from_environment()
+    server.resolve_provider = provider
+    return provider
+
+
+def _researcher(server: Any) -> Any:
+    """Injected in tests; otherwise Anthropic when selected, else None (research off)."""
+
+    if hasattr(server, "researcher"):
+        return server.researcher
+    researcher = Researcher.from_environment()
+    server.researcher = researcher
+    return researcher
+
+
+def _knowledge_store(server: Any) -> Any:
+    if hasattr(server, "knowledge_store"):
+        return server.knowledge_store
+    store = FirestoreStore(server.db)
+    server.knowledge_store = store
+    return store
+
+
+def _profiles(server: Any) -> Profiles | None:
+    """Web profiles (what an ingredient is, and any pore/breakout/dryness notes). None when off."""
+
+    if hasattr(server, "profiles"):
+        return server.profiles
+    researcher = _researcher(server) if profiles_enabled() else None
+    profiles = Profiles(_knowledge_store(server), researcher) if researcher is not None else None
+    server.profiles = profiles
+    return profiles
+
+
+def _agent_team(server: Any) -> AgentTeam:
+    return AgentTeam(
+        guesser=_best_guess_provider(server),
+        researcher=_researcher(server),
+        store=_knowledge_store(server),
+    )
+
+
+def _explanation_cache(server: Any) -> Any:
+    if hasattr(server, "explanation_cache"):
+        return server.explanation_cache
+    cache = FirestoreExplanationCache(server.db)
+    server.explanation_cache = cache
+    return cache
 
 
 def _reject_oversized_routine(products: list[dict[str, Any]]) -> None:
@@ -262,9 +384,13 @@ def _normalization_for_products(
     reference: Any,
     catalog_version: int,
     db: Any,
+    *,
+    ai_resolver: Any = None,
+    ai_store: Any = None,
+    ai_notes: list[dict[str, Any]] | None = None,
+    ai_profiles: Any = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    converted: list[dict[str, Any]] = []
-    formulations: list[dict[str, Any]] = []
+    built: list[tuple[dict[str, Any], list[dict[str, Any]], bool]] = []
     versions_match: list[bool] = []
     for product in products:
         texts = [row["original_text"] for row in product["ingredients"]]
@@ -277,11 +403,25 @@ def _normalization_for_products(
         versions_match.append(matches)
         if not matches:
             _mark_unresolved(rows, "stale-or-missing-catalog-version")
-        else:
+        built.append((product, rows, matches))
+    if (ai_resolver is not None or ai_profiles is not None) and ai_notes is not None:
+        pairs = [
+            (product["productID"], row)
+            for product, rows, matches in built if matches
+            for row in rows
+        ]
+        ai_notes.extend(resolve_unmatched_rows(
+            pairs, catalog=catalog, reference=reference, provider=ai_resolver, store=ai_store,
+            profiles=ai_profiles,
+        ))
+    converted: list[dict[str, Any]] = []
+    formulations: list[dict[str, Any]] = []
+    for product, rows, matches in built:
+        if matches:
             formulations.extend(_formulation_entries(product, rows))
         converted.append(analysis_product(
             product["productID"],
-            rows,
+            expand_split_rows(rows),
             catalog,
             list_status=product["listStatus"],
         ))
@@ -292,6 +432,87 @@ def _normalization_for_products(
         provider_status="ok",
     )
     return analysis_routine_normalization([envelope]), formulations
+
+
+LIST_CACHE_VERSION = "list-v2"
+LIST_CACHE_MAX_BYTES = 900_000  # a Firestore document must stay under 1 MiB
+
+
+def _list_cache_days() -> int:
+    try:
+        return max(1, min(365, int(os.environ.get("AESTHELITY_EXPLAIN_CACHE_DAYS", "30"))))
+    except ValueError:
+        return 30
+
+
+def _list_cache_key(payload: Mapping[str, Any]) -> str:
+    """The same products, ingredient texts and skin type always give the same key."""
+    basis = {
+        "ids": payload.get("ingredientIDs", []), "texts": payload.get("ingredientTexts", []),
+        "products": [[item.get("productID"), item.get("ingredientTexts", [])] for item in payload.get("products", [])],
+        "skin": skin_key(clean_skin(payload.get("skin"))),
+        "flagged": sorted(payload.get("flagged") or []) if focus_mode_enabled() else None,
+    }
+    return "listcache-" + hashlib.sha256(json.dumps(basis, sort_keys=True).encode()).hexdigest()[:40]
+
+
+def _list_cache_version() -> str:
+    return f"{LIST_CACHE_VERSION}:{EXPLAIN_PROMPT_VERSION}"
+
+
+def _list_cache_get(store: Any, key: str) -> dict[str, Any] | None:
+    """The saved finished answer, or None (missing, too old, from an older prompt, or no store)."""
+    if store is None:
+        return None
+    try:
+        doc = store.get_many([key]).get(key)
+        stamp = datetime.fromisoformat(str(doc.get("savedAt"))) if doc else None
+    except Exception:
+        return None
+    if not doc or doc.get("version") != _list_cache_version() or not isinstance(doc.get("body"), dict) or stamp is None:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    keep = min(_list_cache_days(), doc["ttlDays"]) if isinstance(doc.get("ttlDays"), int) and doc["ttlDays"] > 0 \
+        else _list_cache_days()
+    if datetime.now(timezone.utc) - stamp > timedelta(days=keep):
+        return None
+    return doc["body"]
+
+
+def _list_cache_put(store: Any, key: str, body: Mapping[str, Any], *, days: int | None = None) -> bool:
+    """Save the finished answer. `days` shortens how long it is used (for answers that still contain names
+    nothing could identify, which may be identified later)."""
+    if store is None:
+        return False
+    try:
+        if len(json.dumps(body)) > LIST_CACHE_MAX_BYTES:
+            return False
+        store.put(key, {"key": key, "name": "ingredient list", "version": _list_cache_version(),
+                        "savedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"), "ttlDays": days,
+                        "body": dict(body)})
+    except Exception:
+        return False
+    return True
+
+
+def _inline_profile_limit() -> int:
+    """How many new ingredient profiles may be researched while the app waits (default 0: answer from what is
+    saved, and research the rest in the background so the next view has it). AESTHELITY_EXPLAIN_INLINE_PROFILES."""
+    try:
+        return max(0, min(10, int(os.environ.get("AESTHELITY_EXPLAIN_INLINE_PROFILES", "0"))))
+    except ValueError:
+        return 0
+
+
+def _research_in_background(work: Any) -> None:
+    def run() -> None:
+        try:
+            work()
+        except Exception as error:
+            print(f"Background ingredient research stopped: {type(error).__name__}")
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _public_analysis_body(
@@ -356,6 +577,8 @@ def _public_analysis_body(
     coverage["status"] = completeness
     if outcome == "unknown":
         summary = "The assessment is incomplete. Review the coverage details. This is not a safety result."
+    elif outcome == "noFindings" and coverage.get("noApplicableRules"):
+        summary = "Nothing was flagged, and this is not a safety guarantee."  # the note below says why
     elif outcome == "noFindings":
         summary = (
             "No evidence-backed findings were returned from the approved references. "
@@ -365,6 +588,9 @@ def _public_analysis_body(
         summary = result.get("summary") or (
             "The assessment is incomplete or includes findings. Review the evidence and coverage details."
         )
+    note = summary_note(coverage) + ai_resolved_note(coverage) + guess_note(coverage) + research_note(coverage)
+    if note:
+        summary = summary + note
     body: dict[str, Any] = {
         "contractVersion": 1,
         "ruleVersion": result.get("analysisVersion") or ANALYSIS_VERSION,
@@ -385,7 +611,8 @@ def _public_analysis_body(
         "limitations": list(result.get("limitations") or []),
         "summary": summary,
     }
-    if outcome == "noFindings" and completeness == "complete":
+    # The green label is only for routines where approved rules ran. "No saved rules apply" has none.
+    if outcome == "noFindings" and completeness == "complete" and not coverage.get("noApplicableRules"):
         body["displayLabel"] = "No recorded conflicts"
     return body
 
@@ -432,7 +659,7 @@ class APIHandler(BaseHTTPRequestHandler):
         if self._private_route():
             return
         path = urlparse(self.path).path
-        if path not in {"/api/v1/analyses", "/api/v1/ingredients/resolve"}:
+        if path not in {"/api/v1/analyses", "/api/v1/ingredients/resolve", "/api/v1/ingredient-explanations"}:
             self._send(404, _error_body("NOT_FOUND", "Route not found."))
             return
         if not self._authorized():
@@ -459,7 +686,142 @@ class APIHandler(BaseHTTPRequestHandler):
         if path == "/api/v1/ingredients/resolve":
             self._resolve_ingredients(payload)
             return
+        if path == "/api/v1/ingredient-explanations":
+            self._explain_ingredients(payload)
+            return
         self._analyze_posted_routine(payload)
+
+    def _explain_ingredients(self, payload: dict[str, Any]) -> None:
+        """Explain ingredients per product (`products`) and/or in total (`ingredientIDs`, `ingredientTexts`)."""
+        ids = payload.get("ingredientIDs", [])
+        texts = payload.get("ingredientTexts", [])
+        products = payload.get("products", [])
+        flagged_texts = payload.get("flagged")
+        valid_strings = lambda values: isinstance(values, list) and all(  # noqa: E731
+            isinstance(v, str) and v and len(v) <= 200 for v in values)
+        if (
+            not valid_strings(ids) or not valid_strings(texts) or not isinstance(products, list)
+            or (flagged_texts is not None and (not valid_strings(flagged_texts) or len(flagged_texts) > MAX_EXPLAIN_TEXTS))
+            or not (ids or texts or products)
+            or len(ids) > MAX_EXPLAIN_INGREDIENTS or len(texts) > MAX_EXPLAIN_TEXTS
+            or len(products) > MAX_EXPLAIN_PRODUCTS
+            or any(
+                not isinstance(item, dict) or not isinstance(item.get("productID"), str)
+                or not item["productID"] or len(item["productID"]) > 200
+                or not valid_strings(item.get("ingredientTexts", ["x"]))
+                or len(item.get("ingredientTexts", [])) > MAX_EXPLAIN_TEXTS
+                for item in products
+            )
+        ):
+            self._send(400, _error_body(
+                "INVALID_REQUEST",
+                "Send ingredientIDs, ingredientTexts and/or products "
+                f"(up to {MAX_EXPLAIN_PRODUCTS}) with non-empty ingredient strings.",
+            ))
+            return
+        list_key = _list_cache_key(payload)
+        saved = _list_cache_get(_knowledge_store(self.server), list_key)
+        if saved is not None:
+            print("Explanations: served from the saved copy (no AI calls)")
+            self._send(200, saved)
+            return
+        try:
+            reference = self._reference_index()
+            catalog, _source = load_approved_alias_catalog(self.server.db, self.server.catalog)
+
+            def resolve(values: list[str]) -> tuple[list[str], list[str]]:
+                found: list[str] = []
+                unmatched: list[str] = []
+                if values:
+                    for row in resolve_ingredient_texts(values, catalog, reference, db=None):
+                        resolved = row.get("ingredientID") or row.get("suggestedID")
+                        if resolved:
+                            found.append(resolved)
+                        else:
+                            unmatched.append(row["originalText"])
+                return found, unmatched
+
+            requested = list(ids)
+            flat_ids, flat_unmatched = resolve(texts)
+            requested += flat_ids
+            per_product: list[tuple[str, list[str], list[str]]] = []
+            for item in products:
+                found, unmatched = resolve(item.get("ingredientTexts", []))
+                per_product.append((item["productID"], found, unmatched))
+            started = time.monotonic()
+            profiles = _profiles(self.server) if ai_resolve_enabled() else None
+            unmatched_texts = [t for _, _, unmatched in per_product for t in unmatched] + flat_unmatched
+            inline = _inline_profile_limit()
+            described = describe_unmatched(
+                unmatched_texts, catalog=catalog, reference=reference, profiles=profiles,
+                store=_knowledge_store(self.server), research_limit=inline,
+            ) if ai_resolve_enabled() else {}
+            t_unmatched = time.monotonic() - started
+            per_product = [
+                (product_id, found + [d["id"] for t in unmatched
+                                      if (d := described.get(t)) and d["id"] in (reference.records if reference else {})],
+                 unmatched)
+                for product_id, found, unmatched in per_product
+            ]
+            for _, found, _ in per_product:
+                requested += found
+            flagged = None
+            if flagged_texts is not None and focus_mode_enabled():
+                direct = [v for v in flagged_texts if v in reference.records] if reference else []
+                flagged = direct + resolve([v for v in flagged_texts if v not in direct])[0]
+            started = time.monotonic()
+            body = explain_ingredients(
+                requested[:MAX_EXPLAIN_RESOLVED],
+                reference,
+                provider=_explanation_provider(self.server),
+                cache=_explanation_cache(self.server),
+                skin=payload.get("skin"),
+                flagged=flagged,
+            )
+            t_explain = time.monotonic() - started
+            started = time.monotonic()
+            web_profiles = _profiles(self.server) if profiles_enabled() else None
+            later = copy.deepcopy({"groups": body.get("groups", [])})  # for the background fill below
+            concern_stats = attach_concerns(body, reference, web_profiles, limit=inline)
+            t_concerns = time.monotonic() - started
+            body["unmatchedTexts"] = flat_unmatched
+            body["products"] = []
+            for product_id, found, unmatched in per_product:
+                shown = {t: described[t] for t in unmatched if t in described}
+                entry = {"productID": product_id, **subset_for_product(body, found, [])}
+                entry["unmatchedTexts"] = [t for t in unmatched if t not in shown]
+                entry["identifiedIngredients"] = [
+                    {k: v for k, v in item.items() if k != "kind"}
+                    for item in shown.values()
+                ]
+                body["products"].append(entry)
+        except Exception:
+            print("Ingredient explanations failed")
+            self._send(500, _error_body("INTERNAL_ERROR", "Ingredient explanations could not be loaded."))
+            return
+        sources: dict[str, int] = {}
+        for group in body.get("groups", []):
+            for item in group.get("ingredients", []):
+                sources[item.get("source", "?")] = sources.get(item.get("source", "?"), 0) + 1
+        print(f"Explanations: unmatched names {t_unmatched:.1f}s, explaining {t_explain:.1f}s, "
+              f"saved profiles {t_concerns:.1f}s; ingredients by source: "
+              + ", ".join(f"{k}={v}" for k, v in sorted(sources.items())))
+        self._send(200, body)
+        # Save the finished answer so this product list is never built again. Only when nothing is still being
+        # researched, so a half-finished answer is never frozen in.
+        # A list that fell back to the plain database lines (the AI was down or failed) is never saved,
+        # so the next request tries again instead of serving the fallback for 30 days.
+        if not concern_stats.get("unresolved", 0) and body.get("providerStatus") == "ok":
+            leftover = any(t not in described for t in unmatched_texts)
+            _list_cache_put(_knowledge_store(self.server), list_key, body, days=1 if leftover else None)
+        if inline == 0:
+            _research_in_background(
+                lambda: (
+                    describe_unmatched(unmatched_texts, catalog=catalog, reference=reference, profiles=profiles,
+                                       store=_knowledge_store(self.server)) if profiles is not None else None,
+                    attach_concerns(later, reference, web_profiles),
+                )
+            )
 
     def _analyze_posted_routine(self, payload: dict[str, Any]) -> None:
         try:
@@ -470,8 +832,14 @@ class APIHandler(BaseHTTPRequestHandler):
             period, allergies, coapplication, products = _validate_routine(payload, catalog_ids)
             _reject_oversized_routine(products)
             reference = self._reference_index()
+            ai_notes: list[dict[str, Any]] = []
+            ai_resolver = _resolve_provider(self.server) if ai_resolve_enabled() else None
+            if ai_resolve_enabled() and ai_resolver is None and _profiles(self.server) is None:
+                print("AI resolve skipped: no AI provider is set up (AESTHELITY_AI_PROVIDER, ANTHROPIC_API_KEY)")
             normalization, formulations = _normalization_for_products(
-                products, catalog, reference, catalog_version, self.server.db
+                products, catalog, reference, catalog_version, self.server.db,
+                ai_resolver=ai_resolver, ai_store=_knowledge_store(self.server), ai_notes=ai_notes,
+                ai_profiles=_profiles(self.server) if ai_resolve_enabled() else None,
             )
             records = canonical_records(catalog)
             _contract, references = load_approved_analysis_records(self.server.db, 1)
@@ -487,6 +855,20 @@ class APIHandler(BaseHTTPRequestHandler):
                 references,
                 _analysis_provider(self.server),
             )
+            if result.get("analysisProviderStatus") not in (None, "ok", "normalization_unavailable"):
+                print(f"AI analysis step did not complete: {result.get('analysisProviderStatus')}")
+            result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
+            result = _agent_team(self.server).run(
+                result, payload=payload, products=products, reference=reference,
+                allergy_status=allergies["status"],
+            )
+            result = apply_no_rule_tier(result, allergy_status=allergies["status"])
+            # Last, so nothing above can hide it: a recorded allergen is always flagged.
+            result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
+            if recognized_mode_enabled():
+                if result.get("completeness") != "complete":
+                    for reason in explain_gray(result, allergy_status=allergies["status"]):
+                        print(f"AESTHELITY-WHY-GRAY: {reason}")
         except (
             AnalysisInputError,
             AnalysisInputAdapterError,
@@ -689,7 +1071,7 @@ class APIHandler(BaseHTTPRequestHandler):
         run_status = "ok"
         failure_code = None
         if ai_flag is True:
-            provider = getattr(self.server, "ai_provider", None) or OpenRouterNormalizationProvider.from_environment()
+            provider = getattr(self.server, "ai_provider", None) or normalization_provider_from_environment()
             rows, provider_status, model, run_status = match_ingredients(
                 texts, catalog, reference, provider=provider, db=self.server.db
             )
@@ -867,7 +1249,7 @@ def main() -> None:
     project_id = os.environ.get("FIREBASE_PROJECT_ID", "aesthelity-2026")
     database_id = os.environ.get("FIRESTORE_DATABASE_ID", "ogdb")
     host = os.environ.get("AESTHELITY_API_HOST", "127.0.0.1")
-    port = int(os.environ.get("AESTHELITY_API_PORT", "8765"))
+    port = int(os.environ.get("AESTHELITY_API_PORT") or os.environ.get("PORT") or "8765")
     demo_mode = os.environ.get("AESTHELITY_DEMO_MODE", "0").lower() in {"1", "true", "yes"}
     if demo_mode and host not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("AESTHELITY_DEMO_MODE may only bind to loopback.")

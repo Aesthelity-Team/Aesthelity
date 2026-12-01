@@ -9,10 +9,39 @@ struct SavedPersonalAnalysis: Codable {
     let savedAt: Date
 }
 
+struct ResearchSkin: Codable, Equatable {
+    let skinType: String?
+    let concerns: [String]
+}
+
+/// Sent with an analysis so the research is tailored to the person.
+struct ResearchContext: Codable, Equatable {
+    let productNames: [String: String]
+    let skin: ResearchSkin
+    let allergenNames: [String]
+
+    static func make(profile: SkinProfile, names: [String: String]) -> ResearchContext {
+        let allergens = profile.ingredientAllergens.mode == .specific
+            ? profile.ingredientAllergens.ingredientIDs.map { $0.replacingOccurrences(of: "-", with: " ") }.sorted()
+            : []
+        return ResearchContext(
+            productNames: names,
+            skin: ResearchSkin(skinType: profile.skinType?.title, concerns: profile.concerns.map(\.title).sorted()),
+            allergenNames: allergens
+        )
+    }
+}
+
 enum PersonalAnalysisInput {
     /// Snapshot strings are normalized with the active catalog. Old step labels
     /// without ingredient data stay unavailable; nothing substitutes demo inputs.
-    static func make(steps: [RoutineStepItem], period: RoutinePeriod, normalizer: IngredientNormalizer) -> AnalysisRequestPayload {
+    static func make(
+        steps: [RoutineStepItem],
+        period: RoutinePeriod,
+        normalizer: IngredientNormalizer,
+        allergies: RecordedAllergiesPayload = AllergyRecording.unknown,
+        research: ResearchContext? = nil
+    ) -> AnalysisRequestPayload {
         let products = steps.map { step -> NormalizedProductIngredients in
             let snapshot = step.product
             let texts = snapshot?.ingredientNames ?? []
@@ -30,7 +59,31 @@ enum PersonalAnalysisInput {
             )
         }
         return AnalysisRequestPayload(contractVersion: 1, period: period.rawValue.lowercased(),
-                                      recordedAllergies: RecordedAllergiesPayload(status: "unknown", ingredientIDs: nil),
-                                      products: products)
+                                      recordedAllergies: allergies,
+                                      products: products, researchContext: research)
+    }
+}
+
+/// What the person chose to record as allergies for an analysis.
+/// Nothing is assumed: anything not explicitly chosen stays "unknown", which the
+/// backend treats as incomplete and never as an empty allergy list.
+enum AllergyRecording {
+    static let modeUnknown = "unknown"
+    static let modeNone = "none"
+    static let modeSpecific = "specific"
+
+    static let unknown = RecordedAllergiesPayload(status: "unknown", ingredientIDs: nil)
+
+    static func payload(mode: String, ingredientIDs: [String]) -> RecordedAllergiesPayload {
+        switch mode {
+        case modeNone:
+            return RecordedAllergiesPayload(status: "known", ingredientIDs: [])
+        case modeSpecific:
+            let ids = Array(Set(ingredientIDs)).sorted()
+            // Choosing "specific" without picking any ingredient says nothing yet.
+            return ids.isEmpty ? unknown : RecordedAllergiesPayload(status: "known", ingredientIDs: ids)
+        default:
+            return unknown
+        }
     }
 }

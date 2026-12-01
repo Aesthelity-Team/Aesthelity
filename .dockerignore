@@ -1,0 +1,10 @@
+# Never let secrets or local state into the image.
+**/.env
+**/.env.*
+.git
+.venv
+**/__pycache__
+**/*.zip
+**/DerivedData
+tests
+acceptance

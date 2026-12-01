@@ -59,9 +59,9 @@ struct AuthenticatedAPIClient {
     }
 
     func post<Body: Encodable, Response: Decodable>(
-        _ path: [String], body: Body, as: Response.Type
+        _ path: [String], body: Body, as: Response.Type, timeout: TimeInterval = 30
     ) async throws -> Response {
-        try await send(path, method: "POST", body: JSONEncoder().encode(body), as: Response.self)
+        try await send(path, method: "POST", body: JSONEncoder().encode(body), as: Response.self, timeout: timeout)
     }
 
     func get<Response: Decodable>(_ path: [String], as: Response.Type) async throws -> Response {
@@ -75,7 +75,7 @@ struct AuthenticatedAPIClient {
     }
 
     private func send<Response: Decodable>(
-        _ path: [String], method: String, body: Data?, as: Response.Type
+        _ path: [String], method: String, body: Data?, as: Response.Type, timeout: TimeInterval = 30
     ) async throws -> Response {
         guard !path.isEmpty, path.allSatisfy({ segment in
             !segment.isEmpty && segment != "." && segment != ".." &&
@@ -83,7 +83,7 @@ struct AuthenticatedAPIClient {
             !segment.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         }) else { throw APIClientError.configuration }
         let url = path.reduce(baseURL) { $0.appendingPathComponent($1) }
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

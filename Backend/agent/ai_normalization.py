@@ -23,8 +23,9 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from Backend.agent.timeouts import AI_CALL_SECONDS
 from Backend.ingredient_catalog import name_key, resolve_ingredient_texts
-from Backend.prompts.ingredient_matching_v2 import (
+from Backend.agent.prompts.ingredient_matching_v2 import (
     FIELDS,
     PROMPT,
     PROMPT_VERSION,
@@ -35,11 +36,11 @@ from Backend.prompts.ingredient_matching_v2 import (
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 DEFAULT_FALLBACK_MODEL = "google/gemma-4-31b-it:free"
-DEFAULT_TIMEOUT = 30.0
-# iOS AuthenticatedAPIClient gives up at 30s. This budget leaves room for auth,
-# reference reads, and response handling, and it is shared by every model/format
-# attempt plus the chunked body read.
-PROVIDER_DEADLINE_SECONDS = 20.0
+# Lined up with the other limits in Backend/agent/timeouts.py. The app gives up on most calls at 30s;
+# this budget leaves room for auth, reference reads, and response handling, and it is shared by every
+# model/format attempt plus the chunked body read.
+DEFAULT_TIMEOUT = AI_CALL_SECONDS
+PROVIDER_DEADLINE_SECONDS = AI_CALL_SECONDS
 _READ_CHUNK_BYTES = 8192
 MAX_RESPONSE_BYTES = 1_000_000
 OPENAI_HOST_MARKERS = ("api.openai.com",)
@@ -80,7 +81,7 @@ def load_backend_env(path: str | Path | None = None) -> bool:
     Values are never logged or returned.
     """
 
-    env_path = Path(path) if path is not None else Path(__file__).resolve().parent / ".env"
+    env_path = Path(path) if path is not None else Path(__file__).resolve().parent.parent / ".env"
     if not env_path.is_file():
         return False
     for raw in env_path.read_text(encoding="utf-8").splitlines():
@@ -118,7 +119,7 @@ def validate_matching_output(output: Any, count: int) -> list[dict[str, Any]]:
 
     Requires ``{"ingredients": [...]}`` with exactly ``count`` rows, sequential
     indices ``0..count-1``, statuses in identified|tentative|unknown, and the
-    field invariants in ``Backend/prompts/ingredient_matching_v2.py``. Raises
+    field invariants in ``Backend/agent/prompts/ingredient_matching_v2.py``. Raises
     ``ProviderError("provider_invalid_response")`` on any violation.
     """
 

@@ -31,10 +31,10 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		A60600000000000000000001 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		6E315A7C3076EC58002817B4 /* Aesthelity.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Aesthelity.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6E315A8C3076EC59002817B4 /* AesthelityTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AesthelityTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		6E315A963076EC59002817B4 /* AesthelityUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AesthelityUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A60600000000000000000001 /* Config/Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Debug.xcconfig; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -45,26 +45,26 @@
 				Tests/AesthelityTests/AesthelityTests.swift,
 				Tests/AesthelityTests/AnalysisCoverageTests.swift,
 				Tests/AesthelityTests/AnalysisFindingsTests.swift,
-				Tests/AesthelityTests/Fixtures/incomplete_unknown.json,
-				Tests/AesthelityTests/Fixtures/supported_finding.json,
 				Tests/AesthelityTests/AuthModelAndValidationTests.swift,
 				Tests/AesthelityTests/AuthServiceAndKeychainTests.swift,
 				Tests/AesthelityTests/CloudSyncAndCatalogSafetyTests.swift,
 				Tests/AesthelityTests/CreateRoutineStepBuilderTests.swift,
 				Tests/AesthelityTests/DemoAnalysisTests.swift,
 				Tests/AesthelityTests/DemoCatalogTests.swift,
+				Tests/AesthelityTests/Fixtures/incomplete_unknown.json,
+				Tests/AesthelityTests/Fixtures/supported_finding.json,
 				Tests/AesthelityTests/IngredientLabelParserTests.swift,
 				Tests/AesthelityTests/IngredientNormalizerTests.swift,
-				Tests/AesthelityTests/LayeringGuidanceTests.swift,
 				Tests/AesthelityTests/IngredientResolveAPITests.swift,
+				Tests/AesthelityTests/LayeringGuidanceTests.swift,
 				Tests/AesthelityTests/ManualProductTests.swift,
 				Tests/AesthelityTests/SkinProfileDraftTests.swift,
 				Tests/AesthelityTests/SkinProfileStoreTests.swift,
 				Tests/AesthelityTests/SkinProfileTests.swift,
 				Tests/AesthelityUITests/AesthelityUITests.swift,
 				Tests/AesthelityUITests/AesthelityUITestsLaunchTests.swift,
-				Tests/AesthelityUITests/OnboardingUITests.swift,
 				Tests/AesthelityUITests/IntegrationJourneyUITests.swift,
+				Tests/AesthelityUITests/OnboardingUITests.swift,
 				Tests/AesthelityUITests/ProfileUITests.swift,
 				Tests/AesthelityUITests/Sprint1DemoUITests.swift,
 			);
@@ -76,18 +76,18 @@
 				Tests/AesthelityTests/AesthelityTests.swift,
 				Tests/AesthelityTests/AnalysisCoverageTests.swift,
 				Tests/AesthelityTests/AnalysisFindingsTests.swift,
-				Tests/AesthelityTests/Fixtures/incomplete_unknown.json,
-				Tests/AesthelityTests/Fixtures/supported_finding.json,
 				Tests/AesthelityTests/AuthModelAndValidationTests.swift,
 				Tests/AesthelityTests/AuthServiceAndKeychainTests.swift,
 				Tests/AesthelityTests/CloudSyncAndCatalogSafetyTests.swift,
 				Tests/AesthelityTests/CreateRoutineStepBuilderTests.swift,
 				Tests/AesthelityTests/DemoAnalysisTests.swift,
 				Tests/AesthelityTests/DemoCatalogTests.swift,
+				Tests/AesthelityTests/Fixtures/incomplete_unknown.json,
+				Tests/AesthelityTests/Fixtures/supported_finding.json,
 				Tests/AesthelityTests/IngredientLabelParserTests.swift,
 				Tests/AesthelityTests/IngredientNormalizerTests.swift,
-				Tests/AesthelityTests/LayeringGuidanceTests.swift,
 				Tests/AesthelityTests/IngredientResolveAPITests.swift,
+				Tests/AesthelityTests/LayeringGuidanceTests.swift,
 				Tests/AesthelityTests/ManualProductTests.swift,
 				Tests/AesthelityTests/SkinProfileDraftTests.swift,
 				Tests/AesthelityTests/SkinProfileStoreTests.swift,
@@ -100,8 +100,8 @@
 			membershipExceptions = (
 				Tests/AesthelityUITests/AesthelityUITests.swift,
 				Tests/AesthelityUITests/AesthelityUITestsLaunchTests.swift,
-				Tests/AesthelityUITests/OnboardingUITests.swift,
 				Tests/AesthelityUITests/IntegrationJourneyUITests.swift,
+				Tests/AesthelityUITests/OnboardingUITests.swift,
 				Tests/AesthelityUITests/ProfileUITests.swift,
 				Tests/AesthelityUITests/Sprint1DemoUITests.swift,
 			);
@@ -154,7 +154,7 @@
 		6E315A733076EC58002817B4 = {
 			isa = PBXGroup;
 			children = (
-				A60600000000000000000001 /* Debug.xcconfig */,
+				A60600000000000000000001 /* Config/Debug.xcconfig */,
 				6E315A7E3076EC58002817B4 /* Aesthelity */,
 				6E315A7D3076EC58002817B4 /* Products */,
 			);
@@ -472,7 +472,7 @@
 		};
 		6E315AA13076EC59002817B4 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A60600000000000000000001 /* Debug.xcconfig */;
+			baseConfigurationReference = A60600000000000000000001 /* Config/Debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;

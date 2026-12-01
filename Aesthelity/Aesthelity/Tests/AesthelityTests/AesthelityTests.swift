@@ -1513,6 +1513,34 @@ struct RoutineEditorTests {
                                                     ingredients: normalizer.normalize(["Water", "Vitamin C", "Water"]))).step
     }
 
+    @Test func attestedManualListIsSentAsComplete() throws {
+        let normalizer = IngredientNormalizer(catalog: try .loadBundled())
+        var product = ManualProduct(name: "Serum", rawIngredientList: "Water, Glycerin",
+                                    ingredients: normalizer.normalize(["Water", "Glycerin"]))
+        let unattested = RoutineProductSnapshot(product).step
+        let partial = PersonalAnalysisInput.make(steps: [unattested], period: .pm, normalizer: normalizer)
+        #expect(partial.products.first?.listStatus == .partial)
+
+        product.listAttestedComplete = true
+        let attested = RoutineProductSnapshot(product).step
+        let complete = PersonalAnalysisInput.make(steps: [attested], period: .pm, normalizer: normalizer)
+        #expect(complete.products.first?.listStatus == .complete)
+    }
+
+    @Test func manualProductsSavedBeforeTheSwitchStayUnverified() throws {
+        let normalizer = IngredientNormalizer(catalog: try .loadBundled())
+        let product = ManualProduct(name: "Serum", rawIngredientList: "Water",
+                                    ingredients: normalizer.normalize(["Water"]))
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(product)) as? [String: Any])
+        object.removeValue(forKey: "listAttestedComplete")
+        let old = try JSONDecoder().decode(ManualProduct.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(old.listAttestedComplete == false)
+    }
+
+    @Test func newManualDraftsStartAsFullList() {
+        #expect(ManualProductDraft().listAttestedComplete)
+    }
+
     @Test func incompleteRoutinesReportAllRequiredInformation() throws {
         #expect(RoutineEditor.validationErrors(name: " \n ", steps: []).count == 2)
         #expect(RoutineEditor.validationErrors(name: "Morning", steps: []).count == 1)
@@ -1820,6 +1848,30 @@ struct AccountDataAPITests {
         await #expect(throws: APIClientError.signInRequired) { try await api.load("profile", id: "skinProfile", as: SkinProfile.self) }
     }
 
+    @Test func cloudRoutineCopyKeepsIngredientSnapshot() throws {
+        let catalog = try DemoCatalog.load()
+        let step = RoutineProductSnapshot(try #require(catalog.products.first)).step
+        let routine = RoutineRecord(name: "AM", period: .am, steps: [step])
+        let restored = try #require(RoutineRecord(fromDatabaseDictionary: routine.toDatabaseDictionary()))
+        #expect(restored.steps.first?.id == step.id)
+        #expect(restored.steps.first?.product?.ingredientNames == step.product?.ingredientNames)
+    }
+
+    @Test func oldCloudCopyWithoutSnapshotGetsLocalOneBack() throws {
+        let catalog = try DemoCatalog.load()
+        let step = RoutineProductSnapshot(try #require(catalog.products.first)).step
+        let local = RoutineRecord(name: "AM", period: .am, steps: [step])
+        var dict = local.toDatabaseDictionary()
+        var stepDicts = try #require(dict["steps"] as? [[String: Any]])
+        stepDicts[0].removeValue(forKey: "productSnapshotJSON")
+        dict["steps"] = stepDicts
+        let remote = try #require(RoutineRecord(fromDatabaseDictionary: dict))
+        #expect(remote.steps.first?.product == nil)
+        let merged = remote.restoringSnapshots(from: local)
+        #expect(merged.restored)
+        #expect(merged.routine.steps.first?.product?.ingredientNames == step.product?.ingredientNames)
+    }
+
     @Test func routineSnapshotsRoundTripProductDetails() async throws {
         let catalog = try DemoCatalog.load()
         let snapshot = RoutineProductSnapshot(try #require(catalog.products.first))
@@ -1883,6 +1935,132 @@ struct AccountDataAPITests {
         #expect(input.recordedAllergies.ingredientIDs == nil)
     }
 
+    @Test func ingredientExplanationsDecodePerProductGroups() throws {
+        let json = #"""
+        {"contractVersion":1,"disclaimer":"General information.","overview":"ignored","groups":[],
+         "products":[{"productID":"toner","overview":"1 ingredient recognized, including 1 active ingredient.",
+           "groups":[{"groupID":"active","title":"Active ingredients","ingredients":[
+             {"id":"glycolic-acid","name":"Glycolic Acid","summary":"An exfoliating acid.","detail":"Used to loosen dead skin cells.","source":"ai"}]}],
+           "unmatchedTexts":["Mystery"]}]}
+        """#
+        let value = try JSONDecoder().decode(IngredientExplanationsResponse.self, from: Data(json.utf8))
+        let toner = try #require(value.products.first)
+        #expect(toner.productID == "toner")
+        #expect(toner.groups.first?.ingredients.first?.name == "Glycolic Acid")
+        #expect(toner.unmatchedTexts == ["Mystery"])
+    }
+
+    @Test func ingredientExplanationsResponseReadsProviderStatusAndStillDecodesWithoutIt() throws {
+        let withStatus = #"{"contractVersion":1,"products":[],"disclaimer":"d","providerStatus":"fallback"}"#
+        let without = #"{"contractVersion":1,"products":[],"disclaimer":"d"}"#
+        let a = try JSONDecoder().decode(IngredientExplanationsResponse.self, from: Data(withStatus.utf8))
+        let b = try JSONDecoder().decode(IngredientExplanationsResponse.self, from: Data(without.utf8))
+        #expect(a.providerStatus == "fallback")
+        #expect(b.providerStatus == nil)
+    }
+
+    @Test func ingredientExplanationSourceNoteSaysWhereTheInformationComes() throws {
+        let ai = IngredientExplanation(id: "a", name: "A", summary: "s", detail: "d", source: "ai")
+        let fallback = IngredientExplanation(id: "b", name: "B", summary: "s", detail: "d", source: "fallback")
+        #expect(ai.sourceNote.contains("simplified by AI"))
+        #expect(!fallback.sourceNote.contains("AI"))
+    }
+
+    @Test func ingredientExplanationInputIsDeduplicatedAndNeverEmpty() throws {
+        let rows = [
+            NormalizedIngredient(originalText: "Aqua", status: .matched(ingredientID: "water"), warning: nil),
+            NormalizedIngredient(originalText: " aqua ", status: .matched(ingredientID: "water"), warning: nil),
+            NormalizedIngredient(originalText: "   ", status: .unmatched, warning: nil),
+            NormalizedIngredient(originalText: "Glycerin", status: .matched(ingredientID: "glycerin"), warning: nil)
+        ]
+        let product = NormalizedProductIngredients(productID: "p", listStatus: .complete, ingredients: rows, catalogVersion: 1)
+        let request = AnalysisRequestPayload(contractVersion: 1, period: "am", recordedAllergies: AllergyRecording.unknown, products: [product])
+        let products = IngredientExplanationInput.products(from: request)
+        #expect(products.count == 1)
+        #expect(products.first?.productID == "p")
+        #expect(products.first?.ingredientTexts == ["Aqua", "Glycerin"])
+    }
+
+    @Test func recordedAllergensNormalizeConservatively() {
+        #expect(RecordedAllergens(mode: .specific, ingredientIDs: []) == .notRecorded)
+        #expect(RecordedAllergens(mode: .noneKnown, ingredientIDs: ["limonene"]).ingredientIDs == [])
+        let specific = RecordedAllergens(mode: .specific, ingredientIDs: ["linalool", "limonene", "limonene"])
+        #expect(specific.ingredientIDs == ["limonene", "linalool"])
+        #expect(specific.analysisPayload.status == "known")
+        #expect(RecordedAllergens.notRecorded.analysisPayload == AllergyRecording.unknown)
+        #expect(RecordedAllergens(mode: .noneKnown, ingredientIDs: []).analysisPayload.ingredientIDs == [])
+    }
+
+    @Test func profilesSavedBeforeAllergensExistDecodeAsNotRecorded() throws {
+        let json = #"{"schemaVersion":1,"concerns":[],"avoidedIngredients":[],"setupStatus":"completed"}"#
+        let profile = try JSONDecoder().decode(SkinProfile.self, from: Data(json.utf8))
+        #expect(profile.ingredientAllergens == .notRecorded)
+    }
+
+    @Test func unrecognizedAllergenModeIsNeverReadAsNoAllergies() throws {
+        let json = #"{"mode":"all-clear","ingredientIDs":["limonene"]}"#
+        let decoded = try JSONDecoder().decode(RecordedAllergens.self, from: Data(json.utf8))
+        #expect(decoded == .notRecorded)
+    }
+
+    @Test func allergensSurviveEncodeAndDecode() throws {
+        let profile = SkinProfile(
+            ingredientAllergens: RecordedAllergens(mode: .specific, ingredientIDs: ["limonene"]),
+            setupStatus: .completed
+        )
+        let decoded = try JSONDecoder().decode(SkinProfile.self, from: JSONEncoder().encode(profile))
+        #expect(decoded.ingredientAllergens.mode == .specific)
+        #expect(decoded.ingredientAllergens.ingredientIDs == ["limonene"])
+    }
+
+    @Test func draftSubmitCarriesAllergensAndKeepsOldAvoidList() throws {
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let avoided = normalizer.normalize(["Fragrance"])
+        var draft = SkinProfileDraft()
+        draft.allergenMode = .specific
+        draft.allergenIDs = ["limonene"]
+        draft.preservedAvoidedIngredients = avoided
+        guard case .completed(let profile) = draft.submit(using: normalizer) else {
+            Issue.record("Draft should submit")
+            return
+        }
+        #expect(profile.ingredientAllergens.mode == .specific)
+        #expect(profile.ingredientAllergens.ingredientIDs == ["limonene"])
+        #expect(profile.avoidedIngredients == avoided)
+    }
+
+    @Test func allergyRecordingNeverAssumesAnAnswer() {
+        #expect(AllergyRecording.payload(mode: "unknown", ingredientIDs: ["limonene"]) == AllergyRecording.unknown)
+        #expect(AllergyRecording.payload(mode: "garbage", ingredientIDs: []) == AllergyRecording.unknown)
+        #expect(AllergyRecording.payload(mode: "specific", ingredientIDs: []) == AllergyRecording.unknown)
+        #expect(AllergyRecording.unknown.ingredientIDs == nil)
+    }
+
+    @Test func allergyRecordingBuildsKnownLists() throws {
+        let none = AllergyRecording.payload(mode: "none", ingredientIDs: ["limonene"])
+        #expect(none.status == "known")
+        #expect(none.ingredientIDs == [])
+        let specific = AllergyRecording.payload(mode: "specific", ingredientIDs: ["limonene", "linalool", "limonene"])
+        #expect(specific.status == "known")
+        #expect(specific.ingredientIDs == ["limonene", "linalool"])
+        let data = try JSONEncoder().encode(none)
+        let text = try #require(String(data: data, encoding: .utf8))
+        #expect(text.contains("\"ingredientIDs\":[]"))
+    }
+
+    @Test func personalAnalysisInputCarriesRecordedAllergies() throws {
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let step = RoutineStepItem(stepNumber: 1, title: "Product", subtitle: "", state: .incomplete)
+        let defaulted = PersonalAnalysisInput.make(steps: [step], period: .am, normalizer: normalizer)
+        #expect(defaulted.recordedAllergies.status == "unknown")
+        let recorded = PersonalAnalysisInput.make(
+            steps: [step], period: .am, normalizer: normalizer,
+            allergies: AllergyRecording.payload(mode: "specific", ingredientIDs: ["limonene"])
+        )
+        #expect(recorded.recordedAllergies.status == "known")
+        #expect(recorded.recordedAllergies.ingredientIDs == ["limonene"])
+    }
+
     @Test func manualProductCompletenessIsNeverAssumed() throws {
         let normalizer = try IngredientNormalizer(catalog: .loadBundled())
         let product = ManualProduct(name: "My label", rawIngredientList: "Water, Retinol", ingredients: normalizer.normalize(label: "Water, Retinol"))
@@ -1940,5 +2118,302 @@ struct AccountDataAPITests {
             throw URLError(.cancelled)
         })
         await #expect(throws: APIClientError.configuration) { try await api.load("profile", id: segment, as: SkinProfile.self) }
+    }
+}
+
+@MainActor
+struct ResearchContextTests {
+    private func request(research: ResearchContext? = nil) throws -> (AnalysisRequestPayload, [String: String]) {
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let product = ManualProduct(name: "Serum", rawIngredientList: "Water, Glycerin",
+                                    ingredients: normalizer.normalize(["Water", "Glycerin"]))
+        let step = RoutineProductSnapshot(product).step
+        let names = [step.id.uuidString: "Serum"]
+        let payload = PersonalAnalysisInput.make(steps: [step], period: .pm, normalizer: normalizer, research: research)
+        return (payload, names)
+    }
+
+    @Test func contextCarriesSkinTypeConcernsAndAllergensOnly() throws {
+        let profile = SkinProfile(skinType: .dry, concerns: [.sensitivityAndRedness, .barrierRepair],
+                                  ingredientAllergens: RecordedAllergens(mode: .specific, ingredientIDs: ["glycolic-acid"]),
+                                  setupStatus: .completed)
+        let context = ResearchContext.make(profile: profile, names: ["a": "Serum"])
+        #expect(context.productNames == ["a": "Serum"])
+        #expect(context.skin.skinType == "Dry")
+        #expect(context.skin.concerns == ["Barrier repair", "Sensitivity & redness"])
+        #expect(context.allergenNames == ["glycolic acid"])
+        let json = try #require(String(data: JSONEncoder().encode(context), encoding: .utf8))
+        #expect(!json.contains("email") && !json.contains("userId"))
+    }
+
+    @Test func notRecordedAllergensSendNoAllergens() {
+        let context = ResearchContext.make(profile: SkinProfile(), names: [:])
+        #expect(context.allergenNames.isEmpty)
+        #expect(context.skin.skinType == nil)
+    }
+
+    @Test func requestIncludesContextAndOlderSavedRequestsStillDecode() throws {
+        let context = ResearchContext.make(profile: SkinProfile(skinType: .oily), names: [:])
+        let (payload, _) = try request(research: context)
+        #expect(payload.researchContext == context)
+        let data = try JSONEncoder().encode(payload)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["researchContext"] != nil)
+        object.removeValue(forKey: "researchContext")
+        let old = try JSONDecoder().decode(AnalysisRequestPayload.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(old.researchContext == nil)
+        #expect(old != payload)
+    }
+
+    @Test func changingTheProfileChangesTheRequest() throws {
+        let one = ResearchContext.make(profile: SkinProfile(skinType: .dry), names: [:])
+        let two = ResearchContext.make(profile: SkinProfile(skinType: .oily), names: [:])
+        #expect(try request(research: one).0 != request(research: two).0)
+    }
+}
+
+struct AnalysisColorAndExplanationTests {
+    @Test func conflictAndAllergenAreRedCautionIsOrangeUnknownIsGray() {
+        #expect(AnalysisFindingOutcome.conflict.tint == .red)
+        #expect(AnalysisFindingOutcome.allergen.tint == .red)
+        #expect(AnalysisFindingOutcome.caution.tint == .orange)
+        #expect(AnalysisFindingOutcome.unknown.tint == .gray)
+    }
+
+    @Test func explanationRequestCarriesSkinTypeOnly() throws {
+        let skin = ExplanationSkin(skinType: "Dry")
+        let payload = IngredientExplanationsPayload(
+            products: [IngredientExplanationProductPayload(productID: "a", ingredientTexts: ["Water"])], skin: skin)
+        let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any])
+        let sent = try #require(object["skin"] as? [String: Any])
+        #expect(Set(sent.keys) == ["skinType"])
+        #expect(sent["skinType"] as? String == "Dry")
+    }
+
+    @Test func explanationsDecodeWithAnEmptySkinSentence() throws {
+        let json = """
+        {"id":"glycerin","name":"Glycerin","summary":"Helps hold water in skin.","detail":"","source":"fallback"}
+        """
+        let value = try JSONDecoder().decode(IngredientExplanation.self, from: Data(json.utf8))
+        #expect(value.detail.isEmpty)
+        #expect(value.sourceNote.contains("CosIng"))
+        #expect(value.isFocus)  // older responses without the field are shown in full
+        #expect(!value.isFlagged)
+    }
+
+    @Test func explanationsCanMarkIngredientsAsListedByNameOnly() throws {
+        let json = """
+        {"id":"glycerin","name":"Glycerin","summary":"Listed.","detail":"","source":"database","focus":false,"flagged":false}
+        """
+        let value = try JSONDecoder().decode(IngredientExplanation.self, from: Data(json.utf8))
+        #expect(!value.isFocus)
+        #expect(value.sourceNote.contains("CosIng"))
+    }
+
+    @Test func explanationRequestCarriesTheFlaggedIngredients() throws {
+        let payload = IngredientExplanationsPayload(
+            products: [IngredientExplanationProductPayload(productID: "a", ingredientTexts: ["Retinol"])],
+            skin: ExplanationSkin(skinType: "Dry"), flagged: ["Retinol"])
+        let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(payload)) as? [String: Any])
+        #expect(object["flagged"] as? [String] == ["Retinol"])
+    }
+
+    // MARK: - What to change first
+
+    private func finding(
+        _ outcome: String, status: String = "approved", severity: String? = nil, reason: String = "rule reason",
+        explanation: String = "Because they work against each other.", originalText: String? = nil,
+        action: String? = nil, ingredientIDs: [String] = [], ruleID: String = "an02.rule", id: String,
+        productIDs: [String] = ["p1"], sourceURL: String? = nil, limitations: [String] = [], claim: String = "Retinol can increase sun sensitivity"
+    ) throws -> AnalysisFindingPayload {
+        var object: [String: Any] = [
+            "ruleID": ruleID, "ruleStatus": status, "outcome": outcome, "categoryID": "ai-research",
+            "productIDs": productIDs, "ingredientIDs": ingredientIDs, "explanation": explanation, "reason": reason,
+            "limitations": limitations, "findingID": id,
+        ]
+        if let severity { object["severity"] = severity }
+        if let originalText { object["originalText"] = originalText }
+        if let action { object["action"] = action }
+        if let sourceURL {
+            object["evidence"] = [[
+                "referenceID": "ref-1", "referenceVersion": 1, "claim": claim,
+                "source": ["title": "Page", "publisher": "Some Publisher", "url": sourceURL, "accessedOn": "2026-11-28"],
+            ]]
+        }
+        return try JSONDecoder().decode(AnalysisFindingPayload.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private func response(_ findings: [AnalysisFindingPayload], outcome: String, completeness: String = "complete") throws -> AnalysisResponsePayload {
+        let encoded = try findings.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0)) }
+        var object: [String: Any] = [
+            "contractVersion": 1, "ruleVersion": "v1", "period": "pm", "activeCatalogVersion": 1,
+            "outcome": outcome, "completeness": completeness, "productIDs": ["p1"],
+            "findings": encoded, "limitations": [String](),
+        ]
+        if outcome == "noFindings" { object["displayLabel"] = "No recorded conflicts" }
+        return try JSONDecoder().decode(AnalysisResponsePayload.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    @Test func cardsListRedFirstThenOrangeAndAreCappedAtThree() throws {
+        let findings = [
+            try finding("caution", severity: "high", explanation: "High one.", id: "c-high"),
+            try finding("conflict", severity: "low", originalText: "Retinol, Glycolic Acid", id: "conflict"),
+            try finding("allergen", originalText: "Linalool", id: "allergen"),
+            try finding("caution", severity: "low", explanation: "Low one.", id: "c-low"),
+            try finding("caution", severity: "moderate", explanation: "Mid one.", id: "c-mid"),
+            try finding("unknown", id: "gap"),
+        ]
+        let top = WhatToChange.topCards(from: findings)
+        #expect(top.cards.map(\.id) == ["conflict", "allergen", "c-high"])
+        #expect(top.cards.map(\.isRed) == [true, true, false])
+        #expect(top.more == 2)  // the two lower cautions; the gap is not a card
+    }
+
+    @Test func aResearchCardUsesItsOwnSuggestionAndDoesNotRepeatTheTitle() throws {
+        let research = try finding(
+            "caution", status: "ai-assisted", severity: "moderate", reason: "Retinol with exfoliating acids",
+            explanation: "Retinol with exfoliating acids. Using them together may irritate skin.",
+            action: "Use them on different nights.", ruleID: "research.interaction", id: "r1")
+        let card = try #require(WhatToChange.allCards(from: [research]).first)
+        #expect(card.headline == "Retinol with exfoliating acids")
+        #expect(card.why == "Using them together may irritate skin.")
+        #expect(card.action == "Use them on different nights.")
+    }
+
+    @Test func aRuleCardWithoutASuggestionGetsAShortGentleDefault() throws {
+        let allergen = try finding("allergen", originalText: "Linalool", id: "a")
+        let card = try #require(WhatToChange.allCards(from: [allergen], names: ["p1": "Night Serum"]).first)
+        #expect(card.action == "Consider skipping the product that contains it.")
+        #expect(!card.action.lowercased().contains("safe"))
+        #expect(!card.why.isEmpty)
+        #expect(card.origin == "Approved rule")
+    }
+
+    @Test func theBoldHeadlineIsShortAndNamesProductsNotIDs() throws {
+        let one = try finding("allergen", originalText: "linalool", id: "one")
+        let both = try finding("allergen", originalText: "linalool", id: "both", productIDs: ["p1", "p2"])
+        let names = ["p1": "Night Serum", "p2": "Day Cream"]
+        let oneCard = try #require(WhatToChange.allCards(from: [one], names: names).first)
+        let bothCard = try #require(WhatToChange.allCards(from: [both], names: names).first)
+        #expect(oneCard.headline == "You recorded linalool as an allergy and it appears in Night Serum")
+        #expect(bothCard.headline == "You recorded linalool as an allergy and it appears in both products")
+        let longTitle = try finding("caution", status: "ai-assisted", reason: String(repeating: "word ", count: 60), ruleID: "research.interaction", id: "long")
+        let headline = try #require(WhatToChange.allCards(from: [longTitle]).first).headline
+        #expect(headline.count <= WhatToChange.maxHeadline + 1)
+        #expect(headline.hasSuffix("…"))
+    }
+
+    @Test func theFinePrintIsSortedAndDeDuplicated() {
+        let summary = "The assessment is incomplete or includes findings. Review the evidence and coverage details. "
+            + "20 ingredients recognized by the full ingredient catalog but not covered by any approved rule. "
+            + "Best guess: some label text was unclear, so we read “Shea Butter” as BUTYROSPERMUM PARKII BUTTER (high confidence). "
+            + "These are guesses, not verified matches. Check the product label. "
+            + "Identified from linked sources: “Emulsifying Wax” as Emulsifying Wax (a blend that helps water and oil mix; plant- or petroleum-based). "
+            + "These are not verified records. A product's ingredient list may be incomplete, so this covers the ingredients listed."
+        let limitations = [
+            "Informational only. This is not a diagnosis or a safety guarantee.",
+            "Only currently approved reference records were considered.",
+            "Some ingredients are recognized but are not covered by any approved rule.",
+            "Some ingredient names were unclear and were read as a best guess. They are not verified matches.",
+            "Some ingredient names were identified from linked sources and not from our verified records.",
+        ]
+        let notes = AnalysisNotes.make(summary: summary, limitations: limitations)
+        #expect(notes.labelReads == [
+            "Read as a best guess: “Shea Butter” as BUTYROSPERMUM PARKII BUTTER (high confidence).",
+            "From linked sources: “Emulsifying Wax” as Emulsifying Wax (a blend that helps water and oil mix; plant- or petroleum-based).",
+        ])
+        #expect(notes.labelNote == "These are not verified records. Check the product label.")
+        #expect(notes.coverage == [
+            "20 ingredients are in the official ingredient list but have no approved rule.",
+            "A product's ingredient list may be incomplete, so this covers the ingredients listed.",
+            "Informational only. This is not a diagnosis or a safety guarantee.",
+            "Only currently approved reference records were considered.",
+        ])
+        #expect(AnalysisNotes.make(summary: nil, limitations: []).isEmpty)
+    }
+
+    @Test func aLimitAlreadyInTheSourceQuoteIsNotShownTwice() throws {
+        let both = try finding("allergen", originalText: "Limonene", id: "l", sourceURL: "https://eur-lex.europa.eu/x",
+                               limitations: ["A label match is not a medical diagnosis."], claim: "Limonene labeling helps people recognize the ingredient; a label match is not a medical diagnosis.")
+        let card = try #require(WhatToChange.allCards(from: [both]).first)
+        #expect(card.evidenceNotes.count == 1)
+    }
+
+    @Test func aRulesAnalysisFindingGetsACompleteSentenceNotACutOffReason() throws {
+        let allergen = try finding(
+            "allergen", status: "ai-assisted",
+            reason: "The approved reference says limonene labeling helps people who already know they react to fragrance allergens",
+            explanation: "One of your evening products contains limonene, a fragrance ingredient you recorded as an allergy.",
+            ingredientIDs: ["limonene"], id: "lim", productIDs: ["p1"])
+        let card = try #require(WhatToChange.allCards(from: [allergen], names: ["p1": "Fragranced Mist (Fictional)"]).first)
+        #expect(card.headline == "You recorded Limonene as an allergy and it appears in Fragranced Mist (Fictional)")
+        #expect(card.origin == "Approved reference")
+        #expect(!card.headline.contains("…"))
+    }
+
+    @Test func conflictAndCautionHeadlinesAreCompleteSentences() throws {
+        let conflict = try finding("conflict", originalText: "Retinol, Glycolic Acid", id: "c")
+        let caution = try finding("caution", originalText: "Retinol", id: "k")
+        let bare = try finding("caution", id: "b")
+        let cards = WhatToChange.allCards(from: [conflict, caution, bare])
+        #expect(cards.map(\.headline) == [
+            "Retinol and Glycolic Acid in your routine may work against each other",
+            "Retinol may need extra care in your routine",
+            "Part of your routine may need extra care",
+        ])
+    }
+
+    @Test func theLongExplanationSitsBeneathAndIdsBecomeNamesWithoutTheVerifiedSourceOpener() throws {
+        let finding = try finding(
+            "conflict", explanation: "The verified source states that p1 and p2 both contain retinoids. Using them together may irritate skin.",
+            originalText: "Retinol, Adapalene", id: "c", productIDs: ["p1", "p2"])
+        let card = try #require(WhatToChange.allCards(from: [finding], names: ["p1": "Night Serum", "p2": "Retinal Cream"]).first)
+        #expect(card.headline == "Retinol and Adapalene in your routine may work against each other")
+        #expect(card.why == "Night Serum and Retinal Cream both contain retinoids. Using them together may irritate skin.")
+        #expect(!card.why.contains("verified source"))
+    }
+
+    @Test func sourcesAreNamedWithWhatKindOfSourceTheyAre() throws {
+        func credit(_ url: String, publisher: String = "Some Publisher") -> SourceCredit {
+            SourceCredibility.credit(for: AnalysisEvidencePayload.Source(title: "Page", publisher: publisher, url: url, accessedOn: "2026-11-28"))
+        }
+        #expect(credit("https://www.aad.org/public/x").label == "American Academy of Dermatology · medical society")
+        #expect(credit("https://pubmed.ncbi.nlm.nih.gov/123/").label == "PubMed, U.S. National Library of Medicine · government database")
+        #expect(credit("https://www.fda.gov/cosmetics").label == "U.S. Food and Drug Administration · government")
+        #expect(credit("https://www.example.gov/page").label == "Some Publisher · government")
+        #expect(credit("https://blog.example.com/x", publisher: "A Blog").label == "A Blog")
+        #expect(credit("http://www.aad.org/x").url == nil)  // only https links become buttons
+    }
+
+    @Test func aCardCarriesItsNamedSourceAndOrigin() throws {
+        let research = try finding("caution", status: "ai-assisted", reason: "Retinol and sun", ruleID: "research.skin-fit",
+                                   id: "r", sourceURL: "https://www.aad.org/x")
+        let card = try #require(WhatToChange.allCards(from: [research]).first)
+        #expect(card.sources.first?.name == "American Academy of Dermatology")
+        #expect(card.origin == "AI-researched")
+        #expect(card.evidenceNotes.first?.contains("sun sensitivity") == true)
+    }
+
+    @Test func theVerdictSaysHowMuchNeedsAttention() throws {
+        let red = try finding("conflict", originalText: "A, B", id: "r")
+        let orange = try finding("caution", id: "o")
+        #expect(WhatToChange.verdict(for: try response([red, orange], outcome: "findings")) == "1 thing to change first, 1 to keep an eye on")
+        #expect(WhatToChange.verdict(for: try response([orange], outcome: "findings")) == "1 thing to keep an eye on")
+        #expect(WhatToChange.verdict(for: try response([], outcome: "noFindings")) == "No recorded conflicts")
+        let gap = try finding("unknown", id: "g")
+        #expect(WhatToChange.verdict(for: try response([gap], outcome: "unknown", completeness: "incomplete")) == AnalysisResponsePayload.incompleteTitle)
+    }
+
+    @Test func theSkinLineIsAboutSkinTypeAndStaysQuietWithoutOne() throws {
+        let skin = try finding("caution", status: "ai-assisted", ruleID: "research.skin-fit", id: "s")
+        #expect(WhatToChange.skinLine(skinType: "Dry", findings: [skin]) == "For your dry skin, 1 thing is worth a look.")
+        #expect(WhatToChange.skinLine(skinType: "Oily", findings: []) == "For your oily skin, nothing specific stood out in what we checked.")
+        #expect(WhatToChange.skinLine(skinType: nil, findings: [skin]) == nil)
+    }
+
+    @Test func onlyIngredientsTheAnalysisFlaggedAreSentAsFlagged() throws {
+        let one = try finding("conflict", originalText: "Retinol, Glycolic Acid", ingredientIDs: ["retinol"], id: "1")
+        let gap = try finding("unknown", originalText: "Mystery", id: "2")
+        #expect(WhatToChange.flaggedIngredients(in: [one, gap]) == ["retinol", "Glycolic Acid"])
     }
 }

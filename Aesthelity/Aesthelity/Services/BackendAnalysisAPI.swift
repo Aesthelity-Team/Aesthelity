@@ -25,6 +25,9 @@ struct AnalysisRequestPayload: Codable, Equatable {
     let period: String
     let recordedAllergies: RecordedAllergiesPayload
     let products: [NormalizedProductIngredients]
+    /// What the research step needs to tailor its findings. Skin type, concerns and listed
+    /// allergen names only; no name, email or account ID. Older saved analyses have none.
+    var researchContext: ResearchContext? = nil
 }
 
 /// Keep new server values round-trippable in saved analyses while letting the
@@ -118,8 +121,23 @@ struct AnalysisResponsePayload: Codable {
         outcome == .known(.noFindings) && findings.isEmpty && !hasIncompleteAssessment
     }
 
+    /// None of our saved interaction rules apply, so nothing was checked. Neutral, never the green "no conflicts" card.
+    var noRulesApply: Bool {
+        showsNoFindings && coverage?.noApplicableRules == true
+    }
+
+    var clearTitle: String {
+        noRulesApply ? Self.noRulesTitle : Self.noFindingsTitle
+    }
+
+    var clearExplanation: String {
+        noRulesApply ? Self.noRulesExplanation : Self.noFindingsExplanation
+    }
+
     static let noFindingsTitle = "No recorded conflicts"
     static let noFindingsExplanation = "The available evidence did not identify a conflict in this routine. This is not a safety guarantee."
+    static let noRulesTitle = "No saved rules apply"
+    static let noRulesExplanation = "We check for a small set of known interactions, such as retinol with exfoliating acids. None of them apply to these ingredients, so nothing was checked. This is not a safety guarantee."
     static let incompleteTitle = "We couldn’t fully check this routine"
 }
 
@@ -164,11 +182,13 @@ struct AnalysisFindingPayload: Codable, Equatable {
     let reasonCode: String?
     let originalText: String?
     let rowIndex: Int?
+    /// A short suggestion of what to change. Only AI-researched findings carry one.
+    var action: String? = nil
 
     private enum CodingKeys: String, CodingKey {
         case ruleID, ruleStatus, outcome, categoryID, severity, productIDs, ingredientIDs
         case matchedClassIDs, explanation, reason, limitations, findingID, evidence
-        case reasonCode, originalText, rowIndex
+        case reasonCode, originalText, rowIndex, action
     }
 
     var isUnknownOrCoverageGap: Bool {
@@ -267,9 +287,49 @@ struct AnalysisCoveragePayload: Codable {
     let unknownIngredientCount: Int
     let missingReferenceCount: Int
     let limitations: [String]
+    /// True when none of our saved interaction rules apply, so nothing was checked.
+    var noApplicableRules: Bool? = nil
+    /// What the recorded-allergy check covered. Counts only. Absent when no allergies are recorded.
+    var allergyCheck: AllergyCheckPayload? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case status, unknownIngredientCount, missingReferenceCount, limitations
+        case status, unknownIngredientCount, missingReferenceCount, limitations, noApplicableRules, allergyCheck
+    }
+}
+
+struct AllergyCheckPayload: Codable, Equatable {
+    let recordedCount: Int
+    let matchCount: Int
+    /// The person's own recorded allergies that were not found in the routine.
+    var notFoundIDs: [String]? = nil
+    let allIngredientsIdentified: Bool
+
+    private static let ingredientNames: [String: String] = {
+        guard let catalog = try? IngredientAliasCatalog.loadBundled() else { return [:] }
+        return Dictionary(uniqueKeysWithValues: catalog.ingredients.map { ($0.id, $0.name) })
+    }()
+
+    static func displayName(for id: String) -> String {
+        ingredientNames[id] ?? id.replacingOccurrences(of: "-", with: " ").capitalized
+    }
+
+    /// One line per recorded allergy that was not found. Shown with a check mark.
+    var notFoundLines: [String] {
+        let scope = allIngredientsIdentified ? "the ingredients list" : "the ingredients we could identify"
+        return (notFoundIDs ?? []).map { "Your recorded allergy to \(Self.displayName(for: $0)) was not found in \(scope)." }
+    }
+
+    /// A note for matches and for ingredients we could not identify, or nil when there is nothing to add.
+    var noteLine: String? {
+        guard recordedCount > 0 else { return nil }
+        var parts: [String] = []
+        if matchCount > 0 {
+            parts.append(matchCount == 1 ? "1 recorded allergy was flagged above." : "\(matchCount) recorded allergies were flagged above.")
+        }
+        if !allIngredientsIdentified {
+            parts.append("Some ingredients could not be identified, so check the label.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 }
 
@@ -469,10 +529,11 @@ struct BackendAnalysisAPI {
     static func analyzeAuthenticated(
         payload: AnalysisRequestPayload,
         expectedCatalogVersion: Int,
-        client: AuthenticatedAPIClient
+        client: AuthenticatedAPIClient,
+        timeout: TimeInterval = 30
     ) async throws -> AnalysisResponsePayload {
         let result = try await client.post(
-            ["api", "v1", "analyses"], body: payload, as: AnalysisResponsePayload.self
+            ["api", "v1", "analyses"], body: payload, as: AnalysisResponsePayload.self, timeout: timeout
         )
         try AccountDataAPI.validate(result, for: payload, catalogVersion: expectedCatalogVersion)
         return result
