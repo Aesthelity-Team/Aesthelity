@@ -48,6 +48,7 @@ from Backend.agent.explanations import (
     subset_for_product,
 )
 from Backend.agent.allergens import flag_recorded_allergens
+from Backend.agent.invariants import enforce_invariants
 from Backend.agent.manager import AgentTeam
 from Backend.agent.matching import (
     AnthropicBestGuessProvider,
@@ -865,6 +866,10 @@ class APIHandler(BaseHTTPRequestHandler):
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             # Last, so nothing above can hide it: a recorded allergen is always flagged.
             result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
+            # Very last: re-check the promises we make, whatever the steps above did.
+            result, repairs = enforce_invariants(result, allergies=_recorded_allergies(allergies))
+            for repair in repairs:
+                print(f"AESTHELITY-INVARIANT: {repair}")
             if recognized_mode_enabled():
                 if result.get("completeness") != "complete":
                     for reason in explain_gray(result, allergy_status=allergies["status"]):

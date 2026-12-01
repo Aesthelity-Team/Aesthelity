@@ -112,3 +112,7 @@ Field notes:
 - To see real output: run `AESTHELITY_DEMO_MODE=1 python Backend/analysis_api.py` and open a product in the app, or call the endpoint with a test token.
 
 `coverage.allergyCheck` is added when the person has recorded allergies: `{recordedCount, matchCount, notFoundIDs, allIngredientsIdentified}`. `notFoundIDs` lists the person's own recorded allergy IDs that were not found in the routine. Show one line per ID with a check mark, for example "Your recorded allergy to Linalool was not found in the ingredients list." Matches are shown as findings. Say "some ingredients could not be identified" when `allIngredientsIdentified` is false. Omit the lines when the field is absent.
+
+## Final checks
+
+`Backend/agent/invariants.py` runs after every other step and re-checks the promises on the finished result. Recorded allergens always have a finding. A result is not complete while ingredients are unidentified. The green label only appears on a complete, finding-free result where approved rules ran. Every repair adds a finding, lowers completeness, or removes a label, and is logged as `AESTHELITY-INVARIANT: <reason>`. A repair in the log means an earlier step has a bug worth fixing.
