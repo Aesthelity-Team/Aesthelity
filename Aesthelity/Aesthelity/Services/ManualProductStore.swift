@@ -51,6 +51,16 @@ final class ManualProductStore: ObservableObject {
         products = updated
     }
 
+    /// Remove only after the replacement archive has been written successfully.
+    func delete(id: UUID) throws {
+        guard loadError == nil else { throw StoreError.unreadableExistingStore }
+        let updated = products.filter { $0.id != id }
+        let data = try JSONEncoder().encode(Archive(products: updated))
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        products = updated
+    }
+
     private static func validate(_ products: [ManualProduct]) throws {
         guard products.allSatisfy({ $0.schemaVersion == 1 }) else { throw StoreError.unsupportedSchemaVersion }
         guard Set(products.map(\.id)).count == products.count else { throw StoreError.duplicateProductIDs }

@@ -8,7 +8,7 @@ The Library now loads authenticated saved snapshots instead of displaying fixtur
 
 - Backend library suite: 10 tests passed.
 - iOS simulator build passed.
-- All 4 focused iOS tests passed: snapshot round trip, authenticated DELETE, limit/duplicate errors, and discarding responses after account switches.
+- All 15 focused iOS tests passed: 9 library integration tests and 6 manual-product storage tests, including legacy snapshots, status gating/retry, manual save/update/remove, editing identity, and atomic deletion.
 
 ## Live acceptance still required
 
@@ -22,3 +22,12 @@ Set `AESTHELITY_PROTECTED_API_BASE_URL` to the agreed HTTPS host (before `/api/v
 6. Record the deployed build, Firebase project, test date and outcomes before PR review/closing #41; confirm LB-02 through LB-04 expectations with the team.
 
 Live Firebase acceptance and PR review have not been claimed as completed.
+
+## Review follow-up
+
+- Decode valid library snapshots without nested productID/sourceType; use each record's top-level ID for details and removal.
+- Disable Save/Remove until saved status loads successfully, with loading indicators and Retry actions.
+- Manual-product details support Save to Library and Remove from Library with the existing UUID and sourceType `manual`.
+- Manual entries can be edited in place or deleted with confirmation. Device deletion keeps the independently saved Library copy; the UI explains this and offers Remove from Library separately.
+- Editing reuses matching results when the label is unchanged; changed labels use matching without AI. Existing saved library copies are updated after a successful device save, with an explicit update action for retry.
+- Regression tests use mocked transports and temporary files; no Claude API calls are needed.

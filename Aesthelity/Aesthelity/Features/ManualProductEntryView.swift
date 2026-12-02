@@ -15,6 +15,18 @@ struct ManualProductEntryView: View {
     @State private var normalizer: IngredientNormalizer?
     @State private var loadingNormalizer = true
     private let api = BackendAnalysisAPI()
+    private let original: ManualProduct?
+    @State private var productID: UUID
+
+    init(product: ManualProduct? = nil) {
+        original = product
+        _productID = State(initialValue: product?.id ?? UUID())
+        if let product {
+            _draft = State(initialValue: ManualProductDraft(name: product.name, brand: product.brand ?? "",
+                category: product.category, rawIngredientList: product.rawIngredientList,
+                listAttestedComplete: product.listAttestedComplete))
+        }
+    }
 
     private var errors: [ManualProductDraft.ValidationError] {
         attemptedSubmission ? draft.validationErrors() : []
@@ -38,7 +50,7 @@ struct ManualProductEntryView: View {
                     }
                     .accessibilityIdentifier("manual-category")
                 }
-                .disabled(isSaving)
+                .disabled(isSaving || isResolving)
                 Section {
                     TextEditor(text: $draft.rawIngredientList)
                         .autocorrectionDisabled()
@@ -54,7 +66,7 @@ struct ManualProductEntryView: View {
                 } footer: {
                     Text("Copy the label using commas or line breaks between ingredients. Use at most 120 characters per ingredient.")
                 }
-                .disabled(isSaving)
+                .disabled(isSaving || isResolving)
                 if !loadingNormalizer && normalizer == nil {
                     Section {
                         Text("On-device ingredient catalog could not be loaded. Matching still tries the backend first.")
@@ -107,13 +119,13 @@ struct ManualProductEntryView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .tint(.primary)
-            .navigationTitle("Add product")
+            .navigationTitle(original == nil ? "Add product" : "Edit product")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("manual-cancel")
-                        .disabled(isSaving)
+                        .disabled(isSaving || isResolving)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -172,7 +184,19 @@ struct ManualProductEntryView: View {
         }
         let entries = IngredientLabelParser.entriesForValidation(in: draft.rawIngredientList)
         let names = entries.compactMap(\.name)
-        let productID = UUID()
+        if let original, draft.rawIngredientList == original.rawIngredientList {
+            var updated = original
+            updated.name = ManualProductDraft.preparedPublic(draft.name)
+            let brand = ManualProductDraft.preparedPublic(draft.brand)
+            updated.brand = brand.isEmpty ? nil : brand
+            updated.category = draft.category
+            updated.listAttestedComplete = draft.listAttestedComplete
+            preparedProduct = updated
+            coverage = original.ingredients.allSatisfy { $0.mapping == .confirmed } ? "complete" : "partial"
+            matchingNote = "Reusing the existing ingredient review."
+            return
+        }
+        let productID = self.productID
         let preparedBrand = ManualProductDraft.preparedPublic(draft.brand)
         isResolving = true
         matchingNote = nil
@@ -184,7 +208,7 @@ struct ManualProductEntryView: View {
                     productID: productID.uuidString,
                     persist: false,
                     sourceType: "manual",
-                    ai: true,
+                    ai: original == nil,
                     format: "analysis-input",
                     listStatus: "complete"
                 )
@@ -240,16 +264,16 @@ struct ManualProductEntryView: View {
         }
     }
 
-    private func save(_ original: ManualProduct) {
+    private func save(_ reviewed: ManualProduct) {
         guard !isSaving && !isResolving else { return }
-        var product = original
+        var product = reviewed
         product.listAttestedComplete = draft.listAttestedComplete
         saveError = nil
         isSaving = true
         Task {
             defer { isSaving = false }
             let persist: (() async throws -> IngredientResolveResponse)?
-            if Auth.auth().currentUser != nil {
+            if original?.rawIngredientList != product.rawIngredientList && Auth.auth().currentUser != nil {
                 persist = {
                     let texts = product.ingredients.map(\.originalText)
                     return try await api.resolveIngredients(
@@ -257,7 +281,7 @@ struct ManualProductEntryView: View {
                         productID: product.id.uuidString,
                         persist: true,
                         sourceType: "manual",
-                        ai: true,
+                        ai: original == nil,
                         format: "analysis-input",
                         listStatus: "complete"
                     )
@@ -271,7 +295,13 @@ struct ManualProductEntryView: View {
             coverage = result.coverage
             matchingNote = result.note
             saveError = result.error
-            if result.shouldDismiss { dismiss() }
+            if result.shouldDismiss {
+                let library = LibraryStore.shared
+                if library.canModify && library.contains(result.product.libraryDetail) {
+                    await library.replaceSaved(result.product.libraryDetail)
+                }
+                dismiss()
+            }
         }
     }
 
