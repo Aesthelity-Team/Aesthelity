@@ -9,7 +9,7 @@ extension Notification.Name {
 struct NotificationPreferences: Codable, Equatable {
     var amRoutineReminder = true
     var pmRoutineReminder = true
-    var scanAlertsEnabled = false
+    var scanAlertsEnabled = true
     var weeklySkinReportEnabled = true
 }
 
@@ -29,10 +29,6 @@ enum RoutineReminderPolicy {
     @MainActor
     static func currentPreferences() -> NotificationPreferences {
         NotificationPreferencesStore().load(for: FirebaseAuthService.shared.userId) ?? NotificationPreferences()
-    }
-
-    static func settingsOffNote(for period: RoutinePeriod) -> String {
-        "\(period == .am ? "Morning" : "Evening") routine reminders are turned off in Settings, so no routine of that time of day will send reminders."
     }
 }
 

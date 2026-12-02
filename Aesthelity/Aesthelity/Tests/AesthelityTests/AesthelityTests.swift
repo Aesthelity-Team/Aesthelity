@@ -370,7 +370,7 @@ struct AesthelityTests {
         #expect(settings.concerns == "Acne, Redness, Dullness")
         #expect(settings.amRoutineReminder == true)
         #expect(settings.pmRoutineReminder == true)
-        #expect(settings.scanAlertsEnabled == false)
+        #expect(settings.scanAlertsEnabled == true)
         #expect(settings.weeklySkinReportEnabled == true)
         #expect(settings.showsTabBar == false)
         #expect(settings.selectedTab == 4)

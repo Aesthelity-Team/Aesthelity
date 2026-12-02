@@ -37,7 +37,7 @@ struct SettingsPrivacyTests {
     @Test func preferencesAreKeptSeparatelyPerAccount() {
         let (store, _) = makeStore()
         var first = NotificationPreferences()
-        first.scanAlertsEnabled = true
+        first.scanAlertsEnabled = false
         store.save(first, for: "user-a")
         #expect(store.load(for: "user-b") == nil)
         #expect(store.load(for: nil) == nil)

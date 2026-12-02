@@ -83,7 +83,6 @@ struct CreateRoutineStepBuilderTests {
         #expect(view.showReorderSheet == false)
         #expect(view.showCustomStepSheet == false)
         #expect(view.showScheduleSheet == false)
-        #expect(view.showNotificationSheet == false)
         #expect(view.customStepTitle.isEmpty)
         #expect(view.customStepCategory.isEmpty)
     }

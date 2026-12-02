@@ -28,8 +28,6 @@ public struct ProfileView: View {
     public var onSignOut: (() -> Void)?
     
     // MARK: - Local State
-    @State private var clashAlertsEnabled: Bool = true
-    @State private var routineRemindersEnabled: Bool = true
     @State public var showSettings: Bool = false
     @ObservedObject private var authService = FirebaseAuthService.shared
     private let syncService = FirestoreSyncService.shared
@@ -120,29 +118,7 @@ public struct ProfileView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Constants.semanticSurfaceBase)
             .accessibilityIdentifier("profile-summary-scroll")
-            .onAppear { loadRoutineReminders() }
-            .onReceive(NotificationCenter.default.publisher(for: .notificationPreferencesRestored)) { _ in
-                loadRoutineReminders()
-            }
-            .onChange(of: routineRemindersEnabled) { _, newValue in saveRoutineReminders(newValue) }
         }
-    }
-
-    // MARK: - Routine reminders (shared with the AM and PM reminder switches in Settings)
-
-    /// On when either the morning or the evening reminder is on.
-    private func loadRoutineReminders() {
-        let preferences = RoutineReminderPolicy.currentPreferences()
-        routineRemindersEnabled = preferences.amRoutineReminder || preferences.pmRoutineReminder
-    }
-
-    /// Turning this switch off turns off both reminders; turning it on turns both on.
-    private func saveRoutineReminders(_ isOn: Bool) {
-        var preferences = RoutineReminderPolicy.currentPreferences()
-        guard (preferences.amRoutineReminder || preferences.pmRoutineReminder) != isOn else { return }
-        preferences.amRoutineReminder = isOn
-        preferences.pmRoutineReminder = isOn
-        NotificationPreferencesStore().save(preferences, for: authService.userId)
     }
     
     // MARK: - 1. Title Header
@@ -447,63 +423,29 @@ public struct ProfileView: View {
             }
             
             VStack(spacing: 0) {
-                preferenceToggleRow(
-                    title: "Ingredient Clash Alerts",
-                    subtitle: "Instant warnings when combining conflicting actives",
-                    icon: "exclamationmark.triangle.fill",
-                    isOn: $clashAlertsEnabled
-                )
-                
-                Divider()
-                    .padding(.leading, 54)
-                    .overlay(Constants.semanticLineHairline)
-                
-                preferenceToggleRow(
-                    title: "Routine Reminders",
-                    subtitle: "AM & PM notifications to stay consistent",
-                    icon: "bell.badge.fill",
-                    isOn: $routineRemindersEnabled
-                )
+                // All reminder and alert choices live in Settings → Notifications
+                preferenceLinkRow(
+                    title: "Notifications",
+                    subtitle: "Routine reminders, ingredient clash alerts & weekly report",
+                    icon: "bell.badge.fill"
+                ) {
+                    showSettings = true
+                    onOpenSettings?()
+                }
+                .accessibilityIdentifier("profile.notifications")
                 
                 Divider()
                     .padding(.leading, 54)
                     .overlay(Constants.semanticLineHairline)
                 
                 // Startup & Auth Screens Preview Row
-                Button(action: {
+                preferenceLinkRow(
+                    title: "Startup & Auth Screens",
+                    subtitle: "Review welcome, concerns, and sign-in states",
+                    icon: "sparkles"
+                ) {
                     onOpenStartup?()
-                }) {
-                    HStack(spacing: 14) {
-                        ZStack {
-                            Circle()
-                                .fill(Constants.semanticSurfaceSubtle)
-                                .frame(width: 36, height: 36)
-                            
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Constants.semanticInkAccent)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Startup & Auth Screens")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Constants.semanticInkPrimary)
-                            
-                            Text("Review welcome, concerns, and sign-in states")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(Constants.semanticInkSecondary)
-                        }
-                        
-                        Spacer()
-                        
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Constants.semanticLineHairline)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
                 }
-                .buttonStyle(.plain)
             }
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -512,6 +454,47 @@ public struct ProfileView: View {
                     .stroke(Constants.semanticLineHairline, lineWidth: 1)
             )
         }
+    }
+    
+    private func preferenceLinkRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Constants.semanticSurfaceSubtle)
+                        .frame(width: 36, height: 36)
+
+                    Image(systemName: icon)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkPrimary)
+
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(Constants.semanticInkSecondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Constants.semanticLineHairline)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
     
     // MARK: - 8. Sign Out Section
@@ -545,43 +528,6 @@ public struct ProfileView: View {
                 onOpenStartup?()
             }
         }
-    }
-    
-    private func preferenceToggleRow(
-        title: String,
-        subtitle: String,
-        icon: String,
-        isOn: Binding<Bool>
-    ) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Constants.semanticSurfaceSubtle)
-                    .frame(width: 36, height: 36)
-                
-                Image(systemName: icon)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Constants.semanticInkAccent)
-            }
-            
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Constants.semanticInkPrimary)
-                
-                Text(subtitle)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(Constants.semanticInkSecondary)
-            }
-            
-            Spacer()
-            
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(Constants.semanticInkAccent)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
     }
 }
 

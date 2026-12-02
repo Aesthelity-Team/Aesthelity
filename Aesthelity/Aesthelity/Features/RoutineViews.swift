@@ -378,19 +378,19 @@ public struct RoutineNotificationSettingsView: View {
     public var onBack: () -> Void
     public var onPreview: () -> Void
     public var onSave: () -> Void
-    /// Shown above the switches when Settings has turned reminders off for this routine's time of day.
-    public var settingsNote: String?
+    /// Header text, usually the routine's name.
+    public var title: String
     
     public init(
+        title: String = "Routine notifications",
         pushRemindersEnabled: Binding<Bool>,
         leadTime: Binding<NotificationLeadTime>,
         quietHoursEnabled: Binding<Bool>,
-        settingsNote: String? = nil,
         onBack: @escaping () -> Void,
         onPreview: @escaping () -> Void,
         onSave: @escaping () -> Void
     ) {
-        self.settingsNote = settingsNote
+        self.title = title
         self._pushRemindersEnabled = pushRemindersEnabled
         self._leadTime = leadTime
         self._quietHoursEnabled = quietHoursEnabled
@@ -407,7 +407,7 @@ public struct RoutineNotificationSettingsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                        Text("Builder")
+                        Text("Settings")
                             .font(.system(size: 15, weight: .medium))
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
@@ -415,9 +415,10 @@ public struct RoutineNotificationSettingsView: View {
                 
                 Spacer()
                 
-                Text("Routine notifications")
+                Text(title)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color(hex: "#1A1628"))
+                    .lineLimit(1)
                 
                 Spacer()
                 
@@ -430,17 +431,6 @@ public struct RoutineNotificationSettingsView: View {
             
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
-                    if let settingsNote {
-                        Text(settingsNote)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(hex: "#625478"))
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color(hex: "#EFEBF5"))
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .accessibilityIdentifier("routine-notifications-settings-note")
-                    }
-
                     // Push Reminders Toggle
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {

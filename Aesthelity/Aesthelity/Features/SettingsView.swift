@@ -104,7 +104,7 @@ public struct SettingsView: View {
         concerns: String = "Acne, Redness, Dullness",
         amRoutineReminder: Bool = true,
         pmRoutineReminder: Bool = true,
-        scanAlertsEnabled: Bool = false,
+        scanAlertsEnabled: Bool = true,
         weeklySkinReportEnabled: Bool = true,
         showsTabBar: Bool = false,
         selectedTab: Int = 4,
@@ -303,70 +303,15 @@ public struct SettingsView: View {
     
     // MARK: - 4. Notifications Section
     private var notificationsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Notifications")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Constants.semanticInkBrand)
-            
-            VStack(spacing: 10) {
-                notificationCardRow(
-                    title: "AM Routine Reminder",
-                    subtitle: "7:00 AM daily",
-                    isOn: $amRoutineReminder
-                )
-                
-                notificationCardRow(
-                    title: "PM Routine Reminder",
-                    subtitle: "9:00 PM daily",
-                    isOn: $pmRoutineReminder
-                )
-                
-                notificationCardRow(
-                    title: "Scan Alerts",
-                    subtitle: "New ingredient conflicts",
-                    isOn: $scanAlertsEnabled
-                )
-                
-                notificationCardRow(
-                    title: "Weekly Skin Report",
-                    subtitle: "Every Sunday",
-                    isOn: $weeklySkinReportEnabled
-                )
+        NotificationSettingsSection(preferences: Binding(
+            get: { currentPreferences },
+            set: { newValue in
+                amRoutineReminder = newValue.amRoutineReminder
+                pmRoutineReminder = newValue.pmRoutineReminder
+                scanAlertsEnabled = newValue.scanAlertsEnabled
+                weeklySkinReportEnabled = newValue.weeklySkinReportEnabled
             }
-        }
-    }
-    
-    private func notificationCardRow(
-        title: String,
-        subtitle: String,
-        isOn: Binding<Bool>
-    ) -> some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Constants.semanticInkBrand)
-                
-                Text(subtitle)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(Constants.semanticInkAccent)
-            }
-            
-            Spacer()
-            
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(AesthelityPillToggleStyle())
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
-        .background(Constants.semanticSurfaceRaised)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(cardBorderColor, lineWidth: 1.2)
-        )
+        ))
     }
     
     // MARK: - 5. Privacy & Data Section
@@ -584,6 +529,251 @@ public struct SettingsView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Notifications (shared by Settings and the routine editors)
+
+/// Every reminder and alert switch in one place. Shown inside Settings, and in a sheet
+/// opened from the bottom of each routine editor.
+struct NotificationSettingsSection: View {
+    @Binding var preferences: NotificationPreferences
+    @ObservedObject private var routineStore = RoutineStore.shared
+    @State private var routineBeingEdited: RoutineRecord?
+    @State private var showingReminderSaveError = false
+    
+    private let cardBorderColor = Color(red: 0.49, green: 0.52, blue: 0.72)
+    
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Notifications")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Constants.semanticInkBrand)
+            
+            VStack(spacing: 10) {
+                routineRemindersCard(
+                    period: .am,
+                    title: "Morning Routine Reminders",
+                    isOn: $preferences.amRoutineReminder
+                )
+                
+                routineRemindersCard(
+                    period: .pm,
+                    title: "Evening Routine Reminders",
+                    isOn: $preferences.pmRoutineReminder
+                )
+                
+                notificationCardRow(
+                    title: "Ingredient Clash Alerts",
+                    subtitle: "When a scanned product or routine combines conflicting actives",
+                    isOn: $preferences.scanAlertsEnabled
+                )
+                
+                notificationCardRow(
+                    title: "Weekly Skin Report",
+                    subtitle: "Every Sunday",
+                    isOn: $preferences.weeklySkinReportEnabled
+                )
+            }
+        }
+        .sheet(item: $routineBeingEdited) { routine in
+            RoutineReminderSheet(routine: routine) { updated in
+                routineBeingEdited = nil
+                guard let updated else { return }
+                do {
+                    try routineStore.update(updated)
+                } catch {
+                    showingReminderSaveError = true
+                }
+            }
+        }
+        .alert("Couldn't save reminder", isPresented: $showingReminderSaveError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your reminder change for this routine wasn't saved. Please try again.")
+        }
+    }
+    
+    /// The morning or evening switch, with that time of day's routines listed underneath while it is on.
+    /// Each routine row opens that routine's own reminder choices.
+    private func routineRemindersCard(
+        period: RoutinePeriod,
+        title: String,
+        isOn: Binding<Bool>
+    ) -> some View {
+        let routines = routineStore.routines.filter { $0.period == period }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkBrand)
+                    
+                    Text(isOn.wrappedValue ? "Choose which routines remind you" : "No \(period == .am ? "morning" : "evening") routine will remind you")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                }
+                
+                Spacer()
+                
+                Toggle(title, isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(AesthelityPillToggleStyle())
+            }
+            
+            if isOn.wrappedValue {
+                if routines.isEmpty {
+                    Text("You don't have any \(period == .am ? "morning" : "evening") routines yet.")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                } else {
+                    ForEach(routines) { routine in
+                        Rectangle()
+                            .fill(cardBorderColor.opacity(0.4))
+                            .frame(height: 1)
+                        routineReminderRow(routine)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Constants.semanticSurfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(cardBorderColor, lineWidth: 1.2)
+        )
+        .animation(.easeInOut(duration: 0.2), value: isOn.wrappedValue)
+    }
+    
+    private func routineReminderRow(_ routine: RoutineRecord) -> some View {
+        Button(action: { routineBeingEdited = routine }) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(routine.name)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkBrand)
+                    
+                    Text(routine.pushRemindersEnabled ? "\(routine.leadTime.rawValue) · \(routine.reminderTime)" : "Off")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                }
+                
+                Spacer()
+                
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkAccent)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("settings.routineReminder.\(routine.name)")
+    }
+    
+    private func notificationCardRow(
+        title: String,
+        subtitle: String,
+        isOn: Binding<Bool>
+    ) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkBrand)
+                
+                Text(subtitle)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Constants.semanticInkAccent)
+            }
+            
+            Spacer()
+            
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(AesthelityPillToggleStyle())
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(Constants.semanticSurfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(cardBorderColor, lineWidth: 1.2)
+        )
+    }
+}
+
+/// Notification settings opened from a routine editor. Changes are saved straight away,
+/// the same as in Settings, and closing the sheet returns to the unsaved routine edits.
+struct NotificationSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var preferences = RoutineReminderPolicy.currentPreferences()
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button(action: { dismiss() }) {
+                    Text("Done")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkBrand)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("notification-settings-done")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            
+            ScrollView(.vertical, showsIndicators: false) {
+                NotificationSettingsSection(preferences: $preferences)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+            }
+        }
+        .background(Constants.semanticSurfaceBase)
+        .onChange(of: preferences) { _, newValue in
+            NotificationPreferencesStore().save(newValue, for: FirebaseAuthService.shared.userId)
+        }
+    }
+}
+
+// MARK: - Routine Reminder Sheet
+
+/// Edits one routine's own reminder choices from Settings. Hands back the changed routine
+/// on save, or nil when the person goes back without saving.
+private struct RoutineReminderSheet: View {
+    @State private var routine: RoutineRecord
+    @State private var showPreview = false
+    let onDone: (RoutineRecord?) -> Void
+    
+    init(routine: RoutineRecord, onDone: @escaping (RoutineRecord?) -> Void) {
+        self._routine = State(initialValue: routine)
+        self.onDone = onDone
+    }
+    
+    var body: some View {
+        RoutineNotificationSettingsView(
+            title: routine.name,
+            pushRemindersEnabled: $routine.pushRemindersEnabled,
+            leadTime: $routine.leadTime,
+            quietHoursEnabled: $routine.quietHoursEnabled,
+            onBack: { onDone(nil) },
+            onPreview: { showPreview = true },
+            onSave: { onDone(routine) }
+        )
+        .fullScreenCover(isPresented: $showPreview) {
+            RoutineNotificationPreviewView(
+                routineName: routine.name,
+                reminderTime: routine.reminderTime,
+                onDismiss: { showPreview = false }
+            )
+        }
     }
 }
 

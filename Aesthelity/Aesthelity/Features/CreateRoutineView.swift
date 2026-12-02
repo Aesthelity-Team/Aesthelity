@@ -29,7 +29,6 @@ public final class CreateRoutineViewModel: ObservableObject {
     
     // Navigation sheets
     @Published public var showScheduleSheet: Bool
-    @Published public var showNotificationSheet: Bool
     @Published public var showAddProductSheet: Bool
     @Published public var showReorderSheet: Bool
     @Published public var showCustomStepSheet: Bool
@@ -46,14 +45,14 @@ public final class CreateRoutineViewModel: ObservableObject {
         frequency: RoutineFrequency = .everyDay,
         reminderTime: String = "7:00 AM",
         activeDays: Set<RoutineWeekday> = [.mon, .wed, .fri],
-        pushRemindersEnabled: Bool = false,
+        // On by default so a new routine follows the Morning/Evening switch in Settings → Notifications.
+        pushRemindersEnabled: Bool = true,
         leadTime: NotificationLeadTime = .atTime,
         quietHoursEnabled: Bool = true,
         showErrorBanner: Bool = false,
         hasAttemptedSave: Bool = false,
         showStepLimitWarning: Bool = false,
         showScheduleSheet: Bool = false,
-        showNotificationSheet: Bool = false,
         showAddProductSheet: Bool = false,
         showReorderSheet: Bool = false,
         showCustomStepSheet: Bool = false,
@@ -74,7 +73,6 @@ public final class CreateRoutineViewModel: ObservableObject {
         self.hasAttemptedSave = hasAttemptedSave
         self.showStepLimitWarning = showStepLimitWarning
         self.showScheduleSheet = showScheduleSheet
-        self.showNotificationSheet = showNotificationSheet
         self.showAddProductSheet = showAddProductSheet
         self.showReorderSheet = showReorderSheet
         self.showCustomStepSheet = showCustomStepSheet
@@ -130,7 +128,6 @@ public struct CreateRoutineView: View {
     
     public let viewModel: CreateRoutineViewModel
     @ObservedObject private var observedViewModel: CreateRoutineViewModel
-    @State private var showNotificationPreview = false
     
     public var routineName: String {
         get { viewModel.routineName }
@@ -193,10 +190,6 @@ public struct CreateRoutineView: View {
     public var showScheduleSheet: Bool {
         get { viewModel.showScheduleSheet }
         nonmutating set { viewModel.showScheduleSheet = newValue }
-    }
-    public var showNotificationSheet: Bool {
-        get { viewModel.showNotificationSheet }
-        nonmutating set { viewModel.showNotificationSheet = newValue }
     }
     public var showAddProductSheet: Bool {
         get { viewModel.showAddProductSheet }
@@ -309,7 +302,7 @@ public struct CreateRoutineView: View {
                     // Steps Section (Empty state, step list, quick suggestions, and add buttons)
                     stepsSection
                     
-                    // Settings Navigation Rows (Schedule & Notifications)
+                    // Schedule row
                     settingsNavigationSection
                     
                     if hasAttemptedSave && !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
@@ -318,6 +311,9 @@ public struct CreateRoutineView: View {
                     }
                     // Save Button
                     saveButton
+
+                    // Reminders and alerts (Settings → Notifications)
+                    NotificationSettingsLink()
                 }
                 .padding(20)
             }
@@ -331,25 +327,6 @@ public struct CreateRoutineView: View {
                 onBack: { showScheduleSheet = false },
                 onSave: { showScheduleSheet = false }
             )
-        }
-        .sheet(isPresented: $observedViewModel.showNotificationSheet) {
-            RoutineNotificationSettingsView(
-                pushRemindersEnabled: $observedViewModel.pushRemindersEnabled,
-                leadTime: $observedViewModel.leadTime,
-                quietHoursEnabled: $observedViewModel.quietHoursEnabled,
-                settingsNote: RoutineReminderPolicy.settingsAllow(selectedPeriod, preferences: RoutineReminderPolicy.currentPreferences())
-                    ? nil : RoutineReminderPolicy.settingsOffNote(for: selectedPeriod),
-                onBack: { showNotificationSheet = false },
-                onPreview: { showNotificationPreview = true },
-                onSave: { showNotificationSheet = false }
-            )
-            .fullScreenCover(isPresented: $showNotificationPreview) {
-                RoutineNotificationPreviewView(
-                    routineName: routineName.isEmpty ? "Your routine" : routineName,
-                    reminderTime: reminderTime,
-                    onDismiss: { showNotificationPreview = false }
-                )
-            }
         }
         .sheet(isPresented: $observedViewModel.showAddProductSheet) {
             RoutineProductPicker(steps: steps) { step in
@@ -782,41 +759,6 @@ public struct CreateRoutineView: View {
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
                         Text(frequency.rawValue + " · " + reminderTime)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(hex: "#625478"))
-                    }
-                    
-                    Spacer()
-                    
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#625478"))
-                }
-                .padding(14)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            
-            // Notifications row
-            Button(action: { showNotificationSheet = true }) {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(Color(hex: "#DFD8F5"))
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Color(hex: "#50578F"))
-                    }
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Notifications")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#1A1628"))
-                        
-                        Text(!RoutineReminderPolicy.settingsAllow(selectedPeriod, preferences: RoutineReminderPolicy.currentPreferences()) ? "Off in Settings"
-                             : (pushRemindersEnabled ? "\(leadTime.rawValue) (\(reminderTime))" : "Off"))
                             .font(.system(size: 13))
                             .foregroundStyle(Color(hex: "#625478"))
                     }
