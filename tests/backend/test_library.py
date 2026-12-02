@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from Backend.analysis_api import AnalysisHTTPServer  # noqa: E402
+from Backend.library_store import MAX_LIBRARY_RECORDS  # noqa: E402
 
 
 class _Doc:
@@ -410,20 +411,30 @@ class LibraryHTTPTests(unittest.TestCase):
             )[0],
             400,
         )
-        # Invalid ingredientListStatus, spf, ingredients, whitespace ID
+        # Invalid ingredientListStatus, sourceType (including unhashable values),
+        # spf, ingredients, whitespace ID
         for bad_data in (
+            {"name": "X", "sourceType": ["catalog"]},
+            {"name": "X", "sourceType": {"kind": "catalog"}},
+            {"name": "X", "sourceType": 123},
+            {"name": "X", "sourceType": "invalid"},
             {"name": "X", "ingredientListStatus": "unknown_status"},
+            {"name": "X", "ingredientListStatus": ["complete"]},
+            {"name": "X", "ingredientListStatus": {"status": "complete"}},
+            {"name": "X", "ingredient_list_status": ["partial"]},
+            {"name": "X", "ingredientListStatus": "complete", "ingredient_list_status": "partial"},
             {"name": "X", "spf": True},
             {"name": "X", "spf": -5},
             {"name": "X", "ingredients": [""]},
             {"productID": "   ", "name": "X"},
         ):
-            status, _ = self.request(
+            status, body = self.request(
                 "PUT",
                 product_id="cleanser_gel",
                 data={"contractVersion": 1, "data": bad_data},
             )
             self.assertEqual(status, 400)
+            self.assertEqual(body["error"]["code"], "INVALID_REQUEST")
 
         # Unsupported collection-level DELETE and item-level POST
         self.assertEqual(self.request("DELETE")[0], 405)
@@ -431,6 +442,74 @@ class LibraryHTTPTests(unittest.TestCase):
             self.request("POST", product_id="cleanser_gel", data=self._catalog_payload("cleanser_gel"))[0],
             405,
         )
+
+    def test_library_cap_enforced_and_listing_and_duplicates_complete(self):
+        self.assertEqual(MAX_LIBRARY_RECORDS, 500)
+        for idx in range(MAX_LIBRARY_RECORDS):
+            pid = f"product_{idx:03d}"
+            self.db.rows[("users", "alice", "library", pid)] = {
+                "ownerUID": "alice",
+                "productID": pid,
+                "data": {
+                    "productID": pid,
+                    "sourceType": "catalog",
+                    "productPath": f"products/{pid}",
+                    "catalogID": pid,
+                    "name": f"Product {idx}",
+                },
+                "savedAt": f"2026-12-01T00:{idx // 60:02d}:{idx % 60:02d}+00:00",
+                "updatedAt": "2026-12-01T00:00:00+00:00",
+            }
+
+        # All 500 records are returned by GET
+        status, listed = self.request("GET")
+        self.assertEqual(status, 200)
+        self.assertEqual(listed["count"], MAX_LIBRARY_RECORDS)
+
+        # Adding a 501st new product via POST or PUT is rejected with 400 LIBRARY_LIMIT_EXCEEDED
+        new_payload = self._catalog_payload("product_500", name="Product 500")
+        status, post_over = self.request("POST", data=new_payload)
+        self.assertEqual(status, 400)
+        self.assertEqual(post_over["error"]["code"], "LIBRARY_LIMIT_EXCEEDED")
+
+        status, put_over = self.request("PUT", product_id="product_500", data=new_payload)
+        self.assertEqual(status, 400)
+        self.assertEqual(put_over["error"]["code"], "LIBRARY_LIMIT_EXCEEDED")
+
+        # Duplicate detection still runs across all 500 records
+        dup_payload = self._catalog_payload("product_499", name="Product 499")
+        status, post_dup = self.request("POST", data=dup_payload)
+        self.assertEqual(status, 409)
+        self.assertEqual(post_dup["error"]["code"], "ALREADY_SAVED")
+
+        cross_id_dup = {
+            "contractVersion": 1,
+            "data": {
+                "productID": "alias_499",
+                "sourceType": "catalog",
+                "productPath": "products/product_499",
+                "name": "Product 499",
+            },
+        }
+        status, put_dup = self.request("PUT", product_id="alias_499", data=cross_id_dup)
+        self.assertEqual(status, 409)
+        self.assertEqual(put_dup["error"]["code"], "ALREADY_SAVED")
+
+        # Idempotent PUT update on an existing record still succeeds at the cap
+        status, updated = self.request(
+            "PUT",
+            product_id="product_499",
+            data=self._catalog_payload("product_499", notes="Updated at cap"),
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(updated["alreadySaved"])
+        self.assertFalse(updated["created"])
+
+        # Removing one item frees space for a new save
+        self.assertEqual(self.request("DELETE", product_id="product_000")[0], 200)
+        status, created = self.request("POST", data=new_payload)
+        self.assertEqual(status, 201)
+        self.assertTrue(created["created"])
 
     def test_database_failure_returns_sanitized_503(self):
         def fail(_name):

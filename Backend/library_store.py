@@ -3,7 +3,8 @@
 Stores saved products at ``users/{uid}/library/{productID}`` via Firebase Admin
 SDK. All operations require a verified Firebase ID token whose ``uid`` matches
 the route owner. Duplicate entries for the same product are prevented across
-both document IDs and referenced ``productPath`` / ``catalogID`` identifiers.
+both document IDs and referenced ``productPath`` / ``catalogID`` identifiers,
+and each user's library is capped at ``MAX_LIBRARY_RECORDS`` (500) saved items.
 """
 
 from __future__ import annotations
@@ -128,7 +129,7 @@ def validate_library_data(
             "Conflicting productPath values in library item.",
         )
     if source_type is not None:
-        if source_type not in ALLOWED_SOURCE_TYPES:
+        if not isinstance(source_type, str) or source_type not in ALLOWED_SOURCE_TYPES:
             raise PrivateDataError(
                 400,
                 "INVALID_REQUEST",
@@ -144,14 +145,24 @@ def validate_library_data(
                     "productPath does not match sourceType.",
                 )
 
-    list_status = data.get("ingredientListStatus")
-    if list_status is None:
-        list_status = data.get("ingredient_list_status")
-    if list_status is not None and list_status not in ALLOWED_LIST_STATUSES:
+    for status_key in ("ingredientListStatus", "ingredient_list_status"):
+        if status_key in data and data[status_key] is not None:
+            status_val = data[status_key]
+            if not isinstance(status_val, str) or status_val not in ALLOWED_LIST_STATUSES:
+                raise PrivateDataError(
+                    400,
+                    "INVALID_REQUEST",
+                    "ingredientListStatus must be complete, partial, or unavailable.",
+                )
+    if (
+        data.get("ingredientListStatus") is not None
+        and data.get("ingredient_list_status") is not None
+        and data["ingredientListStatus"] != data["ingredient_list_status"]
+    ):
         raise PrivateDataError(
             400,
             "INVALID_REQUEST",
-            "ingredientListStatus must be complete, partial, or unavailable.",
+            "Conflicting ingredientListStatus values in library item.",
         )
 
     if "ingredients" in data and data["ingredients"] is not None:
@@ -275,15 +286,14 @@ def _run_in_transaction(db: Any, callback: Callable[[Any | None], Any]) -> Any:
 
 
 def _list_docs(collection: Any, transaction: Any | None) -> list[Any]:
-    query = collection.limit(MAX_LIBRARY_RECORDS)
     if transaction is not None:
-        getter = getattr(query, "get", None)
+        getter = getattr(collection, "get", None)
         if callable(getter):
             try:
                 return list(getter(transaction=transaction))
             except TypeError:
                 pass
-    return list(query.stream())
+    return list(collection.stream())
 
 
 def _get_doc(ref: Any, transaction: Any | None) -> Any:
@@ -428,7 +438,7 @@ class LibraryStore:
 
         records = [
             _public_record(doc.id, doc.to_dict())
-            for doc in collection.limit(MAX_LIBRARY_RECORDS).stream()
+            for doc in collection.stream()
         ]
         filtered = [
             record
@@ -479,6 +489,12 @@ class LibraryStore:
                     "ALREADY_SAVED",
                     "This product is already saved in your library.",
                 )
+            if len(existing_docs) >= MAX_LIBRARY_RECORDS:
+                raise PrivateDataError(
+                    400,
+                    "LIBRARY_LIMIT_EXCEEDED",
+                    f"Library cannot exceed {MAX_LIBRARY_RECORDS} saved products.",
+                )
             now = datetime.now(timezone.utc).isoformat()
             stored = {
                 "ownerUID": actor,
@@ -521,8 +537,15 @@ class LibraryStore:
                 )
 
             existing_snapshot = _get_doc(ref, transaction)
+            is_existing = bool(existing_snapshot.exists or same_id_exists)
+            if not is_existing and len(existing_docs) >= MAX_LIBRARY_RECORDS:
+                raise PrivateDataError(
+                    400,
+                    "LIBRARY_LIMIT_EXCEEDED",
+                    f"Library cannot exceed {MAX_LIBRARY_RECORDS} saved products.",
+                )
             now = datetime.now(timezone.utc).isoformat()
-            if existing_snapshot.exists or same_id_exists:
+            if is_existing:
                 existing_raw = existing_snapshot.to_dict() or {}
                 saved_at = existing_raw.get("savedAt") or existing_raw.get("updatedAt") or now
                 already_saved = True
