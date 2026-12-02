@@ -48,6 +48,7 @@ from Backend.agent.explanations import (
     subset_for_product,
 )
 from Backend.agent.allergens import flag_recorded_allergens
+from Backend.agent.ai_normalization import load_backend_env
 from Backend.agent.manager import AgentTeam
 from Backend.agent.matching import (
     AnthropicBestGuessProvider,
@@ -1252,6 +1253,7 @@ class AnalysisHTTPServer(ThreadingHTTPServer):
 
 
 def main() -> None:
+    load_backend_env()
     project_id = os.environ.get("FIREBASE_PROJECT_ID", "aesthelity-2026")
     database_id = os.environ.get("FIRESTORE_DATABASE_ID", "ogdb")
     host = os.environ.get("AESTHELITY_API_HOST", "127.0.0.1")

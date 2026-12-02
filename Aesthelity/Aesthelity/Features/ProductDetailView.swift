@@ -20,6 +20,8 @@ public struct ProductDetailView: View {
     public var onBack: (() -> Void)?
     public var onSelectTab: ((Int) -> Void)?
     
+    @ObservedObject private var library = LibraryStore.shared
+    @ObservedObject private var libraryAuth = FirebaseAuthService.shared
     @State private var isSaved: Bool
     @State private var isAvoided: Bool
     @State private var showAddToRoutineSheet: Bool = false
@@ -241,6 +243,7 @@ public struct ProductDetailView: View {
                     .background(Constants.semanticSurfaceCanvas)
             }
         }
+        .task(id: libraryAuth.apiSessionRevision) { await library.reload() }
         .sheet(isPresented: $showAddToRoutineSheet) {
             detailAddToRoutineSheet
         }
@@ -278,6 +281,9 @@ public struct ProductDetailView: View {
                     .padding(.bottom, 22)
                     
                     // Action Buttons: "Save product", "Avoid", and "Add to routine"
+                    if let message = library.message {
+                        Text(message).foregroundStyle(.red).padding(.horizontal, 20)
+                    }
                     actionButtonsSection
                         .padding(.horizontal, 20)
                         .padding(.bottom, 20)
@@ -345,11 +351,10 @@ public struct ProductDetailView: View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
                 // Save Product Button (BrandPill)
-                BrandPillButton(isSaved ? "Saved" : "Save product") {
-                    withAnimation(.easeInOut(duration: 0.15)) {
-                        isSaved.toggle()
-                    }
+                BrandPillButton(library.contains(product) ? "Remove saved product" : "Save product") {
+                    Task { await library.toggle(product) }
                 }
+                .disabled(library.busy)
                 .accessibilityIdentifier("detail.saveButton")
                 
                 // Avoid Button (Secondary / Destructive)
