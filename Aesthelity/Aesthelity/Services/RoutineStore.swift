@@ -143,7 +143,7 @@ public final class RoutineStore: ObservableObject {
         }
         let firstSamePeriod = reordered.firstIndex(where: { $0.period == chosen.period }) ?? reordered.count
         reordered.insert(chosen, at: firstSamePeriod)
-        try persist(routines: reordered)
+        try persistStatusChange(reordered)
     }
 
     /// Leaves a time of day with no current routine (for someone who has none that morning or evening).
@@ -152,7 +152,17 @@ public final class RoutineStore: ObservableObject {
         for position in updated.indices where updated[position].period == period {
             updated[position].status = .paused
         }
+        try persistStatusChange(updated)
+    }
+
+    /// Saves locally, then uploads only the routines whose status changed. Only one routine per
+    /// time of day stays active, so the status alone tells a restored device which one is current.
+    private func persistStatusChange(_ updated: [RoutineRecord]) throws {
+        let previousStatus = Dictionary(routines.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
         try persist(routines: updated)
+        for routine in updated where previousStatus[routine.id] != routine.status {
+            enqueueCloudSave(routine)
+        }
     }
 
     /// Saves the given list of routines to disk atomically.

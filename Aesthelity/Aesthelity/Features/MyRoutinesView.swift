@@ -14,7 +14,18 @@ public struct MyRoutinesView: View {
     @State public var showEmptyStateDemo: Bool = false
     @State public var selectedRoutineToEdit: RoutineRecord? = nil
     @State public var showCreateRoutineSheet: Bool = false
-    
+    /// Card order captured when the screen opens, so choosing a routine for Home doesn't make cards jump.
+    @State private var displayOrder: [UUID] = []
+    @State private var undoNotice: HomeRoutineChange? = nil
+
+    /// The last change to which routine Home shows, kept so it can be undone.
+    private struct HomeRoutineChange: Identifiable {
+        let id = UUID()
+        let message: String
+        let period: RoutinePeriod
+        let previousRoutineID: UUID?
+    }
+
     public var onBack: () -> Void
     
     public init(
@@ -31,11 +42,68 @@ public struct MyRoutinesView: View {
         showEmptyStateDemo ? [] : repository.routines
     }
 
-    /// One period's routines, with the current one always first.
+    /// One period's routines in the order captured on appear (current first); routines created
+    /// since then go at the end.
     private func routines(for period: RoutinePeriod) -> [RoutineRecord] {
         let all = displayedRoutines.filter { $0.period == period }
-        guard let current = repository.currentRoutine(for: period) else { return all }
-        return [current] + all.filter { $0.id != current.id }
+        return all.sorted { lhs, rhs in
+            (displayOrder.firstIndex(of: lhs.id) ?? .max) < (displayOrder.firstIndex(of: rhs.id) ?? .max)
+        }
+    }
+
+    private func captureDisplayOrder() {
+        displayOrder = [RoutinePeriod.am, .pm].flatMap { period -> [UUID] in
+            let all = repository.routines.filter { $0.period == period }
+            guard let current = repository.currentRoutine(for: period) else { return all.map(\.id) }
+            return [current.id] + all.filter { $0.id != current.id }.map(\.id)
+        }
+    }
+
+    private func periodWord(_ period: RoutinePeriod) -> String {
+        period == .am ? "morning" : "evening"
+    }
+
+    // MARK: - Choosing what Home shows
+
+    private func useOnHome(_ routine: RoutineRecord) {
+        let previous = repository.currentRoutine(for: routine.period)?.id
+        guard previous != routine.id else { return }
+        do {
+            try repository.makeCurrent(id: routine.id)
+            showUndo(
+                "Home now shows \(routine.name) each \(periodWord(routine.period)).",
+                period: routine.period,
+                previous: previous
+            )
+        } catch {}
+    }
+
+    private func showNoneOnHome(for period: RoutinePeriod) {
+        guard let previous = repository.currentRoutine(for: period)?.id else { return }
+        do {
+            try repository.clearCurrent(for: period)
+            showUndo(
+                "Home won't show \(period == .am ? "a morning" : "an evening") routine.",
+                period: period,
+                previous: previous
+            )
+        } catch {}
+    }
+
+    private func showUndo(_ message: String, period: RoutinePeriod, previous: UUID?) {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            undoNotice = HomeRoutineChange(message: message, period: period, previousRoutineID: previous)
+        }
+    }
+
+    private func undo(_ change: HomeRoutineChange) {
+        if let previous = change.previousRoutineID,
+           repository.routines.contains(where: { $0.id == previous }) {
+            try? repository.makeCurrent(id: previous)
+        } else {
+            try? repository.clearCurrent(for: change.period)
+        }
+        withAnimation(.easeInOut(duration: 0.2)) { undoNotice = nil }
     }
 
     public var body: some View {
@@ -69,6 +137,7 @@ public struct MyRoutinesView: View {
         .background(Color(hex: "#F7F3ED"))
         .onAppear {
             repository.load()
+            captureDisplayOrder()
         }
         .sheet(isPresented: $showCreateRoutineSheet) {
             CreateRoutineView(
@@ -193,15 +262,20 @@ public struct MyRoutinesView: View {
                             ForEach(periodRoutines) { routine in
                                 routineCard(routine: routine)
                             }
+
+                            homeFooter(for: period)
                         }
                     }
                 }
                 .padding(20)
                 .padding(.bottom, 80) // bottom padding for sticky button
             }
-            
+
             // Bottom Sticky Create routine button
             VStack(spacing: 0) {
+                if let notice = undoNotice {
+                    undoBanner(notice)
+                }
                 LabeledButton("Create routine", variant: .primary) {
                     showCreateRoutineSheet = true
                 }
@@ -220,10 +294,84 @@ public struct MyRoutinesView: View {
         }
     }
     
+    /// Explains what the check marks mean for this time of day, with a way to show nothing on Home.
+    private func homeFooter(for period: RoutinePeriod) -> some View {
+        let hasCurrent = repository.currentRoutine(for: period) != nil
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(hasCurrent
+                 ? "Home shows the checked routine each \(periodWord(period))."
+                 : "Home shows no \(periodWord(period)) routine. Check one to add it.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color(hex: "#625478"))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if hasCurrent {
+                Button("Show none") { showNoneOnHome(for: period) }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#50578F"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel("Show no \(periodWord(period)) routine on Home")
+                    .accessibilityIdentifier("routine-show-none-\(period.rawValue)")
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func undoBanner(_ notice: HomeRoutineChange) -> some View {
+        HStack(spacing: 12) {
+            Text(notice.message)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button("Undo") { undo(notice) }
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Color(hex: "#DFD8F5"))
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("routine-home-undo")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .background(Color(hex: "#1A1628"))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task(id: notice.id) {
+            // Hide after a few seconds unless a newer change replaced this one.
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, undoNotice?.id == notice.id else { return }
+            withAnimation(.easeInOut(duration: 0.2)) { undoNotice = nil }
+        }
+    }
+
     private func routineCard(routine: RoutineRecord) -> some View {
         let isCurrent = repository.isCurrent(routine)
         let edit = { selectedRoutineToEdit = routine }
-        return HStack(spacing: 16) {
+        return HStack(spacing: 12) {
+            // One check per time of day: picks the routine Home shows. Unchecking leaves Home with none.
+            Button {
+                withAnimation {
+                    if isCurrent {
+                        showNoneOnHome(for: routine.period)
+                    } else {
+                        useOnHome(routine)
+                    }
+                }
+            } label: {
+                Image(systemName: isCurrent ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 24))
+                    .foregroundStyle(Color(hex: isCurrent ? "#2E5224" : "#B5ABC8"))
+                    .frame(width: 32, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show \(routine.name) on Home each \(periodWord(routine.period))")
+            .accessibilityHint(isCurrent ? "Double-tap to stop showing it on Home." : "")
+            .accessibilityAddTraits(isCurrent ? .isSelected : [])
+            .accessibilityIdentifier("routine-make-current-\(routine.name)")
+
             // Period Icon container
             Button(action: edit) {
                 ZStack {
@@ -251,36 +399,15 @@ public struct MyRoutinesView: View {
                     .accessibilityIdentifier("routine-card-\(routine.name)")
 
                     if isCurrent {
-                        // Tap again to leave this time of day with no current routine.
-                        Button {
-                            withAnimation { try? repository.clearCurrent(for: routine.period) }
-                        } label: {
-                            Text("Current")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color(hex: "#2E5224"))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color(hex: "#D4EDDA"))
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Current routine. Tap to unset.")
-                        .accessibilityIdentifier("routine-unset-current-\(routine.name)")
-                    } else {
-                        // Grey pill that works as a button: jumps this routine to the top of its time of day.
-                        Button {
-                            withAnimation { try? repository.makeCurrent(id: routine.id) }
-                        } label: {
-                            Text("Make current")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Color(hex: "#50578F"))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color(hex: "#EFEBF5"))
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("routine-make-current-\(routine.name)")
+                        // Status only; the check and the section footer change it.
+                        Text("On Home")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(hex: "#2E5224"))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color(hex: "#D4EDDA"))
+                            .clipShape(Capsule())
+                            .accessibilityHidden(true)
                     }
                 }
 
@@ -311,5 +438,17 @@ public struct MyRoutinesView: View {
                 .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.03), radius: 3, x: 0, y: 2)
+        .contextMenu {
+            if isCurrent {
+                Button("Stop showing on Home", systemImage: "minus.circle") {
+                    withAnimation { showNoneOnHome(for: routine.period) }
+                }
+            } else {
+                Button("Show on Home each \(periodWord(routine.period))", systemImage: "checkmark.circle") {
+                    withAnimation { useOnHome(routine) }
+                }
+            }
+            Button("Edit", systemImage: "pencil", action: edit)
+        }
     }
 }
