@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Mapping
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -902,7 +902,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send(404, _error_body("NOT_FOUND", "Route not found."))
 
     def _private_route(self) -> bool:
-        path = urlparse(self.path).path
+        parsed_url = urlparse(self.path)
+        path = parsed_url.path
         if not (path == "/api/v1/users" or path.startswith("/api/v1/users/")):
             return False
         # Private storage NEVER inherits the fictional demo authentication bypass.
@@ -924,8 +925,11 @@ class APIHandler(BaseHTTPRequestHandler):
             store = PrivateDataStore(self.server.db)
             # Authorize before parsing a body or performing any database access.
             store.collection(uid, owner, kind)
+            is_library_create = self.command == "POST" and kind == "library" and record_id is None
+            if self.command == "POST" and not is_library_create:
+                raise PrivateDataError(405, "METHOD_NOT_ALLOWED", "Use GET, PUT, or DELETE.")
             payload = None
-            if self.command == "PUT":
+            if self.command == "PUT" or is_library_create:
                 if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
                     raise PrivateDataError(400, "INVALID_REQUEST", "JSON body required.")
                 try:
@@ -935,8 +939,10 @@ class APIHandler(BaseHTTPRequestHandler):
                     payload = json.loads(self.rfile.read(length))
                 except (ValueError, UnicodeError, RecursionError):
                     raise PrivateDataError(400, "INVALID_REQUEST", "Invalid JSON body.") from None
-            result = store.execute(uid, owner, kind, record_id, self.command, payload)
-            self._send(200, {"contractVersion": 1, **result})
+            query = parse_qs(parsed_url.query) if parsed_url.query else None
+            result = store.execute(uid, owner, kind, record_id, self.command, payload, query=query)
+            status = 201 if is_library_create else 200
+            self._send(status, {"contractVersion": 1, **result})
         except PrivateDataError as error:
             self._send(error.status, _error_body(error.code, str(error)))
         except Exception:
