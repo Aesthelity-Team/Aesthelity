@@ -38,6 +38,8 @@ public struct ProductDetailItem: Identifiable, Equatable {
     public var ingredientGuidance: String?
     public var spf: Int?
     public var routineSnapshot: RoutineProductSnapshot? = nil
+    public var savedLibraryID: String? = nil
+    var libraryID: String { savedLibraryID ?? catalogId ?? id.uuidString }
     public var catalogId: String?
     
     public var ingredientsUnavailable: Bool {
