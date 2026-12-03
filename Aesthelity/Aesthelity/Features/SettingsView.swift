@@ -94,6 +94,9 @@ public struct SettingsView: View {
     @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
     @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
+    @EnvironmentObject private var profileStore: SkinProfileStore
+    @State private var showingClearProfileAlert = false
+    @State private var showingClearProfileFailed = false
     @State private var showingDeleteAccountCopyAlert = false
     @State private var deletingAccountCopy = false
     @State private var accountCopyResult: AccountCopyResult?
@@ -188,6 +191,17 @@ public struct SettingsView: View {
             preferencesStore.save(newValue, for: authService.userId)
         }
         .signOutDialog(isPresented: $showingSignOutAlert) { onSignOut?() }
+        .alert("Clear your skin profile?", isPresented: $showingClearProfileAlert) {
+            Button("Clear", role: .destructive) { clearSkinProfile() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your skin type, concerns, ingredients to avoid and allergies from this phone. Your routines and products stay. Analyses run without them until you add them again.")
+        }
+        .alert("Couldn't clear your skin profile", isPresented: $showingClearProfileFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your skin profile is unchanged. Please try again.")
+        }
         .alert("Delete your account copy?", isPresented: $showingDeleteAccountCopyAlert) {
             Button("Delete", role: .destructive) { deleteAccountCopy() }
             Button("Cancel", role: .cancel) {}
@@ -314,9 +328,27 @@ public struct SettingsView: View {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .stroke(cardBorderColor, lineWidth: 1.2)
             )
+
+            HStack(spacing: 16) {
+                Spacer()
+                Button("Clear skin profile", role: .destructive) { showingClearProfileAlert = true }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#DC3545"))
+                    .frame(minHeight: 44)
+                    .disabled(profileStore.profile == .skipped)
+                    .accessibilityIdentifier("settings.clearSkinProfile")
+            }
         }
     }
-    
+
+    private func clearSkinProfile() {
+        do {
+            try profileStore.clear()
+        } catch {
+            showingClearProfileFailed = true
+        }
+    }
+
     // MARK: - 4. Notifications Section
     private var notificationsSection: some View {
         NotificationSettingsSection(preferences: Binding(

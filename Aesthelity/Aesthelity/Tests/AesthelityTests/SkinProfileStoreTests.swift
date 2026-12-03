@@ -25,6 +25,24 @@ struct SkinProfileStoreTests {
         }
     }
 
+    @Test func clearingRemovesPersonalDetailsButKeepsThePersonPastSetup() throws {
+        try withFile { url in
+            let store = SkinProfileStore(fileURL: url)
+            try store.save(SkinProfile(skinType: .oily, concerns: [.acneProne], setupStatus: .completed))
+
+            try store.clear()
+
+            for profile in [store.profile, SkinProfileStore(fileURL: url).profile] {
+                #expect(profile.skinType == nil)
+                #expect(profile.concerns.isEmpty)
+                #expect(profile.avoidedIngredients.isEmpty)
+                #expect(profile.ingredientAllergens == SkinProfile().ingredientAllergens)
+                // Not "not started", so signing in again doesn't bring the old profile back.
+                #expect(profile.setupStatus == .skipped)
+            }
+        }
+    }
+
     @Test func skippedProfileReloadsAsIncomplete() throws {
         try withFile { url in
             try SkinProfileStore(fileURL: url).save(.skipped)
