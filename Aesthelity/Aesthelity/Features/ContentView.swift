@@ -336,6 +336,11 @@ struct ContentView: View {
                                     routineEditorError = "Could not save your \(selectedPeriod.rawValue) routine changes. Please try again."
                                     return false
                                 }
+                            },
+                            onDelete: {
+                                guard (try? routineStore.delete(id: routine.id)) != nil else { return false }
+                                withAnimation(.easeInOut(duration: 0.2)) { showEditRoutineView = false }
+                                return true
                             }
                         )
                     } else if showCreateRoutineView || (showEditRoutineView && selectedPeriodRoutine == nil) {

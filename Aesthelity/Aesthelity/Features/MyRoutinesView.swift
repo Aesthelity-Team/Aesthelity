@@ -17,6 +17,8 @@ public struct MyRoutinesView: View {
     /// Card order captured when the screen opens, so choosing a routine for Home doesn't make cards jump.
     @State private var displayOrder: [UUID] = []
     @State private var undoNotice: HomeRoutineChange? = nil
+    @State private var routinePendingDeletion: RoutineRecord? = nil
+    @State private var showDeleteFailed = false
 
     /// The last change to which routine Home shows, kept so it can be undone.
     private struct HomeRoutineChange: Identifiable {
@@ -166,8 +168,35 @@ public struct MyRoutinesView: View {
                     } catch {
                         return false
                     }
+                },
+                onDelete: {
+                    guard (try? repository.delete(id: routine.id)) != nil else { return false }
+                    selectedRoutineToEdit = nil
+                    return true
                 }
             )
+        }
+        .confirmationDialog(
+            "Delete \(routinePendingDeletion?.name ?? "routine")?",
+            isPresented: Binding(get: { routinePendingDeletion != nil }, set: { if !$0 { routinePendingDeletion = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete routine", role: .destructive) {
+                if let routine = routinePendingDeletion {
+                    withAnimation {
+                        if (try? repository.delete(id: routine.id)) == nil { showDeleteFailed = true }
+                    }
+                }
+                routinePendingDeletion = nil
+            }
+            Button("Keep routine", role: .cancel) { routinePendingDeletion = nil }
+        } message: {
+            Text("This removes the routine, its reminders and its saved analysis from this phone. A copy you saved to your account stays there until you save again or delete it.")
+        }
+        .alert("Couldn't delete routine", isPresented: $showDeleteFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The routine is still here. Please try again.")
         }
     }
     
@@ -449,6 +478,9 @@ public struct MyRoutinesView: View {
                 }
             }
             Button("Edit", systemImage: "pencil", action: edit)
+            Button("Delete routine", systemImage: "trash", role: .destructive) {
+                routinePendingDeletion = routine
+            }
         }
     }
 }

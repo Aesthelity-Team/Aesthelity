@@ -33,11 +33,16 @@ public struct EditRoutineView: View {
     public var onBack: () -> Void
     /// Persist changes. Return `true` to dismiss; return `false` to keep the editor open and show an error.
     public var onSave: (RoutineRecord) -> Bool
-    
+    /// Deletes the routine (after the person confirms). Return `true` to dismiss. Nil hides the button.
+    public var onDelete: (() -> Bool)?
+    @State private var showDeleteConfirmation = false
+    @State private var showDeleteFailed = false
+
     public init(
         routine: RoutineRecord,
         onBack: @escaping () -> Void = {},
-        onSave: @escaping (RoutineRecord) -> Bool = { _ in true }
+        onSave: @escaping (RoutineRecord) -> Bool = { _ in true },
+        onDelete: (() -> Bool)? = nil
     ) {
         self._routine = State(wrappedValue: routine)
         self._routineName = State(wrappedValue: routine.name)
@@ -45,6 +50,7 @@ public struct EditRoutineView: View {
         self._steps = State(wrappedValue: routine.steps)
         self.onBack = onBack
         self.onSave = onSave
+        self.onDelete = onDelete
     }
     
     public var body: some View {
@@ -108,11 +114,35 @@ public struct EditRoutineView: View {
 
                     // Reminders and alerts (Settings → Notifications)
                     NotificationSettingsLink()
+
+                    if onDelete != nil {
+                        LabeledButton("Delete routine", variant: .destructive) {
+                            showDeleteConfirmation = true
+                        }
+                        .accessibilityIdentifier("routine-delete")
+                    }
                 }
                 .padding(20)
             }
         }
         .background(Color(hex: "#F7F3ED"))
+        .confirmationDialog("Delete \(routine.name)?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
+            Button("Delete routine", role: .destructive) {
+                if onDelete?() == true {
+                    dismiss()
+                } else {
+                    showDeleteFailed = true
+                }
+            }
+            Button("Keep routine", role: .cancel) {}
+        } message: {
+            Text("This removes the routine, its reminders and its saved analysis from this phone. A copy you saved to your account stays there until you save again or delete it.")
+        }
+        .alert("Couldn't delete routine", isPresented: $showDeleteFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The routine is still here. Please try again.")
+        }
         .confirmationDialog(
             "Remove \(stepPendingRemoval?.title ?? "Product")?",
             isPresented: Binding(
