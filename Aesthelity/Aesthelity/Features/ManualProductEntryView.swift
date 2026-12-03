@@ -208,7 +208,7 @@ struct ManualProductEntryView: View {
                     productID: productID.uuidString,
                     persist: false,
                     sourceType: "manual",
-                    ai: original == nil,
+                    ai: true,
                     format: "analysis-input",
                     listStatus: "complete"
                 )
@@ -281,7 +281,7 @@ struct ManualProductEntryView: View {
                         productID: product.id.uuidString,
                         persist: true,
                         sourceType: "manual",
-                        ai: original == nil,
+                        ai: true,
                         format: "analysis-input",
                         listStatus: "complete"
                     )

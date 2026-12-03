@@ -29,5 +29,5 @@ Live Firebase acceptance and PR review have not been claimed as completed.
 - Disable Save/Remove until saved status loads successfully, with loading indicators and Retry actions.
 - Manual-product details support Save to Library and Remove from Library with the existing UUID and sourceType `manual`.
 - Manual entries can be edited in place or deleted with confirmation. Device deletion keeps the independently saved Library copy; the UI explains this and offers Remove from Library separately.
-- Editing reuses matching results when the label is unchanged; changed labels use matching without AI. Existing saved library copies are updated after a successful device save, with an explicit update action for retry.
+- Editing reuses matching results when the label is unchanged; changed labels use the same AI normalization as new entries for review and persistence. Existing saved library copies are updated after a successful device save, with an explicit update action for retry.
 - Regression tests use mocked transports and temporary files; no Claude API calls are needed.
