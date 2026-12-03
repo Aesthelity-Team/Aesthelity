@@ -83,7 +83,9 @@ public struct SettingsView: View {
     public var onSelectTab: ((Int) -> Void)?
     public var onDeleteScanHistory: (() -> Void)?
     public var onSignOut: (() -> Void)?
-    
+    /// Opens the skin profile editor. Nil hides the Edit button.
+    public var onEditSkinProfile: (() -> Void)?
+
     // MARK: - Local State
     @ObservedObject private var authService = FirebaseAuthService.shared
     @ObservedObject private var syncService = FirestoreSyncService.shared
@@ -126,8 +128,10 @@ public struct SettingsView: View {
         onBack: (() -> Void)? = nil,
         onSelectTab: ((Int) -> Void)? = nil,
         onDeleteScanHistory: (() -> Void)? = nil,
-        onSignOut: (() -> Void)? = nil
+        onSignOut: (() -> Void)? = nil,
+        onEditSkinProfile: (() -> Void)? = nil
     ) {
+        self.onEditSkinProfile = onEditSkinProfile
         self.skinType = skinType
         self.concerns = concerns
         self._amRoutineReminder = State(initialValue: amRoutineReminder)
@@ -342,6 +346,13 @@ public struct SettingsView: View {
             )
 
             HStack(spacing: 16) {
+                if let onEditSkinProfile {
+                    Button("Edit skin profile", action: onEditSkinProfile)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkBrand)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("settings.editSkinProfile")
+                }
                 Spacer()
                 Button("Clear skin profile", role: .destructive) { showingClearProfileAlert = true }
                     .font(.system(size: 14, weight: .semibold))

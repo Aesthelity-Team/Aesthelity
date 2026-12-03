@@ -432,6 +432,14 @@ struct AesthelityTests {
         profile.onEditSkinProfile?()
         #expect(opened)
     }
+
+    @Test func settingsEditSkinProfileOpensTheSameSetup() throws {
+        var opened = false
+        let settings = SettingsView(onEditSkinProfile: { opened = true })
+        settings.onEditSkinProfile?()
+        #expect(opened)
+        #expect(SettingsView().onEditSkinProfile == nil)
+    }
     
     @Test func profileViewSignOutCallback() throws {
         var signedOut = false

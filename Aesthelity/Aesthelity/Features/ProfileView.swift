@@ -81,7 +81,8 @@ public struct ProfileView: View {
                     } else {
                         onOpenStartup?()
                     }
-                }
+                },
+                onEditSkinProfile: onEditSkinProfile
             )
         } else {
             ScrollView(.vertical, showsIndicators: false) {
