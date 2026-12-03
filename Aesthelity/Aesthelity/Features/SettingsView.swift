@@ -654,7 +654,7 @@ struct NotificationSettingsSection: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Constants.semanticInkBrand)
                     
-                    Text(routine.pushRemindersEnabled ? "\(routine.leadTime.rawValue) · \(routine.reminderTime)" : "Off")
+                    Text(reminderSummary(routine))
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
@@ -671,6 +671,13 @@ struct NotificationSettingsSection: View {
         .accessibilityIdentifier("settings.routineReminder.\(routine.name)")
     }
     
+    /// Only the routine shown on Home reminds (see `RoutineReminderPlanner`).
+    private func reminderSummary(_ routine: RoutineRecord) -> String {
+        guard routine.pushRemindersEnabled else { return "Off" }
+        guard routineStore.isCurrent(routine) else { return "Not on Home, so no reminders" }
+        return "\(routine.leadTime.rawValue) · \(routine.reminderTime)"
+    }
+
     /// A planned notification with nothing behind it yet: no switch, nothing saved.
     private func comingSoonRow(title: String, subtitle: String) -> some View {
         HStack(alignment: .center) {

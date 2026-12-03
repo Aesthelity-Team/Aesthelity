@@ -451,3 +451,135 @@ struct SignOutDataTests {
         }
     }
 }
+
+// MARK: - Routine reminders
+
+/// Which routine reminders get scheduled, and when.
+struct RoutineReminderPlannerTests {
+    private let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar
+    }()
+
+    /// Wednesday, 2 December 2026, 12:00 UTC.
+    private let now = Date(timeIntervalSince1970: 1_796_212_800)
+
+    private func plan(_ routines: [RoutineRecord], preferences: NotificationPreferences = NotificationPreferences()) -> [PlannedReminder] {
+        RoutineReminderPlanner.plan(routines: routines, preferences: preferences, now: now, calendar: calendar)
+    }
+
+    private func routine(
+        _ name: String = "Glow",
+        period: RoutinePeriod = .am,
+        status: RoutineStatus = .active,
+        frequency: RoutineFrequency = .everyDay,
+        time: String = "8:00 AM",
+        days: Set<RoutineWeekday> = [],
+        reminders: Bool = true,
+        lead: NotificationLeadTime = .atTime,
+        quietHours: Bool = true
+    ) -> RoutineRecord {
+        RoutineRecord(name: name, period: period, status: status, frequency: frequency, reminderTime: time,
+                      activeDays: days, pushRemindersEnabled: reminders, leadTime: lead, quietHoursEnabled: quietHours)
+    }
+
+    // MARK: Which routines remind
+
+    @Test func onlyTheRoutineOnHomeRemindsForEachTimeOfDay() {
+        let reminders = plan([
+            routine("Glow"),
+            routine("Backup", status: .paused),
+            routine("Night", period: .pm, time: "9:00 PM")
+        ])
+        #expect(reminders.map(\.title) == ["Glow", "Night"])
+        #expect(reminders[0].components == DateComponents(hour: 8, minute: 0))
+        #expect(reminders[0].repeats)
+        #expect(reminders[0].body == "Time for your morning routine.")
+    }
+
+    @Test func aRoutineWithItsOwnReminderOffDoesNotRemind() {
+        #expect(plan([routine(reminders: false)]).isEmpty)
+    }
+
+    @Test func turningOffTheSettingsSwitchSilencesThatTimeOfDayOnly() {
+        var preferences = NotificationPreferences()
+        preferences.amRoutineReminder = false
+        let reminders = plan([routine("Glow"), routine("Night", period: .pm, time: "9:00 PM")], preferences: preferences)
+        #expect(reminders.map(\.title) == ["Night"])
+    }
+
+    // MARK: When they fire
+
+    @Test func leadTimeMovesTheReminderEarlier() throws {
+        let reminder = try #require(plan([routine(time: "8:00 AM", lead: .min15)]).first)
+        #expect(reminder.components == DateComponents(hour: 7, minute: 45))
+        #expect(reminder.body == "Your morning routine starts in 15 minutes.")
+    }
+
+    @Test func quietHoursMoveEarlyRemindersToSevenAndLateOnesToNineFortyFive() throws {
+        let early = try #require(plan([routine(time: "7:00 AM", lead: .hour1)]).first)
+        #expect(early.components == DateComponents(hour: 7, minute: 0))
+
+        let late = try #require(plan([routine(period: .pm, time: "10:30 PM")]).first)
+        #expect(late.components == DateComponents(hour: 21, minute: 45))
+    }
+
+    @Test func withoutQuietHoursTheReminderKeepsItsTime() throws {
+        let reminder = try #require(plan([routine(time: "7:00 AM", lead: .hour1, quietHours: false)]).first)
+        #expect(reminder.components == DateComponents(hour: 6, minute: 0))
+    }
+
+    @Test func aLeadTimeBeforeMidnightMovesWeeklyRemindersToTheDayBefore() {
+        let reminders = plan([routine(frequency: .onceAWeek, time: "12:30 AM", days: [.tue],
+                                      lead: .hour1, quietHours: false)])
+        // Tuesday 12:30 AM minus an hour is Monday 11:30 PM (weekday 2).
+        #expect(reminders.map(\.components) == [DateComponents(hour: 23, minute: 30, weekday: 2)])
+    }
+
+    // MARK: How often
+
+    @Test func weeklyRoutinesRemindOnEachChosenDay() {
+        let reminders = plan([routine(frequency: .twoTimesAWeek, days: [.fri, .tue])])
+        #expect(reminders.map(\.components) == [
+            DateComponents(hour: 8, minute: 0, weekday: 3),
+            DateComponents(hour: 8, minute: 0, weekday: 6)
+        ])
+        #expect(reminders.allSatisfy { $0.repeats })
+    }
+
+    @Test func weeklyRoutinesWithNoChosenDaysDoNotRemind() {
+        #expect(plan([routine(frequency: .onceAWeek, days: [])]).isEmpty)
+    }
+
+    @Test func monthlyRoutinesRemindOnTheFirstChosenWeekdayOrTheFirstOfTheMonth() throws {
+        let onWeekday = try #require(plan([routine(frequency: .onceAMonth, days: [.sat, .mon])]).first)
+        #expect(onWeekday.components == DateComponents(hour: 8, minute: 0, weekday: 2, weekdayOrdinal: 1))
+
+        let onFirst = try #require(plan([routine(frequency: .onceAMonth, days: [])]).first)
+        #expect(onFirst.components == DateComponents(day: 1, hour: 8, minute: 0))
+    }
+
+    @Test func everyOtherDaySchedulesTheNextTwoWeeksTwoDaysApart() throws {
+        let reminders = plan([routine(frequency: .everyOtherDay, time: "6:00 PM", quietHours: false)])
+        #expect(reminders.count == 7)
+        #expect(reminders.allSatisfy { !$0.repeats })
+        let dates = try reminders.map { try #require(calendar.date(from: $0.components)) }
+        #expect(dates.allSatisfy { $0 > now })
+        for (earlier, later) in zip(dates, dates.dropFirst()) {
+            #expect(later.timeIntervalSince(earlier) == 2 * 24 * 60 * 60)
+        }
+        #expect(Set(reminders.map(\.id)).count == reminders.count)
+    }
+
+    // MARK: Saved times
+
+    @Test(arguments: [("7:00 AM", 420), ("12:30 AM", 30), ("12:00 PM", 720), ("9:45 PM", 1305)])
+    func savedTimesAreRead(_ text: String, _ minutes: Int) {
+        #expect(RoutineReminderPlanner.minutesOfDay(text) == minutes)
+    }
+
+    @Test func anUnreadableTimeSchedulesNothing() {
+        #expect(plan([routine(time: "soon")]).isEmpty)
+    }
+}

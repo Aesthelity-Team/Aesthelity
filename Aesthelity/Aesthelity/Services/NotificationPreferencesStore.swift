@@ -3,6 +3,8 @@ import Foundation
 extension Notification.Name {
     /// Posted after saved reminder switches are brought back from the account.
     static let notificationPreferencesRestored = Notification.Name("notificationPreferencesRestored")
+    /// Posted whenever reminder switches are saved or cleared, so reminders can be rescheduled.
+    static let notificationPreferencesChanged = Notification.Name("notificationPreferencesChanged")
 }
 
 /// The reminder and alert switches on the Settings screen. Weekly Skin Report is shown as
@@ -56,9 +58,11 @@ struct NotificationPreferencesStore {
     func save(_ preferences: NotificationPreferences, for userId: String?) {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
         defaults.set(data, forKey: key(for: userId))
+        NotificationCenter.default.post(name: .notificationPreferencesChanged, object: nil)
     }
 
     func clear(for userId: String?) {
         defaults.removeObject(forKey: key(for: userId))
+        NotificationCenter.default.post(name: .notificationPreferencesChanged, object: nil)
     }
 }
