@@ -17,8 +17,10 @@ struct PlannedReminder: Equatable {
 /// - Every routine reminds while its own reminder is on and the matching Morning/Evening switch
 ///   in Settings is on, whether or not it's the one shown on Home.
 /// - The reminder fires at the routine's time, minus its lead time (15 min or 1 hour before).
-/// - Quiet hours (10 PM to 7 AM): a reminder that would land from 10 PM to midnight moves to
-///   9:45 PM, and one from midnight to 7 AM moves to 7:00 AM, on the same day.
+/// - Quiet hours (set in Settings, 10 PM to 7 AM by default) apply to routines that respect them.
+///   A reminder inside them moves out on the same day: to 15 minutes before they start, or to
+///   when they end. If they cross midnight, the part before midnight moves earlier and the part
+///   after moves later; otherwise it goes to whichever edge is nearer.
 /// - Every day repeats daily. Twice a week and once a week repeat weekly on the chosen days.
 ///   Once a month repeats on the first chosen weekday of each month (the 1st if none is chosen).
 ///   Every other day can't be expressed as a repeating trigger, so the next two weeks are
@@ -26,9 +28,8 @@ struct PlannedReminder: Equatable {
 enum RoutineReminderPlanner {
     static let idPrefix = "routine-reminder."
     static let everyOtherDayWindow = 14
-    static let quietStart = 22 * 60
-    static let quietEnd = 7 * 60
-    static let lateQuietReplacement = 21 * 60 + 45
+    /// How long before quiet hours start a reminder moved out of them lands.
+    static let quietHoursMargin = 15
 
     static func plan(
         routines: [RoutineRecord],
@@ -38,13 +39,15 @@ enum RoutineReminderPlanner {
     ) -> [PlannedReminder] {
         routines
             .filter { RoutineReminderPolicy.isOn($0, preferences: preferences) }
-            .flatMap { reminders(for: $0, now: now, calendar: calendar) }
+            .flatMap { reminders(for: $0, preferences: preferences, now: now, calendar: calendar) }
     }
 
     // MARK: - One routine
 
-    private static func reminders(for routine: RoutineRecord, now: Date, calendar: Calendar) -> [PlannedReminder] {
-        guard let time = fireTime(for: routine) else { return [] }
+    private static func reminders(
+        for routine: RoutineRecord, preferences: NotificationPreferences, now: Date, calendar: Calendar
+    ) -> [PlannedReminder] {
+        guard let time = fireTime(for: routine, preferences: preferences) else { return [] }
         let title = routine.name
         let body = message(for: routine)
         func reminder(_ suffix: String, _ components: DateComponents, repeats: Bool) -> PlannedReminder {
@@ -91,7 +94,9 @@ enum RoutineReminderPlanner {
     }
 
     /// The hour and minute to fire, and -1 when the lead time moves it to the day before.
-    static func fireTime(for routine: RoutineRecord) -> (hour: Int, minute: Int, dayShift: Int)? {
+    static func fireTime(
+        for routine: RoutineRecord, preferences: NotificationPreferences
+    ) -> (hour: Int, minute: Int, dayShift: Int)? {
         guard let scheduled = minutesOfDay(routine.reminderTime) else { return nil }
         var minutes = scheduled - leadMinutes(routine.leadTime)
         var dayShift = 0
@@ -100,13 +105,24 @@ enum RoutineReminderPlanner {
             dayShift = -1
         }
         if routine.quietHoursEnabled {
-            if minutes >= quietStart {
-                minutes = lateQuietReplacement
-            } else if minutes < quietEnd {
-                minutes = quietEnd
-            }
+            minutes = outsideQuietHours(minutes, start: preferences.quietHoursStart, end: preferences.quietHoursEnd)
         }
         return (minutes / 60, minutes % 60, dayShift)
+    }
+
+    /// Moves a time of day out of quiet hours, staying on the same day (see the rules above).
+    static func outsideQuietHours(_ minutes: Int, start: Int, end: Int) -> Int {
+        let earlier = max(start - quietHoursMargin, 0)
+        if start < end {
+            guard minutes >= start, minutes < end else { return minutes }
+            let nearerStart = minutes - start <= end - minutes && start >= quietHoursMargin
+            return nearerStart ? earlier : end
+        }
+        if start > end {
+            if minutes >= start { return earlier }
+            if minutes < end { return end }
+        }
+        return minutes
     }
 
     /// Parses times saved like "7:00 AM" or "9:30 PM" into minutes after midnight.

@@ -497,7 +497,7 @@ public struct RoutineNotificationSettingsView: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
-                            Text("Never alert between 10 PM and 7 AM")
+                            Text("Never alert from \(RoutineReminderPolicy.currentPreferences().quietHoursLabel). Change the times in Settings.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Color(hex: "#625478"))
                         }

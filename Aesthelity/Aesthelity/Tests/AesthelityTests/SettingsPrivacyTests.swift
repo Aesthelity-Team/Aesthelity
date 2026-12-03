@@ -525,6 +525,40 @@ struct RoutineReminderPlannerTests {
         #expect(late.components == DateComponents(hour: 21, minute: 45))
     }
 
+    @Test func quietHoursFollowTheTimesChosenInSettings() throws {
+        var preferences = NotificationPreferences()
+        preferences.quietHoursStart = 21 * 60
+        preferences.quietHoursEnd = 8 * 60
+        let late = try #require(plan([routine(period: .pm, time: "9:30 PM")], preferences: preferences).first)
+        #expect(late.components == DateComponents(hour: 20, minute: 45))
+        let early = try #require(plan([routine(time: "7:30 AM")], preferences: preferences).first)
+        #expect(early.components == DateComponents(hour: 8, minute: 0))
+    }
+
+    /// Quiet hours 1:00 PM (780) to 3:00 PM (900), in minutes after midnight.
+    @Test(arguments: [
+        (810, 765),  // 1:30 PM is nearer the start: 15 minutes before it, 12:45 PM
+        (870, 900),  // 2:30 PM is nearer the end: when it ends, 3:00 PM
+        (660, 660),  // 11:00 AM is outside: unchanged
+        (900, 900)   // 3:00 PM, the end itself, is outside
+    ] as [(Int, Int)])
+    func daytimeQuietHoursMoveToTheNearerEdge(_ minutes: Int, _ expected: Int) {
+        #expect(RoutineReminderPlanner.outsideQuietHours(minutes, start: 780, end: 900) == expected)
+    }
+
+    @Test func quietHoursWithTheSameStartAndEndAreOff() {
+        #expect(RoutineReminderPlanner.outsideQuietHours(23 * 60, start: 22 * 60, end: 22 * 60) == 23 * 60)
+    }
+
+    @Test func quietHoursSavedBeforeTheyCouldBeChangedLoadAsTheDefaults() throws {
+        let older = #"{"amRoutineReminder":false,"pmRoutineReminder":true,"scanAlertsEnabled":true}"#
+        let decoded = try JSONDecoder().decode(NotificationPreferences.self, from: Data(older.utf8))
+        #expect(decoded.amRoutineReminder == false)
+        #expect(decoded.quietHoursStart == 22 * 60)
+        #expect(decoded.quietHoursEnd == 7 * 60)
+        #expect(decoded.quietHoursLabel.contains("10:00"))
+    }
+
     @Test func withoutQuietHoursTheReminderKeepsItsTime() throws {
         let reminder = try #require(plan([routine(time: "7:00 AM", lead: .hour1, quietHours: false)]).first)
         #expect(reminder.components == DateComponents(hour: 6, minute: 0))

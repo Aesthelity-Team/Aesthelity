@@ -561,7 +561,9 @@ struct NotificationSettingsSection: View {
                     title: "Evening Routine Reminders",
                     isOn: $preferences.pmRoutineReminder
                 )
-                
+
+                quietHoursCard
+
                 notificationCardRow(
                     title: "Ingredient Clash Alerts",
                     subtitle: "Pop-up when a routine analysis finds conflicting ingredients. Clashes always stay listed in the results.",
@@ -671,6 +673,55 @@ struct NotificationSettingsSection: View {
         .accessibilityIdentifier("settings.routineReminder.\(routine.name)")
     }
     
+    /// When routines that respect quiet hours stay silent. Each routine turns this on or off for itself.
+    private var quietHoursCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Quiet Hours")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkBrand)
+
+                Text("Routines with quiet hours on won't remind you during this time. A reminder that falls inside moves to just before it starts or to when it ends.")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Constants.semanticInkAccent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            DatePicker("From", selection: timeOfDay($preferences.quietHoursStart), displayedComponents: .hourAndMinute)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Constants.semanticInkBrand)
+                .accessibilityIdentifier("settings.quietHours.start")
+
+            DatePicker("To", selection: timeOfDay($preferences.quietHoursEnd), displayedComponents: .hourAndMinute)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Constants.semanticInkBrand)
+                .accessibilityIdentifier("settings.quietHours.end")
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Constants.semanticSurfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(cardBorderColor, lineWidth: 1.2)
+        )
+    }
+
+    /// Shows minutes after midnight as a time a DatePicker can edit.
+    private func timeOfDay(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60,
+                                      second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+            }
+        )
+    }
+
     private func reminderSummary(_ routine: RoutineRecord) -> String {
         routine.pushRemindersEnabled ? "\(routine.leadTime.rawValue) · \(routine.reminderTime)" : "Off"
     }
