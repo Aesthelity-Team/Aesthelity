@@ -60,10 +60,6 @@ enum PrivacyInformation {
             body: "Your routines and the products in them are saved on this phone. A copy goes to your signed-in account only when you choose Save to account, and only you can open it. You can delete that copy at any time below."
         ),
         Topic(
-            title: "Reactions",
-            body: "Skin reactions and notes you record follow the same rule: they stay on this phone unless you choose to save them to your account."
-        ),
-        Topic(
             title: "Analysis",
             body: "When you analyze a routine, its ingredient lists, your recorded allergies and your skin type are sent over a secure connection to Aesthelity's analysis service. It uses an AI service to read ingredient names and write plain-language results, and may keep a saved copy of ingredient explanations (without your account details) so repeat requests are faster. Your results are saved on this phone, and go to your account only when you choose Save to account."
         )

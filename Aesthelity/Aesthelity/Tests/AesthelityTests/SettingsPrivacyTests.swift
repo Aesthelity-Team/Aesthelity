@@ -90,9 +90,10 @@ struct SettingsPrivacyTests {
         #expect(status.lastSaved(for: "user-a") == nil)
     }
 
-    @Test func privacyInformationExplainsProfileRoutineReactionAndAnalysisData() {
+    /// Reactions aren't explained yet because the app can't record them; add the topic with that feature.
+    @Test func privacyInformationExplainsProfileRoutineAndAnalysisData() {
         let titles = PrivacyInformation.topics.map(\.title)
-        #expect(titles == ["Profile", "Routines", "Reactions", "Analysis"])
+        #expect(titles == ["Profile", "Routines", "Analysis"])
         #expect(PrivacyInformation.topics.allSatisfy { !$0.body.isEmpty })
     }
 }
