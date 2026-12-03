@@ -570,7 +570,7 @@ struct NotificationSettingsSection: View {
                 
                 notificationCardRow(
                     title: "Ingredient Clash Alerts",
-                    subtitle: "When a scanned product or routine combines conflicting actives",
+                    subtitle: "Pop-up when a routine analysis finds conflicting ingredients. Clashes always stay listed in the results.",
                     isOn: $preferences.scanAlertsEnabled
                 )
                 

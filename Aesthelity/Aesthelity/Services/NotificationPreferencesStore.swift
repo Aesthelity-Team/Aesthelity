@@ -9,6 +9,7 @@ extension Notification.Name {
 struct NotificationPreferences: Codable, Equatable {
     var amRoutineReminder = true
     var pmRoutineReminder = true
+    /// Ingredient Clash Alerts (see `IngredientClashAlert`). The name is kept so saved copies still load.
     var scanAlertsEnabled = true
     var weeklySkinReportEnabled = true
 }

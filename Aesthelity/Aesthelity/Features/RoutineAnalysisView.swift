@@ -20,6 +20,7 @@ struct RoutineAnalysisView: View {
     @State private var message: String?
     @State private var needsSignIn = false
     @State private var saveNote: String?
+    @State private var clashAlert: IngredientClashAlert?
     /// Ingredient lists the person asked for, by product. Nothing is requested until a button is tapped.
     @State private var explained: [String: IngredientExplanationProduct] = [:]
     @State private var explanationDisclaimer: String?
@@ -187,6 +188,14 @@ struct RoutineAnalysisView: View {
         .sheet(isPresented: $showSignIn) {
             AuthSignInView(onSuccess: { showSignIn = false }, onContinueWithoutAccount: { showSignIn = false })
         }
+        .alert(
+            clashAlert?.title ?? "",
+            isPresented: Binding(get: { clashAlert != nil }, set: { if !$0 { clashAlert = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text((clashAlert?.message ?? "") + "\n\nYou can turn these alerts off in Settings > Notifications.")
+        }
         .onChange(of: inputKey) { _, _ in invalidate() }
         .onChange(of: allergyPayload) { _, _ in invalidate() }
         .onChange(of: researchContext) { _, _ in invalidate() }
@@ -340,6 +349,10 @@ struct RoutineAnalysisView: View {
                 guard operation == id, key == inputKey else { return }
                 result = value
                 saveNote = note
+                // Only a fresh analysis raises the pop-up; reopening a saved one stays quiet.
+                if action == .analyze, IngredientClashAlert.isEnabled(RoutineReminderPolicy.currentPreferences()) {
+                    clashAlert = IngredientClashAlert(response: value.response, productNames: value.productNames)
+                }
             } catch is CancellationError {
             } catch {
                 // Loading a saved result stays silent. Only a requested analysis reports problems.
