@@ -147,6 +147,41 @@ struct SignOutDataTests {
         }
     }
 
+    @Test func deletingAProductRemovesItAndEveryRoutineStepThatUsesIt() async throws {
+        try await withDirectory { directory in
+            let products = ManualProductStore(fileURL: directory.appendingPathComponent("products.json"))
+            let routines = RoutineStore(fileURL: directory.appendingPathComponent("routines.json"))
+            let serum = ManualProduct(name: "My serum", brand: nil, category: .serum, rawIngredientList: "Aqua", ingredients: [])
+            let cream = ManualProduct(name: "My cream", brand: nil, category: .moisturizer, rawIngredientList: "Aqua", ingredients: [])
+            try products.save(serum)
+            try products.save(cream)
+            // Steps point to their product by productId, as steps added from the product picker do.
+            func step(_ title: String, _ product: ManualProduct?) -> RoutineStepItem {
+                RoutineStepItem(stepNumber: 0, title: title, subtitle: "", state: .incomplete, hasClash: false,
+                                productId: product?.id, product: product.map(RoutineProductSnapshot.init))
+            }
+            let morning = RoutineRecord(name: "Morning", period: .am,
+                                        steps: RoutineEditor.numbered([step("Cleanser", nil), step("Serum", serum), step("Cream", cream)]))
+            let evening = RoutineRecord(name: "Evening", period: .pm,
+                                        steps: RoutineEditor.numbered([step("Serum", serum)]))
+            let other = RoutineRecord(name: "Weekly", period: .pm, steps: RoutineEditor.numbered([step("Cream", cream)]))
+            for routine in [morning, evening, other] { try routines.save(routine) }
+
+            #expect(routines.routines(usingManualProduct: serum.id).map(\.name) == ["Morning", "Evening"])
+            try routines.removeSteps(usingManualProduct: serum.id)
+            try products.delete(id: serum.id)
+
+            #expect(products.products.map(\.name) == ["My cream"])
+            #expect(ManualProductStore(fileURL: directory.appendingPathComponent("products.json")).products.map(\.name) == ["My cream"])
+            let saved = Dictionary(uniqueKeysWithValues: routines.routines.map { ($0.name, $0.steps) })
+            #expect(saved["Morning"]?.map(\.title) == ["Cleanser", "Cream"])
+            #expect(saved["Morning"]?.map(\.stepNumber) == [1, 2])
+            #expect(saved["Evening"]?.isEmpty == true)
+            #expect(saved["Weekly"]?.map(\.title) == ["Cream"])
+            #expect(routines.routines(usingManualProduct: serum.id).isEmpty)
+        }
+    }
+
     @Test func eraseAllWorksWhenNothingWasSavedAndWhenAFileIsUnreadable() async throws {
         try await withDirectory { directory in
             let routinesURL = directory.appendingPathComponent("routines.json")

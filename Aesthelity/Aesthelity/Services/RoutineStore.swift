@@ -173,6 +173,32 @@ public final class RoutineStore: ObservableObject {
         try persist(routines: newRoutines)
     }
 
+    /// The routines with a step that uses this hand-entered product.
+    public func routines(usingManualProduct id: UUID) -> [RoutineRecord] {
+        routines.filter { $0.steps.contains { Self.step($0, usesManualProduct: id) } }
+    }
+
+    /// Removes every step that uses this hand-entered product, renumbering what's left.
+    public func removeSteps(usingManualProduct id: UUID) throws {
+        let affected = Set(routines(usingManualProduct: id).map(\.id))
+        guard !affected.isEmpty else { return }
+        let updated = routines.map { routine -> RoutineRecord in
+            guard affected.contains(routine.id) else { return routine }
+            var changed = routine
+            changed.steps = RoutineEditor.numbered(routine.steps.filter { !Self.step($0, usesManualProduct: id) })
+            return changed
+        }
+        try persist(routines: updated)
+        for routine in updated where affected.contains(routine.id) {
+            enqueueCloudSave(routine)
+        }
+    }
+
+    /// Steps point to their product by `productId`, the same ID used for products in the database.
+    private static func step(_ step: RoutineStepItem, usesManualProduct id: UUID) -> Bool {
+        step.productId == id
+    }
+
     /// Deletes a routine by its UUID.
     public func delete(id: UUID) throws {
         var updatedRoutines = routines
