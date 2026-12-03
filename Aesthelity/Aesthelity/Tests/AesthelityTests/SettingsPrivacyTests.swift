@@ -228,6 +228,61 @@ struct SignOutDataTests {
         #expect(deleted == ["/api/v1/users/alice/analyses/\(goneID)"])
     }
 
+    // MARK: Delete the account copy
+
+    @Test func deletingTheAccountCopyRemovesAnalysesRoutinesAndProfileButNotThePhone() async throws {
+        try await withDirectory { directory in
+            let routines = RoutineStore(fileURL: directory.appendingPathComponent("routines.json"))
+            try routines.save(RoutineRecord(name: "Morning", period: .am))
+            let suite = "SignOutDataTests.delete.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let status = AccountBackupStatus(defaults: defaults)
+            status.markSaved(for: "alice")
+
+            var analyses = ["a1", "a2"]
+            var deleted: [String] = []
+            let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
+                                         token: { "valid-token" }, transport: { request in
+                let path = request.url?.path ?? ""
+                if request.httpMethod == "GET" {
+                    let records = analyses.map { #"{"id":"\#($0)","ownerUID":"alice"}"# }.joined(separator: ",")
+                    return reply(request, Data(#"{"contractVersion":1,"records":[\#(records)]}"#.utf8))
+                }
+                let id = path.split(separator: "/").last.map(String.init) ?? ""
+                // The profile was never saved: the server says it isn't there.
+                if id == "skinProfile" { return reply(request, Data("{}".utf8), status: 404) }
+                deleted.append(path)
+                analyses.removeAll { $0 == id }
+                return reply(request, Data(#"{"contractVersion":1,"deleted":true,"id":"\#(id)"}"#.utf8))
+            })
+
+            try await AccountBackup.deleteSavedCopy(using: api, status: status)
+
+            #expect(deleted == ["/api/v1/users/alice/analyses/a1", "/api/v1/users/alice/analyses/a2",
+                                "/api/v1/users/alice/routines/savedRoutines"])
+            #expect(status.lastSaved(for: "alice") == nil)
+            #expect(routines.routines.map(\.name) == ["Morning"])
+        }
+    }
+
+    @Test func aFailedAccountCopyDeletionReportsTheErrorAndKeepsLastSaved() async throws {
+        let suite = "SignOutDataTests.deleteFails.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let status = AccountBackupStatus(defaults: defaults)
+        status.markSaved(for: "alice")
+        let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
+                                     token: { "valid-token" }, transport: { request in
+            try reply(request, Data("{}".utf8), status: 503)
+        })
+
+        await #expect(throws: (any Error).self) {
+            try await AccountBackup.deleteSavedCopy(using: api, status: status)
+        }
+        #expect(status.lastSaved(for: "alice") != nil)
+    }
+
     @Test func saveAllFailsWhenTheServerRefusesSoTheCallerStaysSignedIn() async throws {
         let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
                                      token: { "valid-token" }, transport: { request in

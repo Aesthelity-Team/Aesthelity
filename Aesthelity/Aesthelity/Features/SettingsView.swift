@@ -57,7 +57,7 @@ enum PrivacyInformation {
         ),
         Topic(
             title: "Routines",
-            body: "Your routines and the products in them are saved on this phone. A copy goes to your signed-in account only when you choose Save to account, and only you can open it."
+            body: "Your routines and the products in them are saved on this phone. A copy goes to your signed-in account only when you choose Save to account, and only you can open it. You can delete that copy at any time below."
         ),
         Topic(
             title: "Reactions",
@@ -94,6 +94,16 @@ public struct SettingsView: View {
     @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
     @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
+    @State private var showingDeleteAccountCopyAlert = false
+    @State private var deletingAccountCopy = false
+    @State private var accountCopyResult: AccountCopyResult?
+
+    /// What happened when the person asked to delete their account copy.
+    private struct AccountCopyResult: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+    }
     private let preferencesStore = NotificationPreferencesStore()
     
     // Design constants
@@ -178,6 +188,15 @@ public struct SettingsView: View {
             preferencesStore.save(newValue, for: authService.userId)
         }
         .signOutDialog(isPresented: $showingSignOutAlert) { onSignOut?() }
+        .alert("Delete your account copy?", isPresented: $showingDeleteAccountCopyAlert) {
+            Button("Delete", role: .destructive) { deleteAccountCopy() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your skin profile, routines, products, reminder settings and saved analyses from your account. Everything on this phone stays. This can't be undone.")
+        }
+        .alert(item: $accountCopyResult) { result in
+            Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")))
+        }
         .alert("Delete scan history?", isPresented: $showingDeleteAlert) {
             Button("Delete", role: .destructive) {
                 ScanHistoryStore().clear()
@@ -411,6 +430,64 @@ public struct SettingsView: View {
                     .stroke(cardBorderColor, lineWidth: 1.2)
             )
             SaveToAccountRow()
+
+            if authService.isAuthenticated && !authService.isAnonymous {
+                deleteAccountCopyRow
+            }
+        }
+    }
+
+    /// Removes what's saved to the account (after confirming). The phone keeps its own copy.
+    private var deleteAccountCopyRow: some View {
+        Button(action: { showingDeleteAccountCopyAlert = true }) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(deletingAccountCopy ? "Deleting account copy…" : "Delete my account copy")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#DC3545"))
+
+                    Text("Remove everything saved to your account. This phone keeps its copy.")
+                        .font(.system(size: 13, weight: .regular))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer()
+
+                if deletingAccountCopy {
+                    ProgressView()
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(Constants.semanticSurfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(cardBorderColor, lineWidth: 1.2)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(deletingAccountCopy)
+        .accessibilityIdentifier("settings.deleteAccountCopy")
+    }
+
+    private func deleteAccountCopy() {
+        deletingAccountCopy = true
+        Task { @MainActor in
+            defer { deletingAccountCopy = false }
+            do {
+                let api = try AccountDataAPI.configured()
+                try await AccountBackup.deleteSavedCopy(using: api)
+                accountCopyResult = AccountCopyResult(
+                    title: "Account copy deleted",
+                    message: "Nothing is saved to your account now. Everything on this phone is still here.")
+            } catch {
+                accountCopyResult = AccountCopyResult(
+                    title: "Couldn't delete everything",
+                    message: error.localizedDescription + " Some items may already be gone. Try again to finish.")
+            }
         }
     }
     

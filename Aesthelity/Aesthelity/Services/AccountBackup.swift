@@ -145,6 +145,36 @@ enum AccountBackup {
         await pruneAnalyses(keepingRoutineIDs: routines.map(\.id), using: api)
     }
 
+    /// Deletes everything saved to the account: each saved analysis, the routines (with their
+    /// product details and reminder settings) and the skin profile. Nothing on this phone changes.
+    /// Something already gone is fine. Any other failure throws; running it again finishes the job.
+    static func deleteSavedCopy(using api: AccountDataAPI, status: AccountBackupStatus = AccountBackupStatus()) async throws {
+        // The server lists at most 100 at a time, so keep going until none are left.
+        for _ in 0..<50 {
+            let ids: [String]
+            do {
+                ids = try await api.listIDs("analyses")
+            } catch APIClientError.notFound {
+                ids = []
+            }
+            if ids.isEmpty { break }
+            for id in ids { try await deleteIfSaved("analyses", id: id, using: api) }
+        }
+        try await deleteIfSaved("routines", id: "savedRoutines", using: api)
+        try await deleteIfSaved("profile", id: "skinProfile", using: api)
+        try api.checkSession()
+        // "Last saved" described a copy that no longer exists.
+        status.clear(for: api.identity.uid)
+    }
+
+    private static func deleteIfSaved(_ kind: String, id: String, using api: AccountDataAPI) async throws {
+        do {
+            try await api.delete(kind, id: id)
+        } catch APIClientError.notFound {
+            // Already gone.
+        }
+    }
+
     /// Deletes saved analyses whose routine is no longer saved, so only the latest analysis of
     /// each current routine stays in the account.
     static func pruneAnalyses(keepingRoutineIDs routineIDs: [UUID], using api: AccountDataAPI) async {
