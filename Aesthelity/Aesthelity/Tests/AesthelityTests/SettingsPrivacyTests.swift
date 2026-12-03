@@ -10,15 +10,18 @@ import Testing
 @testable import Aesthelity
 
 struct SettingsPrivacyTests {
-    private func makeStore() -> (NotificationPreferencesStore, UserDefaults) {
-        let name = "SettingsPrivacyTests.\(UUID().uuidString)"
+    private func makeStore() -> (NotificationPreferencesStore, UserDefaults, URL) {
+        let id = UUID().uuidString
+        let name = "SettingsPrivacyTests.\(id)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
-        return (NotificationPreferencesStore(defaults: defaults), defaults)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("SettingsPrivacyTests.\(id)")
+        return (NotificationPreferencesStore(directory: directory, legacyDefaults: defaults), defaults, directory)
     }
 
     @Test func deletingScanHistoryIsRemembered() {
-        let (_, defaults) = makeStore()
+        let (_, defaults, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         let store = ScanHistoryStore(defaults: defaults)
         #expect(!store.isCleared)
 
@@ -29,23 +32,30 @@ struct SettingsPrivacyTests {
     }
 
     @Test func nothingSavedYetReturnsNil() {
-        let (store, _) = makeStore()
+        let (store, _, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         #expect(store.load(for: "user-a") == nil)
     }
 
-    @Test func savedPreferencesComeBackExactly() {
-        let (store, _) = makeStore()
+    @Test func savedPreferencesComeBackExactlyAndAreStoredInProtectedFiles() {
+        let (store, defaults, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         let changed = NotificationPreferences(
             amRoutineReminder: false,
             pmRoutineReminder: true,
-            scanAlertsEnabled: false
+            scanAlertsEnabled: false,
+            quietHoursStart: 21 * 60 + 30,
+            quietHoursEnd: 8 * 60 + 15
         )
         store.save(changed, for: "user-a")
         #expect(store.load(for: "user-a") == changed)
+        #expect(FileManager.default.fileExists(atPath: store.fileURL(for: "user-a").path))
+        #expect(defaults.data(forKey: "notificationPreferences.v1.user-a") == nil)
     }
 
     @Test func savedCopiesFromBeforeWeeklyReportWasRemovedStillLoad() {
-        let (store, defaults) = makeStore()
+        let (store, defaults, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         let older = #"{"amRoutineReminder":false,"pmRoutineReminder":true,"scanAlertsEnabled":false,"weeklySkinReportEnabled":true}"#
         defaults.set(Data(older.utf8), forKey: "notificationPreferences.v1.user-a")
         #expect(store.load(for: "user-a") == NotificationPreferences(
@@ -53,7 +63,8 @@ struct SettingsPrivacyTests {
     }
 
     @Test func preferencesAreKeptSeparatelyPerAccount() {
-        let (store, _) = makeStore()
+        let (store, _, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         var first = NotificationPreferences()
         first.scanAlertsEnabled = false
         store.save(first, for: "user-a")
@@ -62,25 +73,38 @@ struct SettingsPrivacyTests {
     }
 
     @Test func clearingRemovesOnlyThatAccountsPreferences() {
-        let (store, _) = makeStore()
+        let (store, _, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         store.save(NotificationPreferences(), for: "user-a")
         store.save(NotificationPreferences(), for: "user-b")
         store.clear(for: "user-a")
         #expect(store.load(for: "user-a") == nil)
+        #expect(!FileManager.default.fileExists(atPath: store.fileURL(for: "user-a").path))
         #expect(store.load(for: "user-b") != nil)
     }
 
     @Test func anUnreadableSavedCopyIsTreatedAsNothingSaved() {
-        let (store, defaults) = makeStore()
+        let (store, defaults, directory) = makeStore()
+        defer { try? FileManager.default.removeItem(at: directory) }
         defaults.set(Data("not json".utf8), forKey: "notificationPreferences.v1.user-a")
         #expect(store.load(for: "user-a") == nil)
     }
 
-    @Test func lastSavedIsRememberedPerAccount() {
+    @Test func lastSavedIsRememberedPerAccountAndNotifiesOnChange() {
         let name = "SettingsPrivacyTests.status.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let status = AccountBackupStatus(defaults: defaults)
+        var notifications = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .accountBackupStatusChanged,
+            object: nil,
+            queue: nil
+        ) { _ in
+            notifications += 1
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
         let when = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(status.lastSaved(for: "user-a") == nil)
         status.markSaved(at: when, for: "user-a")
@@ -88,12 +112,12 @@ struct SettingsPrivacyTests {
         #expect(status.lastSaved(for: "user-b") == nil)
         status.clear(for: "user-a")
         #expect(status.lastSaved(for: "user-a") == nil)
+        #expect(notifications >= 2)
     }
 
-    /// Reactions aren't explained yet because the app can't record them; add the topic with that feature.
-    @Test func privacyInformationExplainsProfileRoutineAndAnalysisData() {
+    @Test func privacyInformationExplainsProfileRoutineReactionAndAnalysisData() {
         let titles = PrivacyInformation.topics.map(\.title)
-        #expect(titles == ["Profile", "Routines", "Analysis"])
+        #expect(titles == ["Profile", "Routines", "Reactions", "Analysis"])
         #expect(PrivacyInformation.topics.allSatisfy { !$0.body.isEmpty })
     }
 }
@@ -125,7 +149,10 @@ struct SignOutDataTests {
             let suite = "SignOutDataTests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defer { defaults.removePersistentDomain(forName: suite) }
-            let preferences = NotificationPreferencesStore(defaults: defaults)
+            let preferences = NotificationPreferencesStore(
+                directory: directory.appendingPathComponent("NotificationPreferences"),
+                legacyDefaults: defaults
+            )
             preferences.save(NotificationPreferences(), for: "user-a")
             let analyses = routines.analyses
             try analyses.save(analysis(for: routines.routines[0].id))

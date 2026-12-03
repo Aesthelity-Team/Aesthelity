@@ -60,6 +60,10 @@ enum PrivacyInformation {
             body: "Your routines and the products in them are saved on this phone. A copy goes to your signed-in account only when you choose Save to account, and only you can open it. You can delete that copy at any time below."
         ),
         Topic(
+            title: "Reactions",
+            body: "Reaction logging isn't available yet, so Aesthelity does not collect or store reaction data. Allergies and ingredients to avoid are kept only in your skin profile on this phone."
+        ),
+        Topic(
             title: "Analysis",
             body: "When you analyze a routine, its ingredient lists, your recorded allergies and your skin type are sent over a secure connection to Aesthelity's analysis service. It uses an AI service to read ingredient names and write plain-language results, and may keep a saved copy of ingredient explanations (without your account details) so repeat requests are faster. Your results are saved on this phone, and go to your account only when you choose Save to account."
         )
@@ -88,6 +92,8 @@ public struct SettingsView: View {
     @State public var amRoutineReminder: Bool
     @State public var pmRoutineReminder: Bool
     @State public var scanAlertsEnabled: Bool
+    @State private var quietHoursStart: Int = NotificationPreferences.defaultQuietHoursStart
+    @State private var quietHoursEnd: Int = NotificationPreferences.defaultQuietHoursEnd
     @State private var showingDeleteAlert: Bool = false
     @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
@@ -190,9 +196,6 @@ public struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: .notificationPreferencesRestored)) { _ in
             loadSavedPreferences()
         }
-        .onChange(of: currentPreferences) { _, newValue in
-            preferencesStore.save(newValue, for: authService.userId)
-        }
         .signOutDialog(isPresented: $showingSignOutAlert) { onSignOut?() }
         .alert("Erase data on this phone?", isPresented: $showingErasePhoneAlert) {
             Button("Erase", role: .destructive) { erasePhone() }
@@ -260,16 +263,24 @@ public struct SettingsView: View {
         NotificationPreferences(
             amRoutineReminder: amRoutineReminder,
             pmRoutineReminder: pmRoutineReminder,
-            scanAlertsEnabled: scanAlertsEnabled
+            scanAlertsEnabled: scanAlertsEnabled,
+            quietHoursStart: quietHoursStart,
+            quietHoursEnd: quietHoursEnd
         )
     }
 
     /// Shows the preferences saved for the signed-in account, if there are any.
     private func loadSavedPreferences() {
         guard let saved = preferencesStore.load(for: authService.userId) else { return }
-        amRoutineReminder = saved.amRoutineReminder
-        pmRoutineReminder = saved.pmRoutineReminder
-        scanAlertsEnabled = saved.scanAlertsEnabled
+        applyPreferences(saved)
+    }
+
+    private func applyPreferences(_ preferences: NotificationPreferences) {
+        amRoutineReminder = preferences.amRoutineReminder
+        pmRoutineReminder = preferences.pmRoutineReminder
+        scanAlertsEnabled = preferences.scanAlertsEnabled
+        quietHoursStart = preferences.quietHoursStart
+        quietHoursEnd = preferences.quietHoursEnd
     }
 
     // MARK: - 1. Back Button
@@ -373,9 +384,8 @@ public struct SettingsView: View {
         NotificationSettingsSection(preferences: Binding(
             get: { currentPreferences },
             set: { newValue in
-                amRoutineReminder = newValue.amRoutineReminder
-                pmRoutineReminder = newValue.pmRoutineReminder
-                scanAlertsEnabled = newValue.scanAlertsEnabled
+                applyPreferences(newValue)
+                preferencesStore.save(newValue, for: authService.userId)
             }
         ))
     }
@@ -482,6 +492,7 @@ public struct SettingsView: View {
         do {
             try PersonalDataEraser.eraseAll(profile: profileStore, products: productStore,
                                             routines: RoutineStore.shared, userId: userId)
+            applyPreferences(NotificationPreferences())
             AccountBackupStatus().markErasedOnPhone(for: userId)
             erasePhoneResult = AccountCopyResult(
                 title: "This phone is erased",

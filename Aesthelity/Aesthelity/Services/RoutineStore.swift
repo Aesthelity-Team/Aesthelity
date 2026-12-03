@@ -307,11 +307,13 @@ public final class RoutineStore: ObservableObject {
         try? analyses.removeAll(except: Set(routines.map(\.id)))
     }
 
+    /// Status decides which routine Home shows (`currentRoutine(for:)`): one active routine per
+    /// time of day, so AM Glow and PM Repair are on Home and Weekly Exfoliate is not.
     public static let defaultSampleRoutines: [RoutineRecord] = [
         RoutineRecord(
             name: "AM Glow",
             period: .am,
-            status: .paused,
+            status: .active,
             frequency: .everyDay,
             reminderTime: "7:00 AM",
             steps: [
@@ -324,7 +326,7 @@ public final class RoutineStore: ObservableObject {
         RoutineRecord(
             name: "PM Repair",
             period: .pm,
-            status: .paused,
+            status: .active,
             frequency: .everyOtherDay,
             reminderTime: "9:00 PM",
             steps: [
@@ -338,7 +340,7 @@ public final class RoutineStore: ObservableObject {
         RoutineRecord(
             name: "Weekly Exfoliate",
             period: .pm,
-            status: .active,
+            status: .paused,
             frequency: .twoTimesAWeek,
             reminderTime: "8:30 PM",
             activeDays: [.tue, .fri],

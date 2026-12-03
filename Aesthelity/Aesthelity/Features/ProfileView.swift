@@ -427,7 +427,7 @@ public struct ProfileView: View {
                 // All reminder and alert choices live in Settings → Notifications
                 preferenceLinkRow(
                     title: "Notifications",
-                    subtitle: "Routine reminders, ingredient clash alerts & weekly report",
+                    subtitle: "Routine reminders, quiet hours & ingredient clash alerts",
                     icon: "bell.badge.fill"
                 ) {
                     showSettings = true

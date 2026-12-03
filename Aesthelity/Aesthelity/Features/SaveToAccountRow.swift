@@ -80,6 +80,13 @@ struct SaveToAccountRow: View {
             lastSaved = status.lastSaved(for: newValue)
             message = nil
         }
+        .onReceive(NotificationCenter.default.publisher(for: .accountBackupStatusChanged)) { _ in
+            lastSaved = status.lastSaved(for: auth.userId)
+            if lastSaved == nil {
+                message = nil
+                messageIsError = false
+            }
+        }
         .confirmationDialog("Revert to last saved?", isPresented: $showRevert, titleVisibility: .visible) {
             Button("Revert to last saved", role: .destructive) { applyRevert() }
             Button("Cancel", role: .cancel) { clearPending() }

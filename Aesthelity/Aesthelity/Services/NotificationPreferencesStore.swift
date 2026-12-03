@@ -10,14 +10,17 @@ extension Notification.Name {
 /// The reminder and alert switches on the Settings screen. Weekly Skin Report is shown as
 /// "Coming soon" and has no saved value; older saved copies that still include it load fine.
 struct NotificationPreferences: Codable, Equatable {
+    static let defaultQuietHoursStart = 22 * 60
+    static let defaultQuietHoursEnd = 7 * 60
+
     var amRoutineReminder = true
     var pmRoutineReminder = true
     /// Ingredient Clash Alerts (see `IngredientClashAlert`). The name is kept so saved copies still load.
     var scanAlertsEnabled = true
     /// Quiet hours, in minutes after midnight. Routines with quiet hours on don't remind between
     /// these times. The window can cross midnight (10 PM to 7 AM by default).
-    var quietHoursStart = 22 * 60
-    var quietHoursEnd = 7 * 60
+    var quietHoursStart = NotificationPreferences.defaultQuietHoursStart
+    var quietHoursEnd = NotificationPreferences.defaultQuietHoursEnd
 
     /// Quiet hours as shown to people, e.g. "10:00 PM to 7:00 AM".
     var quietHoursLabel: String {
@@ -70,34 +73,64 @@ enum RoutineReminderPolicy {
     }
 }
 
-/// Saves notification preferences on this phone, separately for each signed-in account,
-/// so one person's choices are never applied to another account on the same phone.
+/// Saves notification preferences on this phone with `.completeFileProtection`, separately for
+/// each signed-in account, so one person's choices are never applied to another account on the
+/// same phone and stay protected when the device is locked.
 struct NotificationPreferencesStore {
     static let signedOutKey = "device"
-    private let defaults: UserDefaults
+    static let defaultDirectory = URL.applicationSupportDirectory
+        .appendingPathComponent("NotificationPreferences")
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    let directory: URL
+    private let legacyDefaults: UserDefaults
+
+    init(
+        directory: URL = NotificationPreferencesStore.defaultDirectory,
+        legacyDefaults: UserDefaults = .standard
+    ) {
+        self.directory = directory
+        self.legacyDefaults = legacyDefaults
     }
 
     private func key(for userId: String?) -> String {
         "notificationPreferences.v1.\(userId ?? Self.signedOutKey)"
     }
 
+    func fileURL(for userId: String?) -> URL {
+        let filename: String
+        if let userId {
+            let encoded = userId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "user"
+            filename = "user-\(encoded).json"
+        } else {
+            filename = "\(Self.signedOutKey).json"
+        }
+        return directory.appendingPathComponent(filename)
+    }
+
     /// Returns nil when nothing has been saved yet (or the saved copy cannot be read).
     func load(for userId: String?) -> NotificationPreferences? {
-        guard let data = defaults.data(forKey: key(for: userId)) else { return nil }
-        return try? JSONDecoder().decode(NotificationPreferences.self, from: data)
+        if let data = try? Data(contentsOf: fileURL(for: userId)) {
+            return try? JSONDecoder().decode(NotificationPreferences.self, from: data)
+        }
+        guard let legacyData = legacyDefaults.data(forKey: key(for: userId)) else { return nil }
+        return try? JSONDecoder().decode(NotificationPreferences.self, from: legacyData)
     }
 
     func save(_ preferences: NotificationPreferences, for userId: String?) {
         guard let data = try? JSONEncoder().encode(preferences) else { return }
-        defaults.set(data, forKey: key(for: userId))
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: fileURL(for: userId), options: [.atomic, .completeFileProtection])
+            legacyDefaults.removeObject(forKey: key(for: userId))
+        } catch {
+            return
+        }
         NotificationCenter.default.post(name: .notificationPreferencesChanged, object: nil)
     }
 
     func clear(for userId: String?) {
-        defaults.removeObject(forKey: key(for: userId))
+        try? PersonalDataEraser.removeFile(at: fileURL(for: userId))
+        legacyDefaults.removeObject(forKey: key(for: userId))
         NotificationCenter.default.post(name: .notificationPreferencesChanged, object: nil)
     }
 }

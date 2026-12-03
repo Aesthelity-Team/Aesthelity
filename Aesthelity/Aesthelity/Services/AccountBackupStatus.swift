@@ -1,5 +1,10 @@
 import Foundation
 
+extension Notification.Name {
+    /// Posted whenever an account's saved-copy timestamp changes (saved or deleted).
+    static let accountBackupStatusChanged = Notification.Name("accountBackupStatusChanged")
+}
+
 /// Remembers when each account last saved to its account, so Settings can show "Last saved".
 struct AccountBackupStatus {
     private let defaults: UserDefaults
@@ -17,11 +22,13 @@ struct AccountBackupStatus {
 
     func markSaved(at date: Date = Date(), for userId: String) {
         defaults.set(date, forKey: key(for: userId))
+        NotificationCenter.default.post(name: .accountBackupStatusChanged, object: nil)
     }
 
     func clear(for userId: String?) {
         guard let userId else { return }
         defaults.removeObject(forKey: key(for: userId))
+        NotificationCenter.default.post(name: .accountBackupStatusChanged, object: nil)
     }
 
     // MARK: Erased while signed in
