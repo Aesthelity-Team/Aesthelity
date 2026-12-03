@@ -62,14 +62,17 @@ enum AccountBackup {
            (try? profile.save(saved)) != nil {
             restored = true
         }
-        if let saved = try? await api.load("routines", id: "savedRoutines", as: RoutineStorageDocument.self),
+        // Only asked for when this phone has no routines: a phone already in use keeps its own
+        // routines and reminder switches, so there's nothing to fetch.
+        if routines.loadError == nil, routines.routines.isEmpty,
+           let saved = try? await api.load("routines", id: "savedRoutines", as: RoutineStorageDocument.self),
            (try? AccountDataValidation.routines(saved)) != nil,
            (try? api.checkSession()) != nil {
-            if routines.loadError == nil, routines.routines.isEmpty, !saved.routines.isEmpty,
+            if routines.routines.isEmpty, !saved.routines.isEmpty,
                (try? routines.saveAll(saved.routines)) != nil {
                 restored = true
             }
-            // Reminder switches come back too, unless this phone already has its own for the account.
+            // Reminder switches come back with the routines, unless this phone already has its own for the account.
             let preferences = NotificationPreferencesStore()
             let userId = api.identity.uid
             if let savedPreferences = saved.notificationPreferences, preferences.load(for: userId) == nil {
