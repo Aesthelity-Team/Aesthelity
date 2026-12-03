@@ -17,6 +17,17 @@ struct SettingsPrivacyTests {
         return (NotificationPreferencesStore(defaults: defaults), defaults)
     }
 
+    @Test func deletingScanHistoryIsRemembered() {
+        let (_, defaults) = makeStore()
+        let store = ScanHistoryStore(defaults: defaults)
+        #expect(!store.isCleared)
+
+        store.clear()
+
+        #expect(store.isCleared)
+        #expect(ScanHistoryStore(defaults: defaults).isCleared)
+    }
+
     @Test func nothingSavedYetReturnsNil() {
         let (store, _) = makeStore()
         #expect(store.load(for: "user-a") == nil)

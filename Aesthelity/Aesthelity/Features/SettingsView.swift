@@ -94,6 +94,7 @@ public struct SettingsView: View {
     @State private var showingDeleteAlert: Bool = false
     @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
+    @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
     private let preferencesStore = NotificationPreferencesStore()
     
     // Design constants
@@ -182,6 +183,7 @@ public struct SettingsView: View {
         .signOutDialog(isPresented: $showingSignOutAlert) { onSignOut?() }
         .alert("Delete scan history?", isPresented: $showingDeleteAlert) {
             Button("Delete", role: .destructive) {
+                ScanHistoryStore().clear()
                 onDeleteScanHistory?()
                 showingDeleteConfirmationToast = true
             }
@@ -357,13 +359,14 @@ public struct SettingsView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Constants.semanticInkBrand)
                         
-                        Text("Remove all saved product scans")
+                        Text(scanHistoryCleared ? "No scans saved" : "Remove all saved product scans")
                             .font(.system(size: 13, weight: .regular))
                             .foregroundStyle(Constants.semanticInkAccent)
                     }
-                    
+
                     Spacer()
                 }
+                .opacity(scanHistoryCleared ? 0.5 : 1)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
                 .frame(maxWidth: .infinity)
@@ -375,6 +378,8 @@ public struct SettingsView: View {
                 )
             }
             .buttonStyle(.plain)
+            .disabled(scanHistoryCleared)
+            .accessibilityIdentifier("settings.deleteScanHistory")
         }
     }
     
