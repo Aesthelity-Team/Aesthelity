@@ -810,8 +810,8 @@ struct AesthelityTests {
         let weeklyRecord = RoutineRecord(name: "Weekend", frequency: .onceAWeek, reminderTime: "9:00 AM")
         #expect(weeklyRecord.scheduleSummary == "Once a week · 9:00 AM")
         
-        let monthlyRecord = RoutineRecord(name: "Monthly", frequency: .onceAMonth, reminderTime: "10:00 AM")
-        #expect(monthlyRecord.scheduleSummary == "Once a month · 10:00 AM")
+        let monthlyRecord = RoutineRecord(name: "Monthly", frequency: .onceAMonth, reminderTime: "10:00 AM", monthDay: 22)
+        #expect(monthlyRecord.scheduleSummary == "Monthly on the 22nd · 10:00 AM")
         
         let weekdays = RoutineWeekday.allCases
         #expect(weekdays.count == 7)

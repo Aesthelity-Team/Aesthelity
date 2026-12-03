@@ -586,12 +586,29 @@ struct RoutineReminderPlannerTests {
         #expect(plan([routine(frequency: .onceAWeek, days: [])]).isEmpty)
     }
 
-    @Test func monthlyRoutinesRemindOnTheFirstChosenWeekdayOrTheFirstOfTheMonth() throws {
-        let onWeekday = try #require(plan([routine(frequency: .onceAMonth, days: [.sat, .mon])]).first)
-        #expect(onWeekday.components == DateComponents(hour: 8, minute: 0, weekday: 2, weekdayOrdinal: 1))
+    @Test func monthlyRoutinesRemindOnTheChosenDayAndTime() throws {
+        var monthly = routine(frequency: .onceAMonth, time: "6:30 PM", days: [.sat, .mon])
+        monthly.monthDay = 15
+        let reminder = try #require(plan([monthly]).first)
+        #expect(reminder.components == DateComponents(day: 15, hour: 18, minute: 30))
+        #expect(reminder.repeats)
+    }
 
-        let onFirst = try #require(plan([routine(frequency: .onceAMonth, days: [])]).first)
-        #expect(onFirst.components == DateComponents(day: 1, hour: 8, minute: 0))
+    @Test func aMonthlyLeadTimeBeforeMidnightMovesToTheDayBeforeExceptOnTheFirst() throws {
+        var monthly = routine(frequency: .onceAMonth, time: "12:30 AM", lead: .hour1, quietHours: false)
+        monthly.monthDay = 10
+        #expect(try #require(plan([monthly]).first).components == DateComponents(day: 9, hour: 23, minute: 30))
+        monthly.monthDay = 1
+        #expect(try #require(plan([monthly]).first).components == DateComponents(day: 1, hour: 0, minute: 0))
+    }
+
+    @Test func monthDaysStayWithinTheFirstToTheTwentyEighth() throws {
+        #expect(RoutineRecord(name: "Mask", monthDay: 31).monthDay == 28)
+        #expect(RoutineRecord(name: "Mask", monthDay: 0).monthDay == 1)
+        // Routines saved before the day could be chosen use the 1st.
+        let older = try JSONDecoder().decode(RoutineRecord.self, from: Data(#"{"name":"Mask","frequency":"Once a month"}"#.utf8))
+        #expect(older.monthDay == 1)
+        #expect(older.scheduleSummary == "Monthly on the 1st · 7:00 AM")
     }
 
     @Test func everyOtherDaySchedulesTheNextTwoWeeksTwoDaysApart() throws {

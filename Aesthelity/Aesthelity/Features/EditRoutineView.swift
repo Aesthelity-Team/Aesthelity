@@ -27,6 +27,7 @@ public struct EditRoutineView: View {
     // Sub-screens & sheets
     @State public var showReorderSheet: Bool = false
     @State public var showAddProductSheet: Bool = false
+    @State private var showScheduleSheet = false
     
     // Callbacks
     public var onBack: () -> Void
@@ -85,7 +86,10 @@ public struct EditRoutineView: View {
                     
                     // Period Selector
                     periodSelectorSection
-                    
+
+                    // Schedule (how often, which day, what time)
+                    scheduleRow
+
                     // Step Limit Banner (when steps >= 8 or triggered)
                     if showStepLimitWarning || steps.count >= 8 {
                         stepLimitWarningBanner
@@ -138,6 +142,16 @@ public struct EditRoutineView: View {
                     steps = newSteps
                     showReorderSheet = false
                 }
+            )
+        }
+        .sheet(isPresented: $showScheduleSheet) {
+            RoutineScheduleView(
+                frequency: $routine.frequency,
+                reminderTime: $routine.reminderTime,
+                activeDays: $routine.activeDays,
+                monthDay: $routine.monthDay,
+                onBack: { showScheduleSheet = false },
+                onSave: { showScheduleSheet = false }
             )
         }
         .sheet(isPresented: $showAddProductSheet) {
@@ -320,6 +334,44 @@ public struct EditRoutineView: View {
             Button("Reorder steps") { showReorderSheet = true }
             RoutineStepsEditor(steps: $steps, onAdd: { showAddProductSheet = true })
         }
+    }
+
+    // MARK: - Schedule Row
+    private var scheduleRow: some View {
+        Button(action: { showScheduleSheet = true }) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color(hex: "#DFD8F5"))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "calendar")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color(hex: "#50578F"))
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Schedule")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#1A1628"))
+
+                    Text(RoutineRecord.scheduleRowSummary(frequency: routine.frequency, reminderTime: routine.reminderTime,
+                                                          monthDay: routine.monthDay))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(hex: "#625478"))
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#625478"))
+            }
+            .padding(14)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("routine-edit-schedule")
     }
 
     // MARK: - Save Button

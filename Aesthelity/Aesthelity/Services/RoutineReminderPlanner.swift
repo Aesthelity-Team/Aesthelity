@@ -22,7 +22,8 @@ struct PlannedReminder: Equatable {
 ///   when they end. If they cross midnight, the part before midnight moves earlier and the part
 ///   after moves later; otherwise it goes to whichever edge is nearer.
 /// - Every day repeats daily. Twice a week and once a week repeat weekly on the chosen days.
-///   Once a month repeats on the first chosen weekday of each month (the 1st if none is chosen).
+///   Once a month repeats on the chosen day of the month (1st to 28th). If the lead time crosses
+///   midnight it moves to the day before, except on the 1st, where it stays at 12:00 AM.
 ///   Every other day can't be expressed as a repeating trigger, so the next two weeks are
 ///   scheduled one by one and topped up whenever the app opens.
 enum RoutineReminderPlanner {
@@ -68,13 +69,11 @@ enum RoutineReminderPlanner {
             }
 
         case .onceAMonth:
-            var components = DateComponents(hour: time.hour, minute: time.minute)
-            if let first = days.first {
-                components.weekday = first
-                components.weekdayOrdinal = 1
-            } else {
-                components.day = 1
-            }
+            let day = routine.monthDay + time.dayShift
+            // "The day before the 1st" can't be repeated monthly, so it stays on the 1st at midnight.
+            let components = day >= 1
+                ? DateComponents(day: day, hour: time.hour, minute: time.minute)
+                : DateComponents(day: 1, hour: 0, minute: 0)
             return [reminder("monthly", components, repeats: true)]
 
         case .everyOtherDay:

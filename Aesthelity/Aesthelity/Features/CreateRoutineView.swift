@@ -18,6 +18,7 @@ public final class CreateRoutineViewModel: ObservableObject {
     @Published public var frequency: RoutineFrequency
     @Published public var reminderTime: String
     @Published public var activeDays: Set<RoutineWeekday>
+    @Published public var monthDay: Int = 1
     @Published public var pushRemindersEnabled: Bool
     @Published public var leadTime: NotificationLeadTime
     @Published public var quietHoursEnabled: Bool
@@ -324,6 +325,7 @@ public struct CreateRoutineView: View {
                 frequency: $observedViewModel.frequency,
                 reminderTime: $observedViewModel.reminderTime,
                 activeDays: $observedViewModel.activeDays,
+                monthDay: $observedViewModel.monthDay,
                 onBack: { showScheduleSheet = false },
                 onSave: { showScheduleSheet = false }
             )
@@ -758,7 +760,8 @@ public struct CreateRoutineView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
-                        Text(frequency.rawValue + " · " + reminderTime)
+                        Text(RoutineRecord.scheduleRowSummary(frequency: frequency, reminderTime: reminderTime,
+                                                              monthDay: observedViewModel.monthDay))
                             .font(.system(size: 13))
                             .foregroundStyle(Color(hex: "#625478"))
                     }
@@ -794,7 +797,8 @@ public struct CreateRoutineView: View {
                     steps: RoutineEditor.numbered(steps),
                     pushRemindersEnabled: pushRemindersEnabled,
                     leadTime: leadTime,
-                    quietHoursEnabled: quietHoursEnabled
+                    quietHoursEnabled: quietHoursEnabled,
+                    monthDay: observedViewModel.monthDay
                 )
                 if !onSaveRoutine(newRecord) {
                     withAnimation { showErrorBanner = true }
