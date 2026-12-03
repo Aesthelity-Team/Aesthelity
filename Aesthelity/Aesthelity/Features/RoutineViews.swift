@@ -73,7 +73,12 @@ public struct RoutineRecord: Identifiable, Equatable, Codable {
     public var pushRemindersEnabled: Bool
     public var leadTime: NotificationLeadTime
     public var quietHoursEnabled: Bool
-    
+    /// Day of the month for "Once a month" (1 to 28, so it comes every month).
+    public var monthDay: Int
+
+    /// Days offered for "Once a month". 29 to 31 are left out because some months don't have them.
+    public static let monthDays = 1...28
+
     public init(
         id: UUID = UUID(),
         name: String,
@@ -85,7 +90,8 @@ public struct RoutineRecord: Identifiable, Equatable, Codable {
         steps: [RoutineStepItem] = [],
         pushRemindersEnabled: Bool = true,
         leadTime: NotificationLeadTime = .atTime,
-        quietHoursEnabled: Bool = true
+        quietHoursEnabled: Bool = true,
+        monthDay: Int = 1
     ) {
         self.id = id
         self.name = name
@@ -98,10 +104,11 @@ public struct RoutineRecord: Identifiable, Equatable, Codable {
         self.pushRemindersEnabled = pushRemindersEnabled
         self.leadTime = leadTime
         self.quietHoursEnabled = quietHoursEnabled
+        self.monthDay = min(max(monthDay, Self.monthDays.lowerBound), Self.monthDays.upperBound)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, period, status, frequency, reminderTime, activeDays, steps, pushRemindersEnabled, leadTime, quietHoursEnabled
+        case id, name, period, status, frequency, reminderTime, activeDays, steps, pushRemindersEnabled, leadTime, quietHoursEnabled, monthDay
     }
 
     public init(from decoder: Decoder) throws {
@@ -127,6 +134,9 @@ public struct RoutineRecord: Identifiable, Equatable, Codable {
         self.pushRemindersEnabled = try container.decodeIfPresent(Bool.self, forKey: .pushRemindersEnabled) ?? true
         self.leadTime = try container.decodeIfPresent(NotificationLeadTime.self, forKey: .leadTime) ?? .atTime
         self.quietHoursEnabled = try container.decodeIfPresent(Bool.self, forKey: .quietHoursEnabled) ?? true
+        // Not required from the account: routines saved before it existed use the 1st.
+        let monthDay = try container.decodeIfPresent(Int.self, forKey: .monthDay) ?? 1
+        self.monthDay = min(max(monthDay, Self.monthDays.lowerBound), Self.monthDays.upperBound)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -142,6 +152,21 @@ public struct RoutineRecord: Identifiable, Equatable, Codable {
         try container.encode(pushRemindersEnabled, forKey: .pushRemindersEnabled)
         try container.encode(leadTime, forKey: .leadTime)
         try container.encode(quietHoursEnabled, forKey: .quietHoursEnabled)
+        try container.encode(monthDay, forKey: .monthDay)
+    }
+
+    /// "1st", "15th", "22nd" and so on, for the monthly schedule.
+    public static func monthDayLabel(_ day: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .ordinal
+        return formatter.string(from: NSNumber(value: day)) ?? "\(day)"
+    }
+
+    /// Short schedule text for the routine editors' Schedule row.
+    public static func scheduleRowSummary(frequency: RoutineFrequency, reminderTime: String, monthDay: Int) -> String {
+        frequency == .onceAMonth
+            ? "Monthly on the \(monthDayLabel(monthDay)) · \(reminderTime)"
+            : "\(frequency.rawValue) · \(reminderTime)"
     }
     
     public var scheduleSummary: String {
@@ -159,7 +184,7 @@ public struct RoutineRecord: Identifiable, Equatable, Codable {
         case .onceAWeek:
             return "Once a week · \(reminderTime)"
         case .onceAMonth:
-            return "Once a month · \(reminderTime)"
+            return "Monthly on the \(Self.monthDayLabel(monthDay)) · \(reminderTime)"
         }
     }
 }
@@ -204,21 +229,41 @@ public struct RoutineScheduleView: View {
     @Binding public var frequency: RoutineFrequency
     @Binding public var reminderTime: String
     @Binding public var activeDays: Set<RoutineWeekday>
+    @Binding public var monthDay: Int
     public var onBack: () -> Void
     public var onSave: () -> Void
-    
+
     public init(
         frequency: Binding<RoutineFrequency>,
         reminderTime: Binding<String>,
         activeDays: Binding<Set<RoutineWeekday>>,
+        monthDay: Binding<Int>,
         onBack: @escaping () -> Void,
         onSave: @escaping () -> Void
     ) {
         self._frequency = frequency
         self._reminderTime = reminderTime
         self._activeDays = activeDays
+        self._monthDay = monthDay
         self.onBack = onBack
         self.onSave = onSave
+    }
+
+    /// The saved time ("7:00 AM") as a time the picker can edit. It's saved back in the same
+    /// format so reminders can read it.
+    private var timeSelection: Binding<Date> {
+        Binding(
+            get: {
+                let minutes = RoutineReminderPlanner.minutesOfDay(reminderTime) ?? 7 * 60
+                return Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.dateFormat = "h:mm a"
+                reminderTime = formatter.string(from: date)
+            }
+        )
     }
     
     public var body: some View {
@@ -296,39 +341,73 @@ public struct RoutineScheduleView: View {
                         }
                     }
                     
-                    // Days Picker (if applicable)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("DAYS OF WEEK")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color(hex: "#625478"))
-                        
-                        HStack(spacing: 8) {
-                            ForEach(RoutineWeekday.allCases) { day in
-                                let isSelected = activeDays.contains(day)
-                                Button(action: {
-                                    if isSelected {
-                                        activeDays.remove(day)
-                                    } else {
-                                        activeDays.insert(day)
+                    if frequency == .onceAMonth {
+                        // Day of the month for monthly routines
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("DAY OF THE MONTH")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(hex: "#625478"))
+
+                            HStack {
+                                Text("Remind me on the")
+                                    .font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(Color(hex: "#1A1628"))
+
+                                Spacer()
+
+                                Picker("Day of the month", selection: $monthDay) {
+                                    ForEach(Array(RoutineRecord.monthDays), id: \.self) { day in
+                                        Text(RoutineRecord.monthDayLabel(day)).tag(day)
                                     }
-                                }) {
-                                    Text(day.rawValue)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(isSelected ? Color.white : Color(hex: "#1A1628"))
-                                        .frame(maxWidth: .infinity)
-                                        .frame(height: 44)
-                                        .background(isSelected ? Color(hex: "#7C83BC") : Color.white)
-                                        .clipShape(Circle())
-                                        .overlay(
-                                            Circle()
-                                                .stroke(Color(hex: "#DFD8F5"), lineWidth: isSelected ? 0 : 1)
-                                        )
                                 }
-                                .buttonStyle(.plain)
+                                .pickerStyle(.menu)
+                                .tint(Color(hex: "#50578F"))
+                                .accessibilityIdentifier("routine-schedule-month-day")
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .background(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                            Text("Days 29 to 31 aren't offered, so the reminder comes every month.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Color(hex: "#625478"))
+                        }
+                    } else {
+                        // Days Picker (if applicable)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("DAYS OF WEEK")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Color(hex: "#625478"))
+                            
+                            HStack(spacing: 8) {
+                                ForEach(RoutineWeekday.allCases) { day in
+                                    let isSelected = activeDays.contains(day)
+                                    Button(action: {
+                                        if isSelected {
+                                            activeDays.remove(day)
+                                        } else {
+                                            activeDays.insert(day)
+                                        }
+                                    }) {
+                                        Text(day.rawValue)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(isSelected ? Color.white : Color(hex: "#1A1628"))
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 44)
+                                            .background(isSelected ? Color(hex: "#7C83BC") : Color.white)
+                                            .clipShape(Circle())
+                                            .overlay(
+                                                Circle()
+                                                    .stroke(Color(hex: "#DFD8F5"), lineWidth: isSelected ? 0 : 1)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
                     }
-                    
+
                     // Time Setting Row
                     VStack(alignment: .leading, spacing: 12) {
                         Text("TIME OF DAY")
@@ -341,14 +420,11 @@ public struct RoutineScheduleView: View {
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
                             Spacer()
-                            
-                            Text(reminderTime)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color(hex: "#50578F"))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(Color(hex: "#DFD8F5"))
-                                .clipShape(Capsule())
+
+                            DatePicker("Scheduled time", selection: timeSelection, displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                                .tint(Color(hex: "#50578F"))
+                                .accessibilityIdentifier("routine-schedule-time")
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 14)
@@ -378,8 +454,11 @@ public struct RoutineNotificationSettingsView: View {
     public var onBack: () -> Void
     public var onPreview: () -> Void
     public var onSave: () -> Void
+    /// Header text, usually the routine's name.
+    public var title: String
     
     public init(
+        title: String = "Routine notifications",
         pushRemindersEnabled: Binding<Bool>,
         leadTime: Binding<NotificationLeadTime>,
         quietHoursEnabled: Binding<Bool>,
@@ -387,6 +466,7 @@ public struct RoutineNotificationSettingsView: View {
         onPreview: @escaping () -> Void,
         onSave: @escaping () -> Void
     ) {
+        self.title = title
         self._pushRemindersEnabled = pushRemindersEnabled
         self._leadTime = leadTime
         self._quietHoursEnabled = quietHoursEnabled
@@ -403,7 +483,7 @@ public struct RoutineNotificationSettingsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
-                        Text("Builder")
+                        Text("Settings")
                             .font(.system(size: 15, weight: .medium))
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
@@ -411,9 +491,10 @@ public struct RoutineNotificationSettingsView: View {
                 
                 Spacer()
                 
-                Text("Routine notifications")
+                Text(title)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color(hex: "#1A1628"))
+                    .lineLimit(1)
                 
                 Spacer()
                 
@@ -492,7 +573,7 @@ public struct RoutineNotificationSettingsView: View {
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
-                            Text("Never alert between 10 PM and 7 AM")
+                            Text("Never alert from \(RoutineReminderPolicy.currentPreferences().quietHoursLabel). Change the times in Settings.")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
@@ -623,11 +704,11 @@ public struct RoutineNotificationPreviewView: View {
                             .foregroundStyle(Color.white.opacity(0.6))
                     }
                     
-                    Text("Time for your \(routineName) ritual")
+                    Text("🫧 Time for your \(routineName) ritual! 🫧")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.white)
                     
-                    Text("4 gentle steps waiting · Start with Gentle Cleanser to prime your barrier.")
+                    Text("Your skin is ready for some love! Tap to start your routine 🫧")
                         .font(.system(size: 13))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .lineLimit(2)
@@ -680,11 +761,11 @@ public struct RoutineNotificationPreviewView: View {
                     }
                     
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("\(routineName) reminder")
+                        Text("🫧 \(routineName) reminder! 🫧")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
-                        Text("Scheduled for \(reminderTime) · Tap to open your routine steps.")
+                        Text("Scheduled for \(reminderTime) · Tap to open your routine steps! 🫧")
                             .font(.system(size: 13))
                             .foregroundStyle(Color(hex: "#625478"))
                     }

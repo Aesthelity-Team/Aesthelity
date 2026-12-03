@@ -35,6 +35,19 @@ final class SkinProfileStore: ObservableObject {
         enqueueCloudSave(profile)
     }
 
+    /// Clears skin type, concerns, ingredients to avoid and allergies, keeping the person past setup.
+    /// Marked as skipped (not "not started") so signing in again doesn't refill it from the account.
+    func clear() throws {
+        try save(.skipped)
+    }
+
+    /// Removes the saved profile from this phone and resets to an empty one.
+    func erase() throws {
+        try PersonalDataEraser.removeFile(at: fileURL)
+        profile = SkinProfile()
+        loadError = nil
+    }
+
     private func enqueueCloudSave(_ profile: SkinProfile) {
         guard CloudSyncConfiguration.isEnabled else { return }
         CloudSyncConfiguration.noteSyncInvocation()

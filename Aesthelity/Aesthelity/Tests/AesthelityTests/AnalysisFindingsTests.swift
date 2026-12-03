@@ -32,6 +32,46 @@ struct AnalysisFindingsTests {
         #expect(!finding.limitations.isEmpty)
     }
 
+    // MARK: Ingredient Clash Alerts (#45)
+
+    @Test func clashAlertNamesTheProductsAndExplainsTheClash() throws {
+        let response = try decode(fixture("supported_finding"))
+        let names = [response.productIDs[0]: "Night Serum", response.productIDs[1]: "Toner"]
+        let alert = try #require(IngredientClashAlert(response: response, productNames: names))
+        #expect(alert.title == "Ingredient clash found")
+        #expect(alert.message.hasPrefix("Night Serum · Toner: "))
+        #expect(alert.message.contains(try #require(response.findings.first).explanation))
+    }
+
+    @Test func clashAlertCountsEveryConflictAndCaution() throws {
+        var body = try fixtureObject("supported_finding")
+        var findings = try #require(body["findings"] as? [[String: Any]])
+        var conflict = findings[0]
+        conflict["outcome"] = "conflict"
+        findings.append(conflict)
+        body["findings"] = findings
+        let response = try decode(JSONSerialization.data(withJSONObject: body))
+        let alert = try #require(IngredientClashAlert(response: response, productNames: [:]))
+        #expect(alert.title == "2 ingredient clashes found")
+    }
+
+    @Test(arguments: ["allergen", "unknown"])
+    func noClashAlertWithoutAConflictOrCaution(_ outcome: String) throws {
+        var body = try fixtureObject("supported_finding")
+        var findings = try #require(body["findings"] as? [[String: Any]])
+        findings[0]["outcome"] = outcome
+        body["findings"] = findings
+        let response = try decode(JSONSerialization.data(withJSONObject: body))
+        #expect(IngredientClashAlert(response: response, productNames: [:]) == nil)
+    }
+
+    @Test func clashAlertsFollowTheSettingsSwitch() {
+        var preferences = NotificationPreferences()
+        #expect(IngredientClashAlert.isEnabled(preferences))
+        preferences.scanAlertsEnabled = false
+        #expect(!IngredientClashAlert.isEnabled(preferences))
+    }
+
     @Test func findingLabelsUseBundledNamesAndPreserveUnresolvedText() throws {
         let response = try decode(fixture("supported_finding"))
         let finding = try #require(response.findings.first)

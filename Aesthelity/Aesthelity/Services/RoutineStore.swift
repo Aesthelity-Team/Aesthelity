@@ -12,6 +12,8 @@ import Foundation
 public struct RoutineStorageDocument: Codable, Equatable {
     public var schemaVersion: Int
     public var routines: [RoutineRecord]
+    /// Reminder switches saved with the account copy (not written to the phone's own routine file).
+    var notificationPreferences: NotificationPreferences?
 
     public init(schemaVersion: Int = 1, routines: [RoutineRecord] = []) {
         self.schemaVersion = schemaVersion
@@ -33,6 +35,8 @@ public final class RoutineStore: ObservableObject {
     @Published public private(set) var routines: [RoutineRecord] = []
     @Published public private(set) var loadError: String?
     public let fileURL: URL
+    /// Analyses of these routines kept on this phone, removed when their routine goes.
+    let analyses: AnalysisStore
 
     public enum StoreError: Error, LocalizedError, Equatable {
         case unsupportedSchemaVersion
@@ -53,6 +57,7 @@ public final class RoutineStore: ObservableObject {
 
     public init(fileURL: URL = RoutineStore.defaultFileURL) {
         self.fileURL = fileURL
+        self.analyses = AnalysisStore(directory: AnalysisStore.directory(nextTo: fileURL))
         load()
     }
 
@@ -113,9 +118,85 @@ public final class RoutineStore: ObservableObject {
         enqueueCloudSave(routine)
     }
 
+    /// The routine Home uses for a time of day: the first active routine for it, or none.
+    public func currentRoutine(for period: RoutinePeriod) -> RoutineRecord? {
+        routines.first(where: { $0.period == period && $0.status == .active })
+    }
+
+    /// The current morning routine, then the current evening routine (either can be missing).
+    public var currentRoutines: [RoutineRecord] {
+        [RoutinePeriod.am, .pm].compactMap { currentRoutine(for: $0) }
+    }
+
+    public func isCurrent(_ routine: RoutineRecord) -> Bool {
+        currentRoutine(for: routine.period)?.id == routine.id
+    }
+
+    /// Makes a routine the one Home uses for its time of day: it moves ahead of the others for
+    /// that period, and those others become not current.
+    public func makeCurrent(id: UUID) throws {
+        guard let index = routines.firstIndex(where: { $0.id == id }) else {
+            throw StoreError.routineNotFound
+        }
+        var reordered = routines
+        var chosen = reordered.remove(at: index)
+        chosen.status = .active
+        for position in reordered.indices where reordered[position].period == chosen.period {
+            reordered[position].status = .paused
+        }
+        let firstSamePeriod = reordered.firstIndex(where: { $0.period == chosen.period }) ?? reordered.count
+        reordered.insert(chosen, at: firstSamePeriod)
+        try persistStatusChange(reordered)
+    }
+
+    /// Leaves a time of day with no current routine (for someone who has none that morning or evening).
+    public func clearCurrent(for period: RoutinePeriod) throws {
+        var updated = routines
+        for position in updated.indices where updated[position].period == period {
+            updated[position].status = .paused
+        }
+        try persistStatusChange(updated)
+    }
+
+    /// Saves locally, then uploads only the routines whose status changed. Only one routine per
+    /// time of day stays active, so the status alone tells a restored device which one is current.
+    private func persistStatusChange(_ updated: [RoutineRecord]) throws {
+        let previousStatus = Dictionary(routines.map { ($0.id, $0.status) }, uniquingKeysWith: { first, _ in first })
+        try persist(routines: updated)
+        for routine in updated where previousStatus[routine.id] != routine.status {
+            enqueueCloudSave(routine)
+        }
+    }
+
     /// Saves the given list of routines to disk atomically.
     public func saveAll(_ newRoutines: [RoutineRecord]) throws {
         try persist(routines: newRoutines)
+    }
+
+    /// The routines with a step that uses this hand-entered product.
+    public func routines(usingManualProduct id: UUID) -> [RoutineRecord] {
+        routines.filter { $0.steps.contains { Self.step($0, usesManualProduct: id) } }
+    }
+
+    /// Removes every step that uses this hand-entered product, renumbering what's left.
+    public func removeSteps(usingManualProduct id: UUID) throws {
+        let affected = Set(routines(usingManualProduct: id).map(\.id))
+        guard !affected.isEmpty else { return }
+        let updated = routines.map { routine -> RoutineRecord in
+            guard affected.contains(routine.id) else { return routine }
+            var changed = routine
+            changed.steps = RoutineEditor.numbered(routine.steps.filter { !Self.step($0, usesManualProduct: id) })
+            return changed
+        }
+        try persist(routines: updated)
+        for routine in updated where affected.contains(routine.id) {
+            enqueueCloudSave(routine)
+        }
+    }
+
+    /// Steps point to their product by `productId`, the same ID used for products in the database.
+    private static func step(_ step: RoutineStepItem, usesManualProduct id: UUID) -> Bool {
+        step.productId == id
     }
 
     /// Deletes a routine by its UUID.
@@ -139,7 +220,7 @@ public final class RoutineStore: ObservableObject {
         product: RoutineProductSnapshot? = nil
     ) throws -> RoutineRecord {
         let periodName = period == .am ? "Morning" : "Evening"
-        if let existing = routines.first(where: { $0.period == period }) {
+        if let existing = currentRoutine(for: period) {
             var updated = existing
             let newStep = RoutineStepItem(
                 stepNumber: updated.steps.count + 1,
@@ -197,6 +278,14 @@ public final class RoutineStore: ObservableObject {
         try persist(routines: [])
     }
 
+    /// Removes every saved routine from this phone, including an unreadable saved file.
+    public func eraseAll() throws {
+        try PersonalDataEraser.removeFile(at: fileURL)
+        try analyses.eraseAll()
+        routines = []
+        loadError = nil
+    }
+
     /// Seeds sample default routines and persists them.
     public func seedDefaults() throws {
         try persist(routines: RoutineStore.defaultSampleRoutines)
@@ -213,13 +302,18 @@ public final class RoutineStore: ObservableObject {
         try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         self.routines = routines
         self.loadError = nil
+        // A deleted (or replaced) routine's analysis shouldn't stay behind on the phone.
+        // Best effort: the routines are already saved, so a failure here isn't an error.
+        try? analyses.removeAll(except: Set(routines.map(\.id)))
     }
 
+    /// Status decides which routine Home shows (`currentRoutine(for:)`): one active routine per
+    /// time of day, so AM Glow and PM Repair are on Home and Weekly Exfoliate is not.
     public static let defaultSampleRoutines: [RoutineRecord] = [
         RoutineRecord(
             name: "AM Glow",
             period: .am,
-            status: .paused,
+            status: .active,
             frequency: .everyDay,
             reminderTime: "7:00 AM",
             steps: [
@@ -232,7 +326,7 @@ public final class RoutineStore: ObservableObject {
         RoutineRecord(
             name: "PM Repair",
             period: .pm,
-            status: .paused,
+            status: .active,
             frequency: .everyOtherDay,
             reminderTime: "9:00 PM",
             steps: [
@@ -246,7 +340,7 @@ public final class RoutineStore: ObservableObject {
         RoutineRecord(
             name: "Weekly Exfoliate",
             period: .pm,
-            status: .active,
+            status: .paused,
             frequency: .twoTimesAWeek,
             reminderTime: "8:30 PM",
             activeDays: [.tue, .fri],

@@ -8,8 +8,10 @@
 import SwiftUI
 
 public struct ProfileView: View {
-    @State private var showAccountStorage = false
+    @State private var showSignOutAlert = false
     @EnvironmentObject private var profileStore: SkinProfileStore
+    /// The routines the person actually saved, so the counts and cards below follow every change.
+    @ObservedObject private var routineStore: RoutineStore = .shared
     // MARK: - Properties & Callbacks
     public var productsCount: Int
     public var routinesCount: Int
@@ -26,8 +28,6 @@ public struct ProfileView: View {
     public var onSignOut: (() -> Void)?
     
     // MARK: - Local State
-    @State private var clashAlertsEnabled: Bool = true
-    @State private var routineRemindersEnabled: Bool = true
     @State public var showSettings: Bool = false
     @ObservedObject private var authService = FirebaseAuthService.shared
     private let syncService = FirestoreSyncService.shared
@@ -81,7 +81,8 @@ public struct ProfileView: View {
                     } else {
                         onOpenStartup?()
                     }
-                }
+                },
+                onEditSkinProfile: onEditSkinProfile
             )
         } else {
             ScrollView(.vertical, showsIndicators: false) {
@@ -97,8 +98,6 @@ public struct ProfileView: View {
                     
                     // 4. Skin Type Section
                     skinTypeSection
-                    Button("Profile account storage") { showAccountStorage = true }
-                        .accessibilityIdentifier("profile-account-storage")
                     
                     // 5. Skin Journal Section
                     skinJournalSection
@@ -120,7 +119,6 @@ public struct ProfileView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Constants.semanticSurfaceBase)
             .accessibilityIdentifier("profile-summary-scroll")
-            .sheet(isPresented: $showAccountStorage) { AccountDataView(scope: .profile) }
         }
     }
     
@@ -199,9 +197,9 @@ public struct ProfileView: View {
     // MARK: - 3. Stats Gradient Card
     private var statsGradientCard: some View {
         HStack(spacing: 0) {
-            statColumn(value: "\(productsCount)", title: "Products")
+            statColumn(value: "\(savedProductsCount)", title: "Products")
             
-            statColumn(value: "\(routinesCount)", title: "Routines")
+            statColumn(value: "\(routineStore.currentRoutines.count)", title: "Routines")
             
             Button(action: {
                 onOpenAnalysis?()
@@ -309,25 +307,36 @@ public struct ProfileView: View {
                 .foregroundStyle(Constants.semanticInkBrand)
             
             VStack(spacing: 12) {
-                routineCard(
-                    period: .am,
-                    title: "Morning Glow Routine",
-                    stepsCount: amStepsCount,
-                    subtitle: "Cleanse · Serum · Moisturize · SPF 46",
-                    iconName: "sun.max.fill",
-                    accentColor: Constants.semanticInkBrand
-                )
-                
-                routineCard(
-                    period: .pm,
-                    title: "Night Recovery Routine",
-                    stepsCount: pmStepsCount,
-                    subtitle: "Double Cleanse · Niacinamide · Recovery Cream · Eye Balm",
-                    iconName: "moon.stars.fill",
-                    accentColor: Constants.semanticInkAccent
-                )
+                if routineStore.currentRoutines.isEmpty {
+                    Text("No routines yet. Create one in My Routines.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Constants.semanticInkSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("profile-no-routines")
+                }
+                ForEach(routineStore.currentRoutines) { routine in
+                    routineCard(
+                        period: routine.period,
+                        title: routine.name,
+                        stepsCount: routine.steps.count,
+                        subtitle: Self.stepSummary(routine),
+                        iconName: routine.period == .am ? "sun.max.fill" : "moon.stars.fill",
+                        accentColor: routine.period == .am ? Constants.semanticInkBrand : Constants.semanticInkAccent
+                    )
+                }
             }
         }
+    }
+
+    /// "Cleanser · Serum · Moisturizer", or a hint when the routine has no steps yet.
+    static func stepSummary(_ routine: RoutineRecord) -> String {
+        let titles = routine.steps.map(\.title).filter { !$0.isEmpty }
+        return titles.isEmpty ? "No steps yet" : titles.joined(separator: " · ")
+    }
+
+    /// Different products across all saved routines.
+    private var savedProductsCount: Int {
+        Set(routineStore.currentRoutines.flatMap(\.steps).map(\.title).filter { !$0.isEmpty }).count
     }
     
     private func routineCard(
@@ -415,63 +424,29 @@ public struct ProfileView: View {
             }
             
             VStack(spacing: 0) {
-                preferenceToggleRow(
-                    title: "Ingredient Clash Alerts",
-                    subtitle: "Instant warnings when combining conflicting actives",
-                    icon: "exclamationmark.triangle.fill",
-                    isOn: $clashAlertsEnabled
-                )
-                
-                Divider()
-                    .padding(.leading, 54)
-                    .overlay(Constants.semanticLineHairline)
-                
-                preferenceToggleRow(
-                    title: "Routine Reminders",
-                    subtitle: "AM & PM notifications to stay consistent",
-                    icon: "bell.badge.fill",
-                    isOn: $routineRemindersEnabled
-                )
+                // All reminder and alert choices live in Settings → Notifications
+                preferenceLinkRow(
+                    title: "Notifications",
+                    subtitle: "Routine reminders, quiet hours & ingredient clash alerts",
+                    icon: "bell.badge.fill"
+                ) {
+                    showSettings = true
+                    onOpenSettings?()
+                }
+                .accessibilityIdentifier("profile.notifications")
                 
                 Divider()
                     .padding(.leading, 54)
                     .overlay(Constants.semanticLineHairline)
                 
                 // Startup & Auth Screens Preview Row
-                Button(action: {
+                preferenceLinkRow(
+                    title: "Startup & Auth Screens",
+                    subtitle: "Review welcome, concerns, and sign-in states",
+                    icon: "sparkles"
+                ) {
                     onOpenStartup?()
-                }) {
-                    HStack(spacing: 14) {
-                        ZStack {
-                            Circle()
-                                .fill(Constants.semanticSurfaceSubtle)
-                                .frame(width: 36, height: 36)
-                            
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Constants.semanticInkAccent)
-                        }
-                        
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Startup & Auth Screens")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Constants.semanticInkPrimary)
-                            
-                            Text("Review welcome, concerns, and sign-in states")
-                                .font(.system(size: 12, weight: .regular))
-                                .foregroundStyle(Constants.semanticInkSecondary)
-                        }
-                        
-                        Spacer()
-                        
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Constants.semanticLineHairline)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
                 }
-                .buttonStyle(.plain)
             }
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -482,16 +457,51 @@ public struct ProfileView: View {
         }
     }
     
+    private func preferenceLinkRow(
+        title: String,
+        subtitle: String,
+        icon: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Constants.semanticSurfaceSubtle)
+                        .frame(width: 36, height: 36)
+
+                    Image(systemName: icon)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkPrimary)
+
+                    Text(subtitle)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(Constants.semanticInkSecondary)
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Constants.semanticLineHairline)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+    
     // MARK: - 8. Sign Out Section
     private var signOutSection: some View {
         Button(role: .destructive, action: {
-            syncService.stopRoutineListener()
-            try? authService.signOut()
-            if let onSignOut {
-                onSignOut()
-            } else {
-                onOpenStartup?()
-            }
+            showSignOutAlert = true
         }) {
             HStack(spacing: 10) {
                 Spacer()
@@ -512,43 +522,13 @@ public struct ProfileView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("profile.signOut")
-    }
-    
-    private func preferenceToggleRow(
-        title: String,
-        subtitle: String,
-        icon: String,
-        isOn: Binding<Bool>
-    ) -> some View {
-        HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(Constants.semanticSurfaceSubtle)
-                    .frame(width: 36, height: 36)
-                
-                Image(systemName: icon)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Constants.semanticInkAccent)
+        .signOutDialog(isPresented: $showSignOutAlert) {
+            if let onSignOut {
+                onSignOut()
+            } else {
+                onOpenStartup?()
             }
-            
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Constants.semanticInkPrimary)
-                
-                Text(subtitle)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(Constants.semanticInkSecondary)
-            }
-            
-            Spacer()
-            
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .tint(Constants.semanticInkAccent)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
     }
 }
 

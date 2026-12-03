@@ -370,8 +370,7 @@ struct AesthelityTests {
         #expect(settings.concerns == "Acne, Redness, Dullness")
         #expect(settings.amRoutineReminder == true)
         #expect(settings.pmRoutineReminder == true)
-        #expect(settings.scanAlertsEnabled == false)
-        #expect(settings.weeklySkinReportEnabled == true)
+        #expect(settings.scanAlertsEnabled == true)
         #expect(settings.showsTabBar == false)
         #expect(settings.selectedTab == 4)
         #expect(settings.onBack == nil)
@@ -390,7 +389,6 @@ struct AesthelityTests {
             amRoutineReminder: false,
             pmRoutineReminder: true,
             scanAlertsEnabled: true,
-            weeklySkinReportEnabled: false,
             showsTabBar: true,
             selectedTab: 2,
             onBack: { backCalled = true },
@@ -403,7 +401,6 @@ struct AesthelityTests {
         #expect(settings.amRoutineReminder == false)
         #expect(settings.pmRoutineReminder == true)
         #expect(settings.scanAlertsEnabled == true)
-        #expect(settings.weeklySkinReportEnabled == false)
         #expect(settings.showsTabBar == true)
         #expect(settings.selectedTab == 2)
         
@@ -434,6 +431,14 @@ struct AesthelityTests {
         let profile = ProfileView(onEditSkinProfile: { opened = true })
         profile.onEditSkinProfile?()
         #expect(opened)
+    }
+
+    @Test func settingsEditSkinProfileOpensTheSameSetup() throws {
+        var opened = false
+        let settings = SettingsView(onEditSkinProfile: { opened = true })
+        settings.onEditSkinProfile?()
+        #expect(opened)
+        #expect(SettingsView().onEditSkinProfile == nil)
     }
     
     @Test func profileViewSignOutCallback() throws {
@@ -777,7 +782,7 @@ struct AesthelityTests {
         let amGlow = repo.routines.first(where: { $0.name == "AM Glow" })
         #expect(amGlow != nil)
         #expect(amGlow?.period == .am)
-        #expect(amGlow?.status == .paused)
+        #expect(amGlow?.status == .active)
         #expect(amGlow?.steps.count == 4)
         #expect(amGlow?.frequency == .everyDay)
         #expect(amGlow?.scheduleSummary.contains("7:00 AM") == true)
@@ -785,13 +790,13 @@ struct AesthelityTests {
         let pmRepair = repo.routines.first(where: { $0.name == "PM Repair" })
         #expect(pmRepair != nil)
         #expect(pmRepair?.period == .pm)
-        #expect(pmRepair?.status == .paused)
+        #expect(pmRepair?.status == .active)
         #expect(pmRepair?.frequency == .everyOtherDay)
         #expect(pmRepair?.scheduleSummary.contains("9:00 PM") == true)
         
         let weekly = repo.routines.first(where: { $0.name == "Weekly Exfoliate" })
         #expect(weekly != nil)
-        #expect(weekly?.status == .active)
+        #expect(weekly?.status == .paused)
         #expect(weekly?.frequency == .twoTimesAWeek)
         #expect(weekly?.scheduleSummary.contains("2× / week") == true)
     }
@@ -813,8 +818,8 @@ struct AesthelityTests {
         let weeklyRecord = RoutineRecord(name: "Weekend", frequency: .onceAWeek, reminderTime: "9:00 AM")
         #expect(weeklyRecord.scheduleSummary == "Once a week · 9:00 AM")
         
-        let monthlyRecord = RoutineRecord(name: "Monthly", frequency: .onceAMonth, reminderTime: "10:00 AM")
-        #expect(monthlyRecord.scheduleSummary == "Once a month · 10:00 AM")
+        let monthlyRecord = RoutineRecord(name: "Monthly", frequency: .onceAMonth, reminderTime: "10:00 AM", monthDay: 22)
+        #expect(monthlyRecord.scheduleSummary == "Monthly on the 22nd · 10:00 AM")
         
         let weekdays = RoutineWeekday.allCases
         #expect(weekdays.count == 7)

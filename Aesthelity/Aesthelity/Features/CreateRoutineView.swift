@@ -18,6 +18,7 @@ public final class CreateRoutineViewModel: ObservableObject {
     @Published public var frequency: RoutineFrequency
     @Published public var reminderTime: String
     @Published public var activeDays: Set<RoutineWeekday>
+    @Published public var monthDay: Int = 1
     @Published public var pushRemindersEnabled: Bool
     @Published public var leadTime: NotificationLeadTime
     @Published public var quietHoursEnabled: Bool
@@ -29,7 +30,6 @@ public final class CreateRoutineViewModel: ObservableObject {
     
     // Navigation sheets
     @Published public var showScheduleSheet: Bool
-    @Published public var showNotificationSheet: Bool
     @Published public var showAddProductSheet: Bool
     @Published public var showReorderSheet: Bool
     @Published public var showCustomStepSheet: Bool
@@ -46,14 +46,14 @@ public final class CreateRoutineViewModel: ObservableObject {
         frequency: RoutineFrequency = .everyDay,
         reminderTime: String = "7:00 AM",
         activeDays: Set<RoutineWeekday> = [.mon, .wed, .fri],
-        pushRemindersEnabled: Bool = false,
+        // On by default so a new routine follows the Morning/Evening switch in Settings → Notifications.
+        pushRemindersEnabled: Bool = true,
         leadTime: NotificationLeadTime = .atTime,
         quietHoursEnabled: Bool = true,
         showErrorBanner: Bool = false,
         hasAttemptedSave: Bool = false,
         showStepLimitWarning: Bool = false,
         showScheduleSheet: Bool = false,
-        showNotificationSheet: Bool = false,
         showAddProductSheet: Bool = false,
         showReorderSheet: Bool = false,
         showCustomStepSheet: Bool = false,
@@ -74,7 +74,6 @@ public final class CreateRoutineViewModel: ObservableObject {
         self.hasAttemptedSave = hasAttemptedSave
         self.showStepLimitWarning = showStepLimitWarning
         self.showScheduleSheet = showScheduleSheet
-        self.showNotificationSheet = showNotificationSheet
         self.showAddProductSheet = showAddProductSheet
         self.showReorderSheet = showReorderSheet
         self.showCustomStepSheet = showCustomStepSheet
@@ -193,10 +192,6 @@ public struct CreateRoutineView: View {
         get { viewModel.showScheduleSheet }
         nonmutating set { viewModel.showScheduleSheet = newValue }
     }
-    public var showNotificationSheet: Bool {
-        get { viewModel.showNotificationSheet }
-        nonmutating set { viewModel.showNotificationSheet = newValue }
-    }
     public var showAddProductSheet: Bool {
         get { viewModel.showAddProductSheet }
         nonmutating set { viewModel.showAddProductSheet = newValue }
@@ -308,7 +303,7 @@ public struct CreateRoutineView: View {
                     // Steps Section (Empty state, step list, quick suggestions, and add buttons)
                     stepsSection
                     
-                    // Settings Navigation Rows (Schedule & Notifications)
+                    // Schedule row
                     settingsNavigationSection
                     
                     if hasAttemptedSave && !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
@@ -317,6 +312,9 @@ public struct CreateRoutineView: View {
                     }
                     // Save Button
                     saveButton
+
+                    // Reminders and alerts (Settings → Notifications)
+                    NotificationSettingsLink()
                 }
                 .padding(20)
             }
@@ -327,18 +325,9 @@ public struct CreateRoutineView: View {
                 frequency: $observedViewModel.frequency,
                 reminderTime: $observedViewModel.reminderTime,
                 activeDays: $observedViewModel.activeDays,
+                monthDay: $observedViewModel.monthDay,
                 onBack: { showScheduleSheet = false },
                 onSave: { showScheduleSheet = false }
-            )
-        }
-        .sheet(isPresented: $observedViewModel.showNotificationSheet) {
-            RoutineNotificationSettingsView(
-                pushRemindersEnabled: $observedViewModel.pushRemindersEnabled,
-                leadTime: $observedViewModel.leadTime,
-                quietHoursEnabled: $observedViewModel.quietHoursEnabled,
-                onBack: { showNotificationSheet = false },
-                onPreview: {},
-                onSave: { showNotificationSheet = false }
             )
         }
         .sheet(isPresented: $observedViewModel.showAddProductSheet) {
@@ -771,41 +760,8 @@ public struct CreateRoutineView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
-                        Text(frequency.rawValue + " · " + reminderTime)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color(hex: "#625478"))
-                    }
-                    
-                    Spacer()
-                    
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#625478"))
-                }
-                .padding(14)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            
-            // Notifications row
-            Button(action: { showNotificationSheet = true }) {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(Color(hex: "#DFD8F5"))
-                            .frame(width: 36, height: 36)
-                        Image(systemName: "bell.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Color(hex: "#50578F"))
-                    }
-                    
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Notifications")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#1A1628"))
-                        
-                        Text(pushRemindersEnabled ? "\(leadTime.rawValue) (\(reminderTime))" : "Off")
+                        Text(RoutineRecord.scheduleRowSummary(frequency: frequency, reminderTime: reminderTime,
+                                                              monthDay: observedViewModel.monthDay))
                             .font(.system(size: 13))
                             .foregroundStyle(Color(hex: "#625478"))
                     }
@@ -841,7 +797,8 @@ public struct CreateRoutineView: View {
                     steps: RoutineEditor.numbered(steps),
                     pushRemindersEnabled: pushRemindersEnabled,
                     leadTime: leadTime,
-                    quietHoursEnabled: quietHoursEnabled
+                    quietHoursEnabled: quietHoursEnabled,
+                    monthDay: observedViewModel.monthDay
                 )
                 if !onSaveRoutine(newRecord) {
                     withAnimation { showErrorBanner = true }

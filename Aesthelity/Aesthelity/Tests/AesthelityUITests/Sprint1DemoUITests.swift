@@ -92,27 +92,21 @@ final class Sprint1DemoUITests: XCTestCase {
     }
 
     @MainActor
-    func testProfileAccountStorageReportsUnavailableBackendAndPreservesLocalProfile() throws {
+    func testSettingsAccountCopyNeedsAnAccountAndPreservesLocalProfile() throws {
         let app = enterWithoutSetup()
         openProfile(app)
-        let storage = app.buttons["profile-account-storage"]
-        scrollTo(storage, in: app)
-        storage.tap()
-        XCTAssertTrue(app.buttons["account-save"].waitForExistence(timeout: 5))
-        app.buttons["account-save"].tap()
-        XCTAssertTrue(app.staticTexts["account-transfer-message"].waitForExistence(timeout: 5))
-        let message = app.staticTexts["account-transfer-message"].label
-        if message.contains("sign in again") {
-            XCTAssertTrue(app.buttons["account-sign-in"].exists)
-        } else {
-            XCTAssertTrue(message.contains("has not been configured"))
-        }
+        openSettings(app)
+        let save = app.buttons["settings.saveToAccount"]
+        scrollTo(save, in: app)
+        XCTAssertTrue(save.exists)
+        XCTAssertFalse(save.isEnabled, "Saving needs a signed-in account.")
+        XCTAssertTrue(app.buttons["settings.revertToSaved"].exists)
+        XCTAssertTrue(app.staticTexts["settings.saveToAccountMessage"].label.contains("Sign in"))
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "Profile account storage with unavailable backend"
+        attachment.name = "Settings account copy without an account"
         attachment.lifetime = .keepAlways
         add(attachment)
-        app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["Skin Profile"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Skin Type"].exists)
     }
 
     // MARK: - Home routines and analysis

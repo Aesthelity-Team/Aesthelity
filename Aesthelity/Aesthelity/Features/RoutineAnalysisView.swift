@@ -20,6 +20,7 @@ struct RoutineAnalysisView: View {
     @State private var message: String?
     @State private var needsSignIn = false
     @State private var saveNote: String?
+    @State private var clashAlert: IngredientClashAlert?
     /// Ingredient lists the person asked for, by product. Nothing is requested until a button is tapped.
     @State private var explained: [String: IngredientExplanationProduct] = [:]
     @State private var explanationDisclaimer: String?
@@ -187,6 +188,14 @@ struct RoutineAnalysisView: View {
         .sheet(isPresented: $showSignIn) {
             AuthSignInView(onSuccess: { showSignIn = false }, onContinueWithoutAccount: { showSignIn = false })
         }
+        .alert(
+            clashAlert?.title ?? "",
+            isPresented: Binding(get: { clashAlert != nil }, set: { if !$0 { clashAlert = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text((clashAlert?.message ?? "") + "\n\nYou can turn these alerts off in Settings > Notifications.")
+        }
         .onChange(of: inputKey) { _, _ in invalidate() }
         .onChange(of: allergyPayload) { _, _ in invalidate() }
         .onChange(of: researchContext) { _, _ in invalidate() }
@@ -304,42 +313,60 @@ struct RoutineAnalysisView: View {
         task = Task { @MainActor in
             defer { if operation == id { busy = false } }
             do {
-                let api = try AccountDataAPI.configured()
                 let normalizer = try IngredientNormalizer(catalog: .loadBundled())
                 let names = Dictionary(uniqueKeysWithValues: selectedSteps.map { ($0.id.uuidString, $0.title) })
                 let payload = PersonalAnalysisInput.make(
                     steps: selectedSteps, period: selectedPeriod, normalizer: normalizer, allergies: selectedAllergies,
                     research: ResearchContext.make(profile: selectedProfile, names: names))
+                // Only show a saved result for exactly this routine as it is now; otherwise show nothing.
+                func matches(_ saved: SavedPersonalAnalysis, _ routineID: UUID) -> Bool {
+                    saved.schemaVersion == 1 && saved.routineID == routineID
+                        && saved.request == payload && saved.productNames == names
+                        && (try? AccountDataAPI.validate(saved.response, for: payload,
+                                                         catalogVersion: normalizer.catalogVersion)) != nil
+                }
                 let value: SavedPersonalAnalysis
                 var note: String?
                 switch action {
                 case .analyze:
+                    let api = try AccountDataAPI.configured()
                     let response = try await api.analyze(payload, catalogVersion: normalizer.catalogVersion)
+                    try api.checkSession()
                     value = SavedPersonalAnalysis(schemaVersion: 1, routineID: routineID ?? UUID(), request: payload,
                                                   response: response, productNames: names, savedAt: Date())
-                    // Each analysis replaces the saved one. A failed save never hides the result.
-                    if let routineID {
+                    // Kept on this phone, replacing the last one. It goes to the account only with
+                    // Save to account. A failed save never hides the result.
+                    if routineID != nil {
                         do {
-                            try await api.save(value, kind: "analyses", id: routineID.uuidString)
-                            note = "Saved to your account."
+                            try routines.analyses.save(value)
+                            note = "Saved on this phone. Use Save to account in Settings to keep a copy in your account."
                         } catch {
-                            note = "This analysis could not be saved to your account."
+                            note = "This analysis could not be saved on this phone."
                         }
                     }
                 case .autoLoad:
                     guard let routineID else { return }
-                    let loaded = try await api.load("analyses", id: routineID.uuidString, as: SavedPersonalAnalysis.self)
-                    // Only show a saved result for exactly this routine; otherwise show nothing.
-                    guard loaded.schemaVersion == 1, loaded.routineID == routineID,
-                          loaded.request == payload, loaded.productNames == names else { return }
-                    try AccountDataAPI.validate(loaded.response, for: payload, catalogVersion: normalizer.catalogVersion)
-                    value = loaded
-                    note = "Saved to your account."
+                    if let local = routines.analyses.load(routineID: routineID), matches(local, routineID) {
+                        value = local
+                        note = "Saved on this phone."
+                    } else {
+                        // An analysis saved to the account earlier (for example, before a sign-out).
+                        let api = try AccountDataAPI.configured()
+                        let loaded = try await api.load("analyses", id: routineID.uuidString, as: SavedPersonalAnalysis.self)
+                        try api.checkSession()
+                        guard matches(loaded, routineID) else { return }
+                        try? routines.analyses.save(loaded)
+                        value = loaded
+                        note = "Saved to your account."
+                    }
                 }
-                try api.checkSession()
                 guard operation == id, key == inputKey else { return }
                 result = value
                 saveNote = note
+                // Only a fresh analysis raises the pop-up; reopening a saved one stays quiet.
+                if action == .analyze, IngredientClashAlert.isEnabled(RoutineReminderPolicy.currentPreferences()) {
+                    clashAlert = IngredientClashAlert(response: value.response, productNames: value.productNames)
+                }
             } catch is CancellationError {
             } catch {
                 // Loading a saved result stays silent. Only a requested analysis reports problems.
@@ -760,7 +787,7 @@ private struct PersonalAnalysisResultView: View {
             }
 
             if result.hasIncompleteAssessment {
-                AnalysisCoverageCard(response: result)
+                AnalysisCoverageCard(response: result, productNames: names)
             }
 
             if !top.cards.isEmpty {
@@ -811,7 +838,7 @@ private struct PersonalAnalysisResultView: View {
     private var details: some View {
         VStack(alignment: .leading, spacing: 14) {
             if !result.hasIncompleteAssessment {
-                AnalysisCoverageCard(response: result)
+                AnalysisCoverageCard(response: result, productNames: names)
             }
 
             if result.showsNoFindings {

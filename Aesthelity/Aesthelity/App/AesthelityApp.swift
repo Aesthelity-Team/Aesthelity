@@ -16,6 +16,18 @@ struct AesthelityApp: App {
     @StateObject private var manualProductStore: ManualProductStore
     @StateObject private var authService = FirebaseAuthService.shared
     @StateObject private var syncService = FirestoreSyncService.shared
+    @StateObject private var routineStore = RoutineStore.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var reminderPreferences = NotificationPreferences()
+    /// Bumped each time the app comes to the foreground, to top up every-other-day reminders.
+    @State private var foregroundCount = 0
+
+    /// Everything routine reminders depend on; rescheduling runs whenever it changes.
+    private struct ReminderInputs: Equatable {
+        let routines: [RoutineRecord]
+        let preferences: NotificationPreferences
+        let foregroundCount: Int
+    }
 
     init() {
         if FirebaseApp.app() == nil {
@@ -90,6 +102,27 @@ struct AesthelityApp: App {
             .environmentObject(syncService)
             .onOpenURL { url in
                 _ = GIDSignIn.sharedInstance.handle(url)
+            }
+            .task(id: authService.userId) {
+                // Signing in on a phone with nothing saved brings back the account's profile and routines.
+                guard !isRunningInTestEnvironment, authService.isAuthenticated, !authService.isAnonymous,
+                      let api = try? AccountDataAPI.configured() else { return }
+                await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: RoutineStore.shared, using: api)
+            }
+            .task(id: ReminderInputs(routines: routineStore.routines, preferences: reminderPreferences,
+                                     foregroundCount: foregroundCount)) {
+                guard !isRunningInTestEnvironment else { return }
+                await RoutineReminderScheduler.reschedule(routines: routineStore.routines, preferences: reminderPreferences)
+            }
+            .task(id: authService.userId) { reminderPreferences = RoutineReminderPolicy.currentPreferences() }
+            .onReceive(NotificationCenter.default.publisher(for: .notificationPreferencesChanged)) { _ in
+                reminderPreferences = RoutineReminderPolicy.currentPreferences()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .notificationPreferencesRestored)) { _ in
+                reminderPreferences = RoutineReminderPolicy.currentPreferences()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { foregroundCount += 1 }
             }
             .task {
                 // Cloud routine/profile sync stays off until isolation, rules, and DB ID are verified.

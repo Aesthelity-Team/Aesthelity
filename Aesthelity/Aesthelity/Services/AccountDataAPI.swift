@@ -63,6 +63,21 @@ private struct PrivateResponse<Value: Decodable>: Decodable {
     let record: PrivateRecord<Value>
 }
 
+private struct PrivateIDList: Decodable {
+    struct Entry: Decodable {
+        let id: String
+        let ownerUID: String
+    }
+    let contractVersion: Int
+    let records: [Entry]
+}
+
+private struct PrivateDeleteResponse: Decodable {
+    let contractVersion: Int
+    let deleted: Bool
+    let id: String
+}
+
 /// Every operation is bound to the Firebase user object that started it.
 /// Sign-out/re-sign-in, including to the same UID, invalidates its completion.
 @MainActor
@@ -175,6 +190,23 @@ struct AccountDataAPI {
         case .unknown:
             throw APIClientError.invalidResponse
         }
+    }
+
+    /// The IDs of this account's saved records of one kind (the server returns at most 100).
+    func listIDs(_ kind: String) async throws -> [String] {
+        try checkSession()
+        let response = try await client.get(["api", "v1", "users", identity.uid, kind], as: PrivateIDList.self)
+        try checkSession()
+        guard response.contractVersion == 1,
+              response.records.allSatisfy({ $0.ownerUID == identity.uid }) else { throw APIClientError.invalidResponse }
+        return response.records.map(\.id)
+    }
+
+    func delete(_ kind: String, id: String) async throws {
+        try checkSession()
+        let response = try await client.delete(path(kind, id), as: PrivateDeleteResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1, response.deleted, response.id == id else { throw APIClientError.invalidResponse }
     }
 
     private func path(_ kind: String, _ id: String) -> [String] {

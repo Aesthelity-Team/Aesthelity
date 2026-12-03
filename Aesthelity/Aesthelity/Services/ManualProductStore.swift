@@ -51,6 +51,23 @@ final class ManualProductStore: ObservableObject {
         products = updated
     }
 
+    /// Removes one product, publishing only after the atomic write succeeds.
+    func delete(id: UUID) throws {
+        guard loadError == nil else { throw StoreError.unreadableExistingStore }
+        let updated = products.filter { $0.id != id }
+        let data = try JSONEncoder().encode(Archive(products: updated))
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        products = updated
+    }
+
+    /// Removes all saved manual products from this phone, including an unreadable saved file.
+    func erase() throws {
+        try PersonalDataEraser.removeFile(at: fileURL)
+        products = []
+        loadError = nil
+    }
+
     private static func validate(_ products: [ManualProduct]) throws {
         guard products.allSatisfy({ $0.schemaVersion == 1 }) else { throw StoreError.unsupportedSchemaVersion }
         guard Set(products.map(\.id)).count == products.count else { throw StoreError.duplicateProductIDs }
