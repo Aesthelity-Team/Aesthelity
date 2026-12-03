@@ -458,6 +458,31 @@ struct SignOutDataTests {
         }
     }
 
+    @Test func afterErasingThePhoneWhileSignedInTheAccountCopyIsntRestoredAutomatically() async throws {
+        try await withDirectory { directory in
+            let profileStore = SkinProfileStore(fileURL: directory.appendingPathComponent("profile.json"))
+            let routineStore = RoutineStore(fileURL: directory.appendingPathComponent("routines.json"))
+            let suite = "SignOutDataTests.erased.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let status = AccountBackupStatus(defaults: defaults)
+            let saved = SkinProfile(skinType: .dry, concerns: [.barrierRepair], setupStatus: .completed)
+            let api = try restoreAPI(profile: saved,
+                                     document: RoutineStorageDocument(routines: [RoutineRecord(name: "Morning", period: .am)]),
+                                     calls: { _ in })
+
+            status.markErasedOnPhone(for: "alice")
+            #expect(await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: routineStore, using: api, status: status) == false)
+            #expect(profileStore.profile == SkinProfile())
+            #expect(routineStore.routines.isEmpty)
+
+            // Signing out clears the choice, so the next sign-in restores as usual.
+            status.clearErasedOnPhone(for: "alice")
+            #expect(await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: routineStore, using: api, status: status))
+            #expect(profileStore.profile == saved)
+        }
+    }
+
     @Test func restoreNeverReplacesWhatIsAlreadyOnThePhone() async throws {
         try await withDirectory { directory in
             let profileStore = SkinProfileStore(fileURL: directory.appendingPathComponent("profile.json"))

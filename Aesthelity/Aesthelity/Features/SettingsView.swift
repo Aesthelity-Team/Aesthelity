@@ -95,6 +95,9 @@ public struct SettingsView: View {
     @State private var showingSignOutAlert: Bool = false
     @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
     @EnvironmentObject private var profileStore: SkinProfileStore
+    @EnvironmentObject private var productStore: ManualProductStore
+    @State private var showingErasePhoneAlert = false
+    @State private var erasePhoneResult: AccountCopyResult?
     @State private var showingClearProfileAlert = false
     @State private var showingClearProfileFailed = false
     @State private var showingDeleteAccountCopyAlert = false
@@ -191,6 +194,15 @@ public struct SettingsView: View {
             preferencesStore.save(newValue, for: authService.userId)
         }
         .signOutDialog(isPresented: $showingSignOutAlert) { onSignOut?() }
+        .alert("Erase data on this phone?", isPresented: $showingErasePhoneAlert) {
+            Button("Erase", role: .destructive) { erasePhone() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes your skin profile, routines, products you added, saved analyses and reminder settings from this phone. You stay signed in. Anything saved to your account stays there and won't come back on its own; use Revert to last saved to bring it back. This can't be undone.")
+        }
+        .alert(item: $erasePhoneResult) { result in
+            Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")))
+        }
         .alert("Clear your skin profile?", isPresented: $showingClearProfileAlert) {
             Button("Clear", role: .destructive) { clearSkinProfile() }
             Button("Cancel", role: .cancel) {}
@@ -425,6 +437,52 @@ public struct SettingsView: View {
             .buttonStyle(.plain)
             .disabled(scanHistoryCleared)
             .accessibilityIdentifier("settings.deleteScanHistory")
+
+            Button(action: { showingErasePhoneAlert = true }) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Erase data on this phone")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color(hex: "#DC3545"))
+
+                        Text("Remove your profile, routines, products and analyses from this phone without signing out")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Constants.semanticInkAccent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer()
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(Constants.semanticSurfaceRaised)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(cardBorderColor, lineWidth: 1.2)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.erasePhone")
+        }
+    }
+
+    /// Erases everything personal on this phone; the person stays signed in and the account copy
+    /// stays put (and isn't brought back automatically).
+    private func erasePhone() {
+        let userId = authService.userId
+        do {
+            try PersonalDataEraser.eraseAll(profile: profileStore, products: productStore,
+                                            routines: RoutineStore.shared, userId: userId)
+            AccountBackupStatus().markErasedOnPhone(for: userId)
+            erasePhoneResult = AccountCopyResult(
+                title: "This phone is erased",
+                message: "Your profile, routines, products, analyses and reminder settings are gone from this phone. You're still signed in.")
+        } catch {
+            erasePhoneResult = AccountCopyResult(
+                title: "Couldn't erase everything",
+                message: "Some of your data may still be on this phone. Please try again.")
         }
     }
     

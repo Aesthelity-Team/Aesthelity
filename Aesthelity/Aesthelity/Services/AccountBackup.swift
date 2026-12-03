@@ -44,12 +44,15 @@ enum AccountBackup {
     /// After signing in on a phone with nothing saved, brings back the saved profile and routines.
     /// Only fills in what is empty here, so it never replaces anything the person already has.
     /// Best effort: if the account is unreachable or has nothing saved, nothing changes.
+    /// Skipped when the person erased this phone while signed in (see `AccountBackupStatus`).
     @discardableResult
     static func restoreIfLocalIsEmpty(
         profile: SkinProfileStore,
         routines: RoutineStore,
-        using api: AccountDataAPI
+        using api: AccountDataAPI,
+        status: AccountBackupStatus = AccountBackupStatus()
     ) async -> Bool {
+        guard !status.erasedOnPhone(for: api.identity.uid) else { return false }
         var restored = false
         if profile.loadError == nil, profile.profile.setupStatus == .notStarted,
            let saved = try? await api.load("profile", id: "skinProfile", as: SkinProfile.self),

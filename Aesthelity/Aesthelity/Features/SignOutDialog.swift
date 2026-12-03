@@ -214,6 +214,7 @@ private struct SignOutSheet: View {
             return
         }
         FirestoreSyncService.shared.stopRoutineListener()
+        AccountBackupStatus().clearErasedOnPhone(for: userId)
         try? auth.signOut()
         dismiss()
         onSignedOut()
