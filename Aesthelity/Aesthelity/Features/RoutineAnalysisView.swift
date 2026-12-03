@@ -338,7 +338,7 @@ struct RoutineAnalysisView: View {
                     // Save to account. A failed save never hides the result.
                     if routineID != nil {
                         do {
-                            try AnalysisStore.shared.save(value)
+                            try routines.analyses.save(value)
                             note = "Saved on this phone. Use Save to account in Settings to keep a copy in your account."
                         } catch {
                             note = "This analysis could not be saved on this phone."
@@ -346,7 +346,7 @@ struct RoutineAnalysisView: View {
                     }
                 case .autoLoad:
                     guard let routineID else { return }
-                    if let local = AnalysisStore.shared.load(routineID: routineID), matches(local, routineID) {
+                    if let local = routines.analyses.load(routineID: routineID), matches(local, routineID) {
                         value = local
                         note = "Saved on this phone."
                     } else {
@@ -355,7 +355,7 @@ struct RoutineAnalysisView: View {
                         let loaded = try await api.load("analyses", id: routineID.uuidString, as: SavedPersonalAnalysis.self)
                         try api.checkSession()
                         guard matches(loaded, routineID) else { return }
-                        try? AnalysisStore.shared.save(loaded)
+                        try? routines.analyses.save(loaded)
                         value = loaded
                         note = "Saved to your account."
                     }

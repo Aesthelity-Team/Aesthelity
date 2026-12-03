@@ -126,11 +126,11 @@ struct SignOutDataTests {
             defer { defaults.removePersistentDomain(forName: suite) }
             let preferences = NotificationPreferencesStore(defaults: defaults)
             preferences.save(NotificationPreferences(), for: "user-a")
-            let analyses = AnalysisStore(directory: directory.appendingPathComponent("Analyses"))
-            try analyses.save(analysis(for: UUID()))
+            let analyses = routines.analyses
+            try analyses.save(analysis(for: routines.routines[0].id))
 
             try PersonalDataEraser.eraseAll(profile: profile, products: products, routines: routines,
-                                            userId: "user-a", preferences: preferences, analyses: analyses)
+                                            userId: "user-a", preferences: preferences)
 
             #expect(profile.profile == SkinProfile())
             #expect(products.products.isEmpty)
@@ -259,6 +259,30 @@ struct SignOutDataTests {
             try store.eraseAll()
             #expect(store.all().isEmpty)
             try store.eraseAll()
+        }
+    }
+
+    @Test func aRoutinesAnalysisIsRemovedFromThePhoneWhenTheRoutineGoes() async throws {
+        try await withDirectory { directory in
+            let routines = RoutineStore(fileURL: directory.appendingPathComponent("routines.json"))
+            let kept = RoutineRecord(name: "Morning", period: .am)
+            let deleted = RoutineRecord(name: "Evening", period: .pm)
+            let replaced = RoutineRecord(name: "Weekly", period: .pm)
+            try routines.save(kept)
+            try routines.save(deleted)
+            try routines.save(replaced)
+            for routine in [kept, deleted, replaced] { try routines.analyses.save(analysis(for: routine.id)) }
+
+            try routines.delete(id: deleted.id)
+            #expect(routines.analyses.load(routineID: deleted.id) == nil)
+            #expect(routines.analyses.all().count == 2)
+
+            // Reverting to a saved copy without that routine removes its analysis too.
+            try routines.saveAll([kept])
+            #expect(routines.analyses.all().map(\.routineID) == [kept.id])
+
+            try routines.eraseAll()
+            #expect(routines.analyses.all().isEmpty)
         }
     }
 

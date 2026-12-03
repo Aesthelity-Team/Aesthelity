@@ -2,10 +2,13 @@ import Foundation
 
 /// Keeps the latest analysis of each routine on this phone, one file per routine.
 /// Like the profile and routines, analyses go to the account only when the person chooses
-/// Save to account (see `AccountBackup.saveAll`).
+/// Save to account (see `AccountBackup.saveAll`). Each `RoutineStore` owns one (`analyses`)
+/// and removes a routine's analysis when the routine goes.
 struct AnalysisStore {
-    static let defaultDirectory = URL.applicationSupportDirectory.appendingPathComponent("Analyses")
-    static let shared = AnalysisStore(directory: defaultDirectory)
+    /// Next to the routines file, so each routine store cleans up only its own analyses.
+    static func directory(nextTo routinesFile: URL) -> URL {
+        routinesFile.deletingLastPathComponent().appendingPathComponent("Analyses")
+    }
 
     let directory: URL
 
@@ -31,6 +34,16 @@ struct AnalysisStore {
         return files
             .filter { $0.pathExtension == "json" }
             .compactMap { try? JSONDecoder().decode(SavedPersonalAnalysis.self, from: Data(contentsOf: $0)) }
+    }
+
+    /// Removes the analyses of routines that no longer exist, so none are left behind.
+    func removeAll(except routineIDs: Set<UUID>) throws {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "json" {
+            let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent)
+            if let id, routineIDs.contains(id) { continue }
+            try PersonalDataEraser.removeFile(at: file)
+        }
     }
 
     /// Removes every analysis kept on this phone. A missing folder is fine.

@@ -35,6 +35,8 @@ public final class RoutineStore: ObservableObject {
     @Published public private(set) var routines: [RoutineRecord] = []
     @Published public private(set) var loadError: String?
     public let fileURL: URL
+    /// Analyses of these routines kept on this phone, removed when their routine goes.
+    let analyses: AnalysisStore
 
     public enum StoreError: Error, LocalizedError, Equatable {
         case unsupportedSchemaVersion
@@ -55,6 +57,7 @@ public final class RoutineStore: ObservableObject {
 
     public init(fileURL: URL = RoutineStore.defaultFileURL) {
         self.fileURL = fileURL
+        self.analyses = AnalysisStore(directory: AnalysisStore.directory(nextTo: fileURL))
         load()
     }
 
@@ -252,6 +255,7 @@ public final class RoutineStore: ObservableObject {
     /// Removes every saved routine from this phone, including an unreadable saved file.
     public func eraseAll() throws {
         try PersonalDataEraser.removeFile(at: fileURL)
+        try analyses.eraseAll()
         routines = []
         loadError = nil
     }
@@ -272,6 +276,9 @@ public final class RoutineStore: ObservableObject {
         try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         self.routines = routines
         self.loadError = nil
+        // A deleted (or replaced) routine's analysis shouldn't stay behind on the phone.
+        // Best effort: the routines are already saved, so a failure here isn't an error.
+        try? analyses.removeAll(except: Set(routines.map(\.id)))
     }
 
     public static let defaultSampleRoutines: [RoutineRecord] = [

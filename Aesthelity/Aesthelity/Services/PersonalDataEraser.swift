@@ -9,13 +9,11 @@ enum PersonalDataEraser {
         products: ManualProductStore,
         routines: RoutineStore,
         userId: String?,
-        preferences: NotificationPreferencesStore = NotificationPreferencesStore(),
-        analyses: AnalysisStore = .shared
+        preferences: NotificationPreferencesStore = NotificationPreferencesStore()
     ) throws {
         try profile.erase()
         try products.erase()
-        try routines.eraseAll()
-        try analyses.eraseAll()
+        try routines.eraseAll()  // also removes their analyses
         preferences.clear(for: userId)
         preferences.clear(for: nil)
         // The "last saved" time describes the account's copy, not this phone, so it is kept.

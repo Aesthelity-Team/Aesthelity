@@ -134,7 +134,7 @@ enum AccountBackup {
         routines: [RoutineRecord],
         products: [ManualProduct],
         notifications: NotificationPreferences? = nil,
-        analyses: [SavedPersonalAnalysis] = AnalysisStore.shared.all(),
+        analyses: [SavedPersonalAnalysis] = RoutineStore.shared.analyses.all(),
         using api: AccountDataAPI
     ) async throws {
         try AccountDataValidation.profile(profile)
