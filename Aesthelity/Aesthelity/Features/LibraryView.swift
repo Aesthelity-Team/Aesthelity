@@ -470,12 +470,13 @@ public struct LibraryView: View {
                 Text(message).foregroundStyle(.red)
                 Button("Retry") { Task { await library.reload() } }
             }
-            let items = library.records.map { $0.data.detail }.filter {
+            let items = library.records.map { $0.detail }.filter {
                 (selectedCategory == .all || $0.category == selectedCategory) &&
                 (searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                  ($0.title + " " + $0.brand + " " + $0.subtitle).localizedCaseInsensitiveContains(searchText.trimmingCharacters(in: .whitespacesAndNewlines)))
             }
-            if items.isEmpty { Text("No saved products match the selected filter.") }
+            if library.isLoading { ProgressView("Loading saved products…") }
+            if library.hasLoaded && items.isEmpty { Text("No saved products match the selected filter.") }
             ForEach(items) { item in
                 Button { selectedProductDetail = item } label: {
                     RecentSaveCard(save: RecentSaveItem(id: item.id, title: item.title, subtitle: item.brand, category: item.category))

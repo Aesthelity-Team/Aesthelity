@@ -39,7 +39,26 @@ struct ManualProductsSection: View {
         .foregroundStyle(Constants.semanticInkBrand)
         .sheet(isPresented: $showsEntry) { ManualProductEntryView() }
         .sheet(item: $selectedProduct) { product in
-            NavigationStack {
+            ManualProductDetailView(productID: product.id)
+        }
+    }
+}
+
+struct ManualProductDetailView: View {
+    let productID: UUID
+    @EnvironmentObject private var store: ManualProductStore
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var library = LibraryStore.shared
+    @ObservedObject private var auth = FirebaseAuthService.shared
+    @State private var showsEdit = false
+    @State private var confirmsDelete = false
+    @State private var deleteError: String?
+
+    private var product: ManualProduct? { store.products.first { $0.id == productID } }
+
+    var body: some View {
+        NavigationStack {
+            if let product {
                 Form {
                     Section("Product") {
                         Text(product.name)
@@ -47,18 +66,52 @@ struct ManualProductsSection: View {
                         Text(product.category?.rawValue.capitalized ?? "Category not specified")
                         Text("Manually entered · Not analyzed").font(.footnote)
                     }
+                    Section("Library") {
+                        if library.isLoading { ProgressView("Loading saved status…") }
+                        if let message = library.message { Text(message).foregroundStyle(.red) }
+                        Button(library.contains(product.libraryDetail) ? "Remove from Library" : "Save to Library") {
+                            Task { await library.toggle(product.libraryDetail) }
+                        }
+                        .disabled(!library.canModify)
+                        .accessibilityIdentifier("manual-library-save")
+                        if library.contains(product.libraryDetail) {
+                            Button("Update saved library copy") {
+                                Task { await library.replaceSaved(product.libraryDetail) }
+                            }
+                            .disabled(!library.canModify)
+                        }
+                        if !library.hasLoaded && !library.isLoading {
+                            Button("Retry saved status") { Task { await library.reload() } }
+                        }
+                    }
                     Section("Original ingredient label") { Text(product.rawIngredientList).textSelection(.enabled) }
                     Section("Ingredient review") { ManualIngredientRows(ingredients: product.ingredients) }
-                    Section { Text("Saved on this device. Analysis is not available yet.") }
+                    Section {
+                        Button("Edit product") { showsEdit = true }
+                            .accessibilityIdentifier("manual-edit")
+                        Button("Delete from this device", role: .destructive) { confirmsDelete = true }
+                            .accessibilityIdentifier("manual-delete")
+                        if let deleteError { Text(deleteError).foregroundStyle(.red) }
+                    } footer: {
+                        Text("Deleting the device entry keeps any saved Library copy. Use Remove from Library above to remove that copy too.")
+                    }
+                    .disabled(library.busy)
                 }
-                .navigationTitle("Saved product")
+                .navigationTitle("Manual product")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { selectedProduct = nil }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+                .sheet(isPresented: $showsEdit) { ManualProductEntryView(product: product) }
+                .confirmationDialog("Delete this manual product from this device?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                    Button("Delete product", role: .destructive) {
+                        do { try store.delete(id: product.id); dismiss() }
+                        catch { deleteError = "Could not delete this product. Please try again." }
                     }
+                    Button("Cancel", role: .cancel) {}
                 }
             }
         }
+        .task(id: auth.apiSessionRevision) { await library.reload() }
     }
 }

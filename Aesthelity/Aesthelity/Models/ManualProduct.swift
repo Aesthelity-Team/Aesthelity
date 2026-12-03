@@ -54,3 +54,12 @@ struct ManualProduct: Codable, Equatable, Identifiable {
         listAttestedComplete = try container.decodeIfPresent(Bool.self, forKey: .listAttestedComplete) ?? false
     }
 }
+
+extension ManualProduct {
+    var libraryDetail: ProductDetailItem {
+        ProductDetailItem(id: id, title: name, subtitle: "Manually entered", brand: brand ?? "",
+                          category: category.map(ProductCategory.init(demoCategory:)) ?? .serum,
+                          ingredients: ingredients.map(\.originalText),
+                          ingredientListStatus: listAttestedComplete ? .complete : .partial)
+    }
+}

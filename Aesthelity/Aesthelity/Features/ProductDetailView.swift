@@ -283,6 +283,8 @@ public struct ProductDetailView: View {
                     // Action Buttons: "Save product", "Avoid", and "Add to routine"
                     if let message = library.message {
                         Text(message).foregroundStyle(.red).padding(.horizontal, 20)
+                        Button("Retry saved status") { Task { await library.reload() } }
+                            .disabled(library.isLoading || library.busy)
                     }
                     actionButtonsSection
                         .padding(.horizontal, 20)
@@ -351,10 +353,10 @@ public struct ProductDetailView: View {
         VStack(spacing: 12) {
             HStack(spacing: 14) {
                 // Save Product Button (BrandPill)
-                BrandPillButton(library.contains(product) ? "Remove saved product" : "Save product") {
+                BrandPillButton(library.isLoading ? "Loading saved status…" : library.contains(product) ? "Remove saved product" : "Save product") {
                     Task { await library.toggle(product) }
                 }
-                .disabled(library.busy)
+                .disabled(!library.canModify)
                 .accessibilityIdentifier("detail.saveButton")
                 
                 // Avoid Button (Secondary / Destructive)
