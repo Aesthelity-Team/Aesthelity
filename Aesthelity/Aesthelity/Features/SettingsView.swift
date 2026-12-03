@@ -671,11 +671,8 @@ struct NotificationSettingsSection: View {
         .accessibilityIdentifier("settings.routineReminder.\(routine.name)")
     }
     
-    /// Only the routine shown on Home reminds (see `RoutineReminderPlanner`).
     private func reminderSummary(_ routine: RoutineRecord) -> String {
-        guard routine.pushRemindersEnabled else { return "Off" }
-        guard routineStore.isCurrent(routine) else { return "Not on Home, so no reminders" }
-        return "\(routine.leadTime.rawValue) · \(routine.reminderTime)"
+        routine.pushRemindersEnabled ? "\(routine.leadTime.rawValue) · \(routine.reminderTime)" : "Off"
     }
 
     /// A planned notification with nothing behind it yet: no switch, nothing saved.

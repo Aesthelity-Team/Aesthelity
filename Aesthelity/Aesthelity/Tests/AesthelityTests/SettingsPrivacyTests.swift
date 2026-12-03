@@ -486,13 +486,13 @@ struct RoutineReminderPlannerTests {
 
     // MARK: Which routines remind
 
-    @Test func onlyTheRoutineOnHomeRemindsForEachTimeOfDay() {
+    @Test func everyRoutineRemindsWhetherOrNotItIsOnHome() {
         let reminders = plan([
             routine("Glow"),
             routine("Backup", status: .paused),
             routine("Night", period: .pm, time: "9:00 PM")
         ])
-        #expect(reminders.map(\.title) == ["Glow", "Night"])
+        #expect(reminders.map(\.title) == ["Glow", "Backup", "Night"])
         #expect(reminders[0].components == DateComponents(hour: 8, minute: 0))
         #expect(reminders[0].repeats)
         #expect(reminders[0].body == "Time for your morning routine.")

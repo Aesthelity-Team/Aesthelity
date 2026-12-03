@@ -14,8 +14,8 @@ struct PlannedReminder: Equatable {
 /// touching the system notification center (`RoutineReminderScheduler` does that part).
 ///
 /// Rules:
-/// - Only the routine shown on Home for a time of day reminds (the others are paused), and only
-///   while its own reminder is on and the matching Morning/Evening switch in Settings is on.
+/// - Every routine reminds while its own reminder is on and the matching Morning/Evening switch
+///   in Settings is on, whether or not it's the one shown on Home.
 /// - The reminder fires at the routine's time, minus its lead time (15 min or 1 hour before).
 /// - Quiet hours (10 PM to 7 AM): a reminder that would land from 10 PM to midnight moves to
 ///   9:45 PM, and one from midnight to 7 AM moves to 7:00 AM, on the same day.
@@ -37,11 +37,7 @@ enum RoutineReminderPlanner {
         calendar: Calendar = .current
     ) -> [PlannedReminder] {
         routines
-            .filter { routine in
-                routine.status == .active
-                    && RoutineReminderPolicy.isOn(routine, preferences: preferences)
-                    && routines.first(where: { $0.period == routine.period && $0.status == .active })?.id == routine.id
-            }
+            .filter { RoutineReminderPolicy.isOn($0, preferences: preferences) }
             .flatMap { reminders(for: $0, now: now, calendar: calendar) }
     }
 
