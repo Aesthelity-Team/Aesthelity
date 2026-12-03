@@ -65,7 +65,7 @@ enum PrivacyInformation {
         ),
         Topic(
             title: "Analysis",
-            body: "When you analyze a routine, its ingredient lists, your recorded allergies and your skin type are sent over a secure connection to Aesthelity's analysis service. It uses an AI service to read ingredient names and write plain-language results, and may keep a saved copy of ingredient explanations (without your account details) so repeat requests are faster."
+            body: "When you analyze a routine, its ingredient lists, your recorded allergies and your skin type are sent over a secure connection to Aesthelity's analysis service. It uses an AI service to read ingredient names and write plain-language results, and may keep a saved copy of ingredient explanations (without your account details) so repeat requests are faster. Your results are saved on this phone, and go to your account only when you choose Save to account."
         )
     ]
 }

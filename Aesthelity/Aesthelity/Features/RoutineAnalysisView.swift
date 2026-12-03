@@ -313,39 +313,53 @@ struct RoutineAnalysisView: View {
         task = Task { @MainActor in
             defer { if operation == id { busy = false } }
             do {
-                let api = try AccountDataAPI.configured()
                 let normalizer = try IngredientNormalizer(catalog: .loadBundled())
                 let names = Dictionary(uniqueKeysWithValues: selectedSteps.map { ($0.id.uuidString, $0.title) })
                 let payload = PersonalAnalysisInput.make(
                     steps: selectedSteps, period: selectedPeriod, normalizer: normalizer, allergies: selectedAllergies,
                     research: ResearchContext.make(profile: selectedProfile, names: names))
+                // Only show a saved result for exactly this routine as it is now; otherwise show nothing.
+                func matches(_ saved: SavedPersonalAnalysis, _ routineID: UUID) -> Bool {
+                    saved.schemaVersion == 1 && saved.routineID == routineID
+                        && saved.request == payload && saved.productNames == names
+                        && (try? AccountDataAPI.validate(saved.response, for: payload,
+                                                         catalogVersion: normalizer.catalogVersion)) != nil
+                }
                 let value: SavedPersonalAnalysis
                 var note: String?
                 switch action {
                 case .analyze:
+                    let api = try AccountDataAPI.configured()
                     let response = try await api.analyze(payload, catalogVersion: normalizer.catalogVersion)
+                    try api.checkSession()
                     value = SavedPersonalAnalysis(schemaVersion: 1, routineID: routineID ?? UUID(), request: payload,
                                                   response: response, productNames: names, savedAt: Date())
-                    // Each analysis replaces the saved one. A failed save never hides the result.
-                    if let routineID {
+                    // Kept on this phone, replacing the last one. It goes to the account only with
+                    // Save to account. A failed save never hides the result.
+                    if routineID != nil {
                         do {
-                            try await api.save(value, kind: "analyses", id: routineID.uuidString)
-                            note = "Saved to your account."
+                            try AnalysisStore.shared.save(value)
+                            note = "Saved on this phone. Use Save to account in Settings to keep a copy in your account."
                         } catch {
-                            note = "This analysis could not be saved to your account."
+                            note = "This analysis could not be saved on this phone."
                         }
                     }
                 case .autoLoad:
                     guard let routineID else { return }
-                    let loaded = try await api.load("analyses", id: routineID.uuidString, as: SavedPersonalAnalysis.self)
-                    // Only show a saved result for exactly this routine; otherwise show nothing.
-                    guard loaded.schemaVersion == 1, loaded.routineID == routineID,
-                          loaded.request == payload, loaded.productNames == names else { return }
-                    try AccountDataAPI.validate(loaded.response, for: payload, catalogVersion: normalizer.catalogVersion)
-                    value = loaded
-                    note = "Saved to your account."
+                    if let local = AnalysisStore.shared.load(routineID: routineID), matches(local, routineID) {
+                        value = local
+                        note = "Saved on this phone."
+                    } else {
+                        // An analysis saved to the account earlier (for example, before a sign-out).
+                        let api = try AccountDataAPI.configured()
+                        let loaded = try await api.load("analyses", id: routineID.uuidString, as: SavedPersonalAnalysis.self)
+                        try api.checkSession()
+                        guard matches(loaded, routineID) else { return }
+                        try? AnalysisStore.shared.save(loaded)
+                        value = loaded
+                        note = "Saved to your account."
+                    }
                 }
-                try api.checkSession()
                 guard operation == id, key == inputKey else { return }
                 result = value
                 saveNote = note

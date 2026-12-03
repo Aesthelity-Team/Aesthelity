@@ -126,13 +126,15 @@ enum AccountBackup {
         }
     }
 
-    /// Saves the profile and the routines. Throws, and so leaves the caller signed in,
-    /// if either save fails or the account session changes while saving.
+    /// Saves the profile, the routines and the latest analysis of each of those routines kept on
+    /// this phone. Throws, and so leaves the caller signed in, if any save fails or the account
+    /// session changes while saving.
     static func saveAll(
         profile: SkinProfile,
         routines: [RoutineRecord],
         products: [ManualProduct],
         notifications: NotificationPreferences? = nil,
+        analyses: [SavedPersonalAnalysis] = AnalysisStore.shared.all(),
         using api: AccountDataAPI
     ) async throws {
         try AccountDataValidation.profile(profile)
@@ -140,6 +142,10 @@ enum AccountBackup {
         try AccountDataValidation.routines(document)
         try await api.save(profile, kind: "profile", id: "skinProfile")
         try await api.save(document, kind: "routines", id: "savedRoutines")
+        let routineIDs = Set(routines.map(\.id))
+        for analysis in analyses where routineIDs.contains(analysis.routineID) {
+            try await api.save(analysis, kind: "analyses", id: analysis.routineID.uuidString)
+        }
         try api.checkSession()
         // Housekeeping only: a failure here never turns a successful save into an error.
         await pruneAnalyses(keepingRoutineIDs: routines.map(\.id), using: api)

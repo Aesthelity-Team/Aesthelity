@@ -23,7 +23,7 @@ struct SaveToAccountRow: View {
     private var caption: String {
         if let message { return message }
         if !canSave { return "Sign in to an account to save your profile and routines to it." }
-        return "Saves your profile and routines to your account. Only you can open them."
+        return "Saves your profile, routines and their latest analyses to your account. Only you can open them."
     }
 
     /// Always visible once signed in, so the time does not disappear when a message appears.

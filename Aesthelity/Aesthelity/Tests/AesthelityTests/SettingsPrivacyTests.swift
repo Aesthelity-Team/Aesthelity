@@ -126,14 +126,17 @@ struct SignOutDataTests {
             defer { defaults.removePersistentDomain(forName: suite) }
             let preferences = NotificationPreferencesStore(defaults: defaults)
             preferences.save(NotificationPreferences(), for: "user-a")
+            let analyses = AnalysisStore(directory: directory.appendingPathComponent("Analyses"))
+            try analyses.save(analysis(for: UUID()))
 
             try PersonalDataEraser.eraseAll(profile: profile, products: products, routines: routines,
-                                            userId: "user-a", preferences: preferences)
+                                            userId: "user-a", preferences: preferences, analyses: analyses)
 
             #expect(profile.profile == SkinProfile())
             #expect(products.products.isEmpty)
             #expect(routines.routines.isEmpty)
             #expect(preferences.load(for: "user-a") == nil)
+            #expect(analyses.all().isEmpty)
             #expect(!FileManager.default.fileExists(atPath: profileURL.path))
             #expect(!FileManager.default.fileExists(atPath: productsURL.path))
             #expect(!FileManager.default.fileExists(atPath: routinesURL.path))
@@ -192,7 +195,7 @@ struct SignOutDataTests {
                 EncodedResponse(contractVersion: 1, record: EncodedRecord(id: "savedRoutines", ownerUID: "alice", data: saved))))
         })
 
-        try await AccountBackup.saveAll(profile: profile, routines: [routine], products: [], using: api)
+        try await AccountBackup.saveAll(profile: profile, routines: [routine], products: [], analyses: [], using: api)
 
         #expect(paths == ["/api/v1/users/alice/profile/skinProfile", "/api/v1/users/alice/routines/savedRoutines",
                           "/api/v1/users/alice/analyses"])
@@ -223,9 +226,66 @@ struct SignOutDataTests {
             }
         })
 
-        try await AccountBackup.saveAll(profile: SkinProfile(skinType: .oily, concerns: [.acneProne], setupStatus: .completed), routines: [kept], products: [], using: api)
+        try await AccountBackup.saveAll(profile: SkinProfile(skinType: .oily, concerns: [.acneProne], setupStatus: .completed), routines: [kept], products: [], analyses: [], using: api)
 
         #expect(deleted == ["/api/v1/users/alice/analyses/\(goneID)"])
+    }
+
+    // MARK: Analyses stay on the phone until Save to account
+
+    /// A saved analysis built from the bundled sample finding.
+    private func analysis(for routineID: UUID) throws -> SavedPersonalAnalysis {
+        let url = try #require(Bundle(for: SignOutFixtureMarker.self).url(forResource: "supported_finding", withExtension: "json"))
+        let response = try JSONDecoder().decode(AnalysisResponsePayload.self, from: Data(contentsOf: url))
+        let request = AnalysisRequestPayload(
+            contractVersion: 1, period: "pm",
+            recordedAllergies: RecordedAllergiesPayload(status: "unknown", ingredientIDs: nil), products: [])
+        return SavedPersonalAnalysis(schemaVersion: 1, routineID: routineID, request: request, response: response,
+                                     productNames: [:], savedAt: Date(timeIntervalSince1970: 1_800_000_000))
+    }
+
+    @Test func analysesAreKeptOnThePhoneOnePerRoutine() async throws {
+        try await withDirectory { directory in
+            let store = AnalysisStore(directory: directory)
+            let routineID = UUID()
+            #expect(store.load(routineID: routineID) == nil)
+
+            try store.save(analysis(for: routineID))
+            try store.save(analysis(for: routineID))
+            try store.save(analysis(for: UUID()))
+
+            #expect(store.load(routineID: routineID)?.routineID == routineID)
+            #expect(store.all().count == 2)
+            try store.eraseAll()
+            #expect(store.all().isEmpty)
+            try store.eraseAll()
+        }
+    }
+
+    @Test func saveToAccountSendsTheAnalysesOfTheRoutinesBeingSaved() async throws {
+        let kept = RoutineRecord(name: "Morning", period: .am)
+        let goneID = UUID()
+        var saved: [String] = []
+        let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
+                                     token: { "valid-token" }, transport: { request in
+            let path = request.url?.path ?? ""
+            if request.httpMethod == "GET" { return reply(request, Data(#"{"contractVersion":1,"records":[]}"#.utf8)) }
+            saved.append(path)
+            let body = try #require(request.httpBody)
+            let object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let id = path.split(separator: "/").last.map(String.init) ?? ""
+            let echo: [String: Any] = ["contractVersion": 1,
+                                       "record": ["id": id, "ownerUID": "alice", "data": object["data"] as Any]]
+            return reply(request, try JSONSerialization.data(withJSONObject: echo))
+        })
+
+        try await AccountBackup.saveAll(
+            profile: SkinProfile(skinType: .oily, concerns: [.acneProne], setupStatus: .completed),
+            routines: [kept], products: [],
+            analyses: [analysis(for: kept.id), analysis(for: goneID)], using: api)
+
+        #expect(saved == ["/api/v1/users/alice/profile/skinProfile", "/api/v1/users/alice/routines/savedRoutines",
+                          "/api/v1/users/alice/analyses/\(kept.id.uuidString)"])
     }
 
     // MARK: Delete the account copy
@@ -506,3 +566,6 @@ struct SignOutDataTests {
         }
     }
 }
+
+/// Finds this test bundle, for the bundled sample analysis.
+private final class SignOutFixtureMarker {}
