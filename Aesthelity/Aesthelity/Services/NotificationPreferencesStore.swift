@@ -5,13 +5,13 @@ extension Notification.Name {
     static let notificationPreferencesRestored = Notification.Name("notificationPreferencesRestored")
 }
 
-/// The four reminder and alert switches on the Settings screen.
+/// The reminder and alert switches on the Settings screen. Weekly Skin Report is shown as
+/// "Coming soon" and has no saved value; older saved copies that still include it load fine.
 struct NotificationPreferences: Codable, Equatable {
     var amRoutineReminder = true
     var pmRoutineReminder = true
     /// Ingredient Clash Alerts (see `IngredientClashAlert`). The name is kept so saved copies still load.
     var scanAlertsEnabled = true
-    var weeklySkinReportEnabled = true
 }
 
 /// A routine's own reminder choice only takes effect while the matching switch in Settings is on.

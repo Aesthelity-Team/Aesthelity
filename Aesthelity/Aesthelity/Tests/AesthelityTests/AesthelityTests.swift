@@ -371,7 +371,6 @@ struct AesthelityTests {
         #expect(settings.amRoutineReminder == true)
         #expect(settings.pmRoutineReminder == true)
         #expect(settings.scanAlertsEnabled == true)
-        #expect(settings.weeklySkinReportEnabled == true)
         #expect(settings.showsTabBar == false)
         #expect(settings.selectedTab == 4)
         #expect(settings.onBack == nil)
@@ -390,7 +389,6 @@ struct AesthelityTests {
             amRoutineReminder: false,
             pmRoutineReminder: true,
             scanAlertsEnabled: true,
-            weeklySkinReportEnabled: false,
             showsTabBar: true,
             selectedTab: 2,
             onBack: { backCalled = true },
@@ -403,7 +401,6 @@ struct AesthelityTests {
         #expect(settings.amRoutineReminder == false)
         #expect(settings.pmRoutineReminder == true)
         #expect(settings.scanAlertsEnabled == true)
-        #expect(settings.weeklySkinReportEnabled == false)
         #expect(settings.showsTabBar == true)
         #expect(settings.selectedTab == 2)
         

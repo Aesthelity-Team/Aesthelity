@@ -90,7 +90,6 @@ public struct SettingsView: View {
     @State public var amRoutineReminder: Bool
     @State public var pmRoutineReminder: Bool
     @State public var scanAlertsEnabled: Bool
-    @State public var weeklySkinReportEnabled: Bool
     @State private var showingDeleteAlert: Bool = false
     @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
@@ -106,7 +105,6 @@ public struct SettingsView: View {
         amRoutineReminder: Bool = true,
         pmRoutineReminder: Bool = true,
         scanAlertsEnabled: Bool = true,
-        weeklySkinReportEnabled: Bool = true,
         showsTabBar: Bool = false,
         selectedTab: Int = 4,
         onBack: (() -> Void)? = nil,
@@ -119,7 +117,6 @@ public struct SettingsView: View {
         self._amRoutineReminder = State(initialValue: amRoutineReminder)
         self._pmRoutineReminder = State(initialValue: pmRoutineReminder)
         self._scanAlertsEnabled = State(initialValue: scanAlertsEnabled)
-        self._weeklySkinReportEnabled = State(initialValue: weeklySkinReportEnabled)
         self.showsTabBar = showsTabBar
         self.selectedTab = selectedTab
         self.onBack = onBack
@@ -218,8 +215,7 @@ public struct SettingsView: View {
         NotificationPreferences(
             amRoutineReminder: amRoutineReminder,
             pmRoutineReminder: pmRoutineReminder,
-            scanAlertsEnabled: scanAlertsEnabled,
-            weeklySkinReportEnabled: weeklySkinReportEnabled
+            scanAlertsEnabled: scanAlertsEnabled
         )
     }
 
@@ -229,7 +225,6 @@ public struct SettingsView: View {
         amRoutineReminder = saved.amRoutineReminder
         pmRoutineReminder = saved.pmRoutineReminder
         scanAlertsEnabled = saved.scanAlertsEnabled
-        weeklySkinReportEnabled = saved.weeklySkinReportEnabled
     }
 
     // MARK: - 1. Back Button
@@ -311,7 +306,6 @@ public struct SettingsView: View {
                 amRoutineReminder = newValue.amRoutineReminder
                 pmRoutineReminder = newValue.pmRoutineReminder
                 scanAlertsEnabled = newValue.scanAlertsEnabled
-                weeklySkinReportEnabled = newValue.weeklySkinReportEnabled
             }
         ))
     }
@@ -574,10 +568,9 @@ struct NotificationSettingsSection: View {
                     isOn: $preferences.scanAlertsEnabled
                 )
                 
-                notificationCardRow(
+                comingSoonRow(
                     title: "Weekly Skin Report",
-                    subtitle: "Every Sunday",
-                    isOn: $preferences.weeklySkinReportEnabled
+                    subtitle: "A Sunday summary of your routines and skin"
                 )
             }
         }
@@ -678,6 +671,42 @@ struct NotificationSettingsSection: View {
         .accessibilityIdentifier("settings.routineReminder.\(routine.name)")
     }
     
+    /// A planned notification with nothing behind it yet: no switch, nothing saved.
+    private func comingSoonRow(title: String, subtitle: String) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkBrand)
+
+                Text(subtitle)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Constants.semanticInkAccent)
+            }
+
+            Spacer()
+
+            Text("Coming soon")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Constants.semanticInkAccent)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color(red: 0.88, green: 0.86, blue: 0.95))
+                .clipShape(Capsule())
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity)
+        .background(Constants.semanticSurfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(cardBorderColor, lineWidth: 1.2)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("settings.weeklySkinReport")
+    }
+
     private func notificationCardRow(
         title: String,
         subtitle: String,

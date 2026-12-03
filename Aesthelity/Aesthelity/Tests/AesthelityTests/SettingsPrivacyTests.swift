@@ -38,11 +38,18 @@ struct SettingsPrivacyTests {
         let changed = NotificationPreferences(
             amRoutineReminder: false,
             pmRoutineReminder: true,
-            scanAlertsEnabled: true,
-            weeklySkinReportEnabled: false
+            scanAlertsEnabled: false
         )
         store.save(changed, for: "user-a")
         #expect(store.load(for: "user-a") == changed)
+    }
+
+    @Test func savedCopiesFromBeforeWeeklyReportWasRemovedStillLoad() {
+        let (store, defaults) = makeStore()
+        let older = #"{"amRoutineReminder":false,"pmRoutineReminder":true,"scanAlertsEnabled":false,"weeklySkinReportEnabled":true}"#
+        defaults.set(Data(older.utf8), forKey: "notificationPreferences.v1.user-a")
+        #expect(store.load(for: "user-a") == NotificationPreferences(
+            amRoutineReminder: false, pmRoutineReminder: true, scanAlertsEnabled: false))
     }
 
     @Test func preferencesAreKeptSeparatelyPerAccount() {
@@ -398,7 +405,7 @@ struct SignOutDataTests {
     @Test func reminderSwitchesAreSavedWithTheAccountCopyButNotInThePhonesRoutineFile() async throws {
         try await withDirectory { directory in
             let chosen = NotificationPreferences(amRoutineReminder: false, pmRoutineReminder: true,
-                                                 scanAlertsEnabled: true, weeklySkinReportEnabled: false)
+                                                 scanAlertsEnabled: false)
 
             let document = AccountBackup.routinesDocument(
                 routines: [RoutineRecord(name: "Morning", period: .am)], products: [], notifications: chosen)
