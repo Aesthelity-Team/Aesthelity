@@ -129,7 +129,7 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
 
     private static let ingredientHeadingPatterns: [String] = [
         #"^(?:(?:active|inactive|other)\s+)?ingredients?(?:\s+list)?(?:\s*\([^)]*\))?\s*(?:[:\-—–]\s*|\s*$)"#,
-        #"^may\s+contain(?:\s*(?:\(\s*\+\s*/\s*-\s*\)|\[\s*\+\s*/\s*-\s*\]))?\s*(?::\s*|\s*$)"#
+        #"^may\s+contain(?:\s*(?:\(\s*\+\s*/\s*-\s*\)|\[\s*\+\s*/\s*-\s*\]))?\s*(?:[:\-—–]\s*|\s*$)"#
     ]
 
     private static let nonIngredientHeadingPattern: String =
@@ -216,14 +216,33 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
             let heading = String(line[range])
             let remainder = String(line[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
 
-            // Keep Active/Inactive/Other/May Contain headings so IngredientLabelParser strips them cleanly,
-            // and check the remainder for an inline "Warnings:" / "Directions:" transition.
+            // Normalize Active/Inactive/Other/May Contain subheadings to colon form so
+            // IngredientLabelParser strips them regardless of dash or parenthetical delimiters.
             let (cleanRemainder, hitTrailing) = splitAtInlineTrailingSection(remainder)
-            let isSubHeading = heading.range(of: #"^(?:active|inactive|other|may\s+contain)"#, options: [.regularExpression, .caseInsensitive]) != nil
-            let kept = isSubHeading
-                ? (cleanRemainder.isEmpty ? "" : "\(heading.trimmingCharacters(in: .whitespacesAndNewlines)) \(cleanRemainder)")
-                : cleanRemainder
+            let kept: String
+            if let subHeading = normalizedSubHeading(from: heading) {
+                kept = cleanRemainder.isEmpty ? "" : "\(subHeading) \(cleanRemainder)"
+            } else {
+                kept = cleanRemainder
+            }
             return HeadingMatch(keptLine: kept, truncatedByTrailingSection: hitTrailing)
+        }
+        return nil
+    }
+
+    private static func normalizedSubHeading(from heading: String) -> String? {
+        let lower = heading.lowercased()
+        if lower.contains("inactive") {
+            return "Inactive Ingredients:"
+        }
+        if lower.contains("active") {
+            return "Active Ingredients:"
+        }
+        if lower.contains("other") {
+            return "Other Ingredients:"
+        }
+        if lower.contains("may") && lower.contains("contain") {
+            return "May Contain:"
         }
         return nil
     }

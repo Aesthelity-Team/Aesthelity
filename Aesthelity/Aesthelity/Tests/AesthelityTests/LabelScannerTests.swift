@@ -338,6 +338,23 @@ struct LabelScannerTests {
         #expect(standaloneOutput.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
     }
 
+    @Test func dashDelimitedIngredientHeadingsStripSubheadingsBeforeMatching() {
+        let dashLabel = """
+        Active Ingredients - Zinc Oxide 15%
+        Uses - Helps prevent sunburn.
+        Inactive Ingredients — Water, Glycerin, Dimethicone
+        May Contain (+/-) – CI 77891
+        """
+        let output = LabelScanOutput(
+            rawText: dashLabel,
+            recognizedLines: dashLabel.components(separatedBy: .newlines),
+            averageConfidence: 0.95,
+            source: .camera
+        )
+
+        #expect(output.parsedIngredientCandidates == ["Zinc Oxide", "Water", "Glycerin", "Dimethicone", "CI 77891"])
+    }
+
     @Test func marketingOnlyScanEmitsNoCandidatesAndTriggersRetryFlow() async throws {
         let marketingText = """
         Ingredients you can trust
