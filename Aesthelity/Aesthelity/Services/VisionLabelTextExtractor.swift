@@ -128,8 +128,8 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
     // MARK: - Ingredient Section Extraction
 
     private static let ingredientHeadingPatterns: [String] = [
-        #"^(?:(?:active|inactive|other)\s+)?ingredients?(?:\s+list)?\s*(?::|-|—)?\s*"#,
-        #"^may\s+contain\s*(?:\(\s*\+\s*/\s*-\s*\)|\[\s*\+\s*/\s*-\s*\])?\s*:?\s*"#
+        #"^(?:(?:active|inactive|other)\s+)?ingredients?(?:\s+list)?(?:\s*\([^)]*\))?\s*(?:[:\-—–]\s*|\s*$)"#,
+        #"^may\s+contain(?:\s*(?:\(\s*\+\s*/\s*-\s*\)|\[\s*\+\s*/\s*-\s*\]))?\s*(?::\s*|\s*$)"#
     ]
 
     private static let nonIngredientHeadingPattern: String =

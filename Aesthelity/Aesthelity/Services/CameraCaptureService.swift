@@ -91,6 +91,7 @@ public final class CameraCaptureController: NSObject, ObservableObject {
     private let authorizer: any CameraAuthorizing
     private let sessionManager: any CameraSessionManaging
     private var activeStartTask: Task<Void, Never>?
+    private var startupGeneration: UInt64 = 0
 
     public init(
         authorizer: any CameraAuthorizing = AVFoundationCameraAuthorizer(),
@@ -108,11 +109,7 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         permissionStatus = updated
         if updated == .authorized && startPreviewIfAuthorized {
             guard sessionState != .starting && sessionState != .running else { return }
-            sessionState = .starting
-            activeStartTask = Task<Void, Never> { [weak self] in
-                guard let self else { return }
-                await self.performSessionStartup()
-            }
+            _ = beginStartupTask()
         } else if updated != .authorized {
             stopSession()
         }
@@ -162,20 +159,35 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             return
         }
 
-        sessionState = .starting
-        let task = Task<Void, Never> { [weak self] in
-            guard let self else { return }
-            await self.performSessionStartup()
-        }
-        activeStartTask = task
+        let task = beginStartupTask()
         await task.value
     }
 
-    private func performSessionStartup() async {
-        defer { activeStartTask = nil }
+    private func beginStartupTask() -> Task<Void, Never> {
+        startupGeneration &+= 1
+        let generation = startupGeneration
+        sessionState = .starting
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.performSessionStartup(generation: generation)
+        }
+        activeStartTask = task
+        return task
+    }
+
+    private func performSessionStartup(generation: UInt64) async {
+        defer {
+            if startupGeneration == generation {
+                activeStartTask = nil
+            }
+        }
 
         let outcome = await sessionManager.startSession()
-        guard !Task.isCancelled, authorizer.authorizationStatus() == .authorized else {
+        guard startupGeneration == generation, !Task.isCancelled else {
+            return
+        }
+
+        guard authorizer.authorizationStatus() == .authorized else {
             isSessionRunning = false
             sessionState = .idle
             return
@@ -198,6 +210,7 @@ public final class CameraCaptureController: NSObject, ObservableObject {
 
     /// Stops the capture session and turns off the torch.
     public func stopSession() {
+        startupGeneration &+= 1
         activeStartTask?.cancel()
         activeStartTask = nil
         isTorchOn = false

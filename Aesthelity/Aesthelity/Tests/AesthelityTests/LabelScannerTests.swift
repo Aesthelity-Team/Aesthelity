@@ -42,8 +42,12 @@ private final class MockCameraSessionManager: CameraSessionManaging, @unchecked 
     private(set) var startCallCount = 0
     private(set) var stopCallCount = 0
 
-    private var pendingStartContinuation: CheckedContinuation<CameraSessionStartupOutcome, Never>?
+    private var pendingStartContinuations: [CheckedContinuation<CameraSessionStartupOutcome, Never>] = []
     private var suspendStartup: Bool
+
+    var pendingStartupCount: Int {
+        pendingStartContinuations.count
+    }
 
     init(
         startupOutcome: CameraSessionStartupOutcome = .running(hasTorch: true),
@@ -59,14 +63,17 @@ private final class MockCameraSessionManager: CameraSessionManaging, @unchecked 
             return startupOutcome
         }
         return await withCheckedContinuation { continuation in
-            pendingStartContinuation = continuation
+            pendingStartContinuations.append(continuation)
         }
     }
 
-    func completePendingStartup(with outcome: CameraSessionStartupOutcome) {
-        suspendStartup = false
-        pendingStartContinuation?.resume(returning: outcome)
-        pendingStartContinuation = nil
+    func completePendingStartup(at index: Int = 0, with outcome: CameraSessionStartupOutcome) {
+        guard pendingStartContinuations.indices.contains(index) else { return }
+        let continuation = pendingStartContinuations.remove(at: index)
+        if pendingStartContinuations.isEmpty {
+            suspendStartup = false
+        }
+        continuation.resume(returning: outcome)
     }
 
     func stopSession() {
@@ -204,6 +211,58 @@ struct LabelScannerTests {
         }
     }
 
+    @Test func cancelledOldStartupDoesNotClobberRestartedCameraSession() async throws {
+        let authorizer = MockCameraAuthorizer(status: .authorized)
+        let sessionManager = MockCameraSessionManager(suspendStartup: true)
+        let controller = CameraCaptureController(authorizer: authorizer, sessionManager: sessionManager)
+
+        // 1. Start attempt A and wait until it suspends inside session startup.
+        let firstStart = Task {
+            await controller.startSession()
+        }
+        for _ in 0..<50 where sessionManager.startCallCount < 1 || sessionManager.pendingStartupCount < 1 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(controller.sessionState == .starting)
+
+        // 2. Stop before attempt A completes, then immediately start attempt B.
+        controller.stopSession()
+        #expect(controller.sessionState == .idle)
+
+        let secondStart = Task {
+            await controller.startSession()
+        }
+        for _ in 0..<50 where sessionManager.startCallCount < 2 || sessionManager.pendingStartupCount < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(controller.sessionState == .starting)
+        #expect(sessionManager.startCallCount == 2)
+
+        // 3. Complete the cancelled old attempt (index 0) first — it must not reset state or clear activeStartTask.
+        sessionManager.completePendingStartup(at: 0, with: .unavailable)
+        await firstStart.value
+
+        #expect(controller.sessionState == .starting)
+        #expect(controller.isSessionRunning == false)
+
+        // A coalesced startSession() while attempt B is still pending must await attempt B, not launch a 3rd call.
+        let coalescedStart = Task {
+            await controller.startSession()
+        }
+        try await Task.sleep(for: .milliseconds(10))
+        #expect(sessionManager.startCallCount == 2)
+
+        // 4. Complete attempt B (now at index 0 after removing index 0 above) with `.running`.
+        sessionManager.completePendingStartup(at: 0, with: .running(hasTorch: true))
+        await secondStart.value
+        await coalescedStart.value
+
+        #expect(controller.sessionState == .running)
+        #expect(controller.isSessionRunning == true)
+        #expect(controller.isCameraHardwareAvailable == true)
+        #expect(controller.hasTorch == true)
+    }
+
     // MARK: - Reading Order, Ingredient Section Extraction & Quality Validation
 
     @Test func orderObservationsSortsTopToBottomAndLeftToRight() {
@@ -265,6 +324,55 @@ struct LabelScannerTests {
             source: .camera
         )
         #expect(inlineOutput.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
+
+        let standaloneHeading = """
+        Ingredients
+        Water, Glycerin, Niacinamide
+        """
+        let standaloneOutput = LabelScanOutput(
+            rawText: standaloneHeading,
+            recognizedLines: standaloneHeading.components(separatedBy: .newlines),
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(standaloneOutput.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
+    }
+
+    @Test func marketingOnlyScanEmitsNoCandidatesAndTriggersRetryFlow() async throws {
+        let marketingText = """
+        Ingredients you can trust
+        Clean beauty for daily hydration
+        Dermatologist tested
+        """
+        let imageData = try Self.renderLabelImage(text: marketingText, size: CGSize(width: 1000, height: 480))
+        var emittedOutputs: [LabelScanOutput] = []
+        let coordinator = LabelScannerCoordinator(
+            extractor: VisionLabelTextExtractor(),
+            onOutput: { emittedOutputs.append($0) }
+        )
+
+        var publishedOutputs: [LabelScanOutput?] = []
+        let cancellable = coordinator.outputPublisher.sink { publishedOutputs.append($0) }
+        defer { cancellable.cancel() }
+
+        let result = await coordinator.extractLabelText(from: imageData, source: .camera)
+
+        switch result {
+        case .success:
+            Issue.record("Expected marketing copy without an ingredient section not to succeed.")
+        case .failure(let error):
+            guard case .noIngredientsDetected(let rawText) = error else {
+                Issue.record("Expected noIngredientsDetected, got \(error)")
+                return
+            }
+            #expect(rawText.localizedCaseInsensitiveContains("Ingredients you can trust"))
+        }
+
+        #expect(emittedOutputs.isEmpty)
+        #expect(coordinator.latestOutput == nil)
+        #expect(publishedOutputs == [nil])
+        #expect(coordinator.lastReviewOutput?.rawText.localizedCaseInsensitiveContains("Ingredients you can trust") == true)
+        #expect(coordinator.lastReviewOutput?.parsedIngredientCandidates.isEmpty == true)
     }
 
     @Test func frontOnlyBottlePhotoProducesReviewTextAndEmitsNoCandidates() async throws {
