@@ -275,9 +275,11 @@ public struct ScanErrorTipsCard: View {
 
 public struct ScanErrorView: View {
     public var errorType: ScanErrorType
+    public var detailMessage: String? = nil
     public var showsTabBar: Bool = false
     public var onTryAgain: () -> Void
     public var onSecondaryAction: () -> Void
+    public var onSelectPhoto: ((PhotosPickerItem) -> Void)?
     public var onDismiss: () -> Void
     public var onSelectTab: ((Int) -> Void)?
     
@@ -287,16 +289,20 @@ public struct ScanErrorView: View {
     
     public init(
         errorType: ScanErrorType = .unableToReadLabel,
+        detailMessage: String? = nil,
         showsTabBar: Bool = false,
         onTryAgain: @escaping () -> Void = {},
         onSecondaryAction: @escaping () -> Void = {},
+        onSelectPhoto: ((PhotosPickerItem) -> Void)? = nil,
         onDismiss: @escaping () -> Void = {},
         onSelectTab: ((Int) -> Void)? = nil
     ) {
         self.errorType = errorType
+        self.detailMessage = detailMessage
         self.showsTabBar = showsTabBar
         self.onTryAgain = onTryAgain
         self.onSecondaryAction = onSecondaryAction
+        self.onSelectPhoto = onSelectPhoto
         self.onDismiss = onDismiss
         self.onSelectTab = onSelectTab
         self._currentErrorType = State(initialValue: errorType)
@@ -343,8 +349,13 @@ public struct ScanErrorView: View {
             currentErrorType = newValue
         }
         .onChange(of: selectedPickerItem) { _, newItem in
-            guard newItem != nil else { return }
-            onSecondaryAction()
+            guard let newItem else { return }
+            selectedPickerItem = nil
+            if let onSelectPhoto {
+                onSelectPhoto(newItem)
+            } else {
+                onSecondaryAction()
+            }
         }
     }
     
@@ -410,12 +421,19 @@ public struct ScanErrorView: View {
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
             
-            Text(currentErrorType.message)
+            Text(displayedMessage)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(Color(red: 0.45, green: 0.38, blue: 0.34))
                 .lineSpacing(3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var displayedMessage: String {
+        if currentErrorType == errorType, let detailMessage, !detailMessage.isEmpty {
+            return detailMessage
+        }
+        return currentErrorType.message
     }
     
     private var actionButtonsSection: some View {

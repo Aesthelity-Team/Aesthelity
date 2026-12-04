@@ -2,16 +2,20 @@
 //  ScanView.swift
 //  Aesthelity
 //
-//  Sample camera UI. This flow does not analyze a product or write to Library.
+//  Camera capture, photo upload, and on-device Vision OCR for ingredient labels (#42).
 //
 
-import SwiftUI
+import AVFoundation
 import PhotosUI
+import SwiftUI
+import UIKit
 
 // MARK: - Scan Screen State
 
 public enum ScanScreenState: String, CaseIterable, Identifiable {
     case viewfinder = "Viewfinder"
+    case extracting = "Extracting Text"
+    case extracted = "Extracted Text"
     case loading = "Analyzing"
     case saved = "Saved"
     case unableToReadLabel = "Unable to Read Label"
@@ -163,6 +167,12 @@ struct ReticleCornerShape: Shape {
 public struct AestheticScannerViewfinder: View {
     @Binding var scanMode: ScanMode
     @Binding var isFlashlightOn: Bool
+    var permissionStatus: CameraPermissionStatus
+    var isCameraHardwareAvailable: Bool
+    var isSessionRunning: Bool
+    var hasTorch: Bool
+    var previewSession: AVCaptureSession?
+    var onToggleTorch: ((Bool) -> Void)?
     var onTriggerScan: () -> Void
     
     // Animation States
@@ -170,10 +180,62 @@ public struct AestheticScannerViewfinder: View {
     @State private var auraPulse: CGFloat = 1.0
     @State private var auraOpacity: Double = 0.85
     
-    public init(scanMode: Binding<ScanMode>, isFlashlightOn: Binding<Bool>, onTriggerScan: @escaping () -> Void) {
+    public init(
+        scanMode: Binding<ScanMode>,
+        isFlashlightOn: Binding<Bool>,
+        permissionStatus: CameraPermissionStatus = .notDetermined,
+        isCameraHardwareAvailable: Bool = false,
+        isSessionRunning: Bool = false,
+        hasTorch: Bool = false,
+        previewSession: AVCaptureSession? = nil,
+        onToggleTorch: ((Bool) -> Void)? = nil,
+        onTriggerScan: @escaping () -> Void
+    ) {
         self._scanMode = scanMode
         self._isFlashlightOn = isFlashlightOn
+        self.permissionStatus = permissionStatus
+        self.isCameraHardwareAvailable = isCameraHardwareAvailable
+        self.isSessionRunning = isSessionRunning
+        self.hasTorch = hasTorch
+        self.previewSession = previewSession
+        self.onToggleTorch = onToggleTorch
         self.onTriggerScan = onTriggerScan
+    }
+
+    private var showsLivePreview: Bool {
+        permissionStatus == .authorized && isCameraHardwareAvailable && previewSession != nil
+    }
+
+    private var statusBadgeTitle: String {
+        switch permissionStatus {
+        case .notDetermined:
+            return scanMode == .ingredients ? "Ready for Ingredients" : "Ready for Barcode"
+        case .authorized:
+            if isCameraHardwareAvailable {
+                return isSessionRunning ? "Live Camera Ready" : "Starting Camera..."
+            }
+            return "Camera Unavailable"
+        case .denied:
+            return "Camera Access Denied"
+        case .restricted:
+            return "Camera Restricted"
+        }
+    }
+
+    private var statusHintText: String {
+        switch permissionStatus {
+        case .notDetermined:
+            return "Tap to allow camera access"
+        case .authorized:
+            if isCameraHardwareAvailable {
+                return "Tap to capture label photo"
+            }
+            return "Use Upload Image below"
+        case .denied:
+            return "Open Settings or upload a photo"
+        case .restricted:
+            return "Upload a photo below instead"
+        }
     }
     
     public var body: some View {
@@ -215,76 +277,128 @@ public struct AestheticScannerViewfinder: View {
                     .blur(radius: 20)
             }
             
-            // 2. Viewfinder Frosted Squircle Frame
+            // 2. Viewfinder Frosted Squircle Frame / Live Camera Preview
             ZStack {
-                RoundedRectangle(cornerRadius: 32, style: .continuous)
-                    .fill(Color.white.opacity(0.96))
-                    .frame(width: 260, height: 260)
-                    .shadow(color: Color(red: 0.10, green: 0.09, blue: 0.16).opacity(0.08), radius: 18, x: 0, y: 10)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 32, style: .continuous)
-                            .stroke(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white,
-                                        Color(red: 0.85, green: 0.81, blue: 0.94).opacity(0.6),
-                                        Color.white.opacity(0.8)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.5
+                if showsLivePreview, let previewSession {
+                    CameraPreviewView(session: previewSession)
+                        .frame(width: 260, height: 260)
+                        .clipped()
+                        .overlay(
+                            LinearGradient(
+                                colors: [
+                                    Color.black.opacity(0.18),
+                                    Color.clear,
+                                    Color.black.opacity(0.28)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
                             )
-                    )
-                
-                // 3. Subtle Target Silhouette inside frame
-                VStack(spacing: 12) {
-                    ZStack {
-                        VStack(spacing: 2) {
-                            RoundedRectangle(cornerRadius: 3)
-                                .stroke(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.30), lineWidth: 1.5)
-                                .frame(width: 22, height: 16)
-                            Rectangle()
-                                .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.25))
-                                .frame(width: 12, height: 6)
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.30), lineWidth: 1.5)
-                                .frame(width: 48, height: 64)
-                                .overlay(
-                                    VStack(spacing: 4) {
-                                        Capsule()
-                                            .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.20))
-                                            .frame(width: 28, height: 2.5)
-                                        Capsule()
-                                            .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.15))
-                                            .frame(width: 20, height: 2)
-                                        Capsule()
-                                            .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.15))
-                                            .frame(width: 24, height: 2)
-                                    }
+                        )
+                } else {
+                    RoundedRectangle(cornerRadius: 32, style: .continuous)
+                        .fill(Color.white.opacity(0.96))
+                        .frame(width: 260, height: 260)
+                        .shadow(color: Color(red: 0.10, green: 0.09, blue: 0.16).opacity(0.08), radius: 18, x: 0, y: 10)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                                .stroke(
+                                    LinearGradient(
+                                        colors: [
+                                            Color.white,
+                                            Color(red: 0.85, green: 0.81, blue: 0.94).opacity(0.6),
+                                            Color.white.opacity(0.8)
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    ),
+                                    lineWidth: 1.5
                                 )
+                        )
+                }
+                
+                // 3. Target Silhouette or Status Overlay inside frame
+                if showsLivePreview {
+                    VStack {
+                        Spacer()
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(Color(red: 0.42, green: 0.69, blue: 0.38))
+                                .frame(width: 6, height: 6)
+                            Text(statusHintText)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.white)
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(Color.black.opacity(0.55))
+                        .clipShape(Capsule())
+                        .padding(.bottom, 16)
                     }
-                    .frame(height: 90)
-                    
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(Color(red: 0.42, green: 0.69, blue: 0.38))
-                            .frame(width: 6, height: 6)
-                            .shadow(color: Color(red: 0.42, green: 0.69, blue: 0.38).opacity(0.6), radius: 3)
+                } else {
+                    VStack(spacing: 12) {
+                        ZStack {
+                            if permissionStatus == .denied || permissionStatus == .restricted {
+                                Circle()
+                                    .fill(Color(red: 0.99, green: 0.89, blue: 0.93))
+                                    .frame(width: 72, height: 72)
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 26, weight: .semibold))
+                                    .foregroundStyle(Color(red: 0.43, green: 0.07, blue: 0.17))
+                                    .overlay(
+                                        Image(systemName: "line.diagonal")
+                                            .font(.system(size: 32, weight: .bold))
+                                            .foregroundStyle(Color(red: 0.43, green: 0.07, blue: 0.17))
+                                    )
+                            } else {
+                                VStack(spacing: 2) {
+                                    RoundedRectangle(cornerRadius: 3)
+                                        .stroke(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.30), lineWidth: 1.5)
+                                        .frame(width: 22, height: 16)
+                                    Rectangle()
+                                        .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.25))
+                                        .frame(width: 12, height: 6)
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.30), lineWidth: 1.5)
+                                        .frame(width: 48, height: 64)
+                                        .overlay(
+                                            VStack(spacing: 4) {
+                                                Capsule()
+                                                    .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.20))
+                                                    .frame(width: 28, height: 2.5)
+                                                Capsule()
+                                                    .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.15))
+                                                    .frame(width: 20, height: 2)
+                                                Capsule()
+                                                    .fill(Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.15))
+                                                    .frame(width: 24, height: 2)
+                                            }
+                                        )
+                                }
+                            }
+                        }
+                        .frame(height: 90)
                         
-                        Text(scanMode == .ingredients ? "Ready for Ingredients" : "Ready for Barcode")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(permissionStatus == .denied || permissionStatus == .restricted
+                                      ? Color(red: 0.80, green: 0.25, blue: 0.30)
+                                      : Color(red: 0.42, green: 0.69, blue: 0.38))
+                                .frame(width: 6, height: 6)
+                                .shadow(color: Color(red: 0.42, green: 0.69, blue: 0.38).opacity(0.6), radius: 3)
+                            
+                            Text(statusBadgeTitle)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color(red: 0.97, green: 0.95, blue: 0.93))
+                        .clipShape(Capsule())
+                        
+                        Text(statusHintText)
+                            .font(.system(size: 11, weight: .regular))
+                            .foregroundStyle(Color(red: 0.55, green: 0.50, blue: 0.65))
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(red: 0.97, green: 0.95, blue: 0.93))
-                    .clipShape(Capsule())
-                    
-                    Text("Align label within frame")
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(Color(red: 0.55, green: 0.50, blue: 0.65))
                 }
                 
                 // 4. Precision Corner Reticle Brackets
@@ -350,6 +464,7 @@ public struct AestheticScannerViewfinder: View {
                         Button(action: {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 isFlashlightOn.toggle()
+                                onToggleTorch?(isFlashlightOn)
                             }
                         }) {
                             ZStack {
@@ -364,6 +479,9 @@ public struct AestheticScannerViewfinder: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(showsLivePreview && !hasTorch)
+                        .opacity(showsLivePreview && !hasTorch ? 0.45 : 1.0)
+                        .accessibilityLabel(isFlashlightOn ? "Turn off flashlight" : "Turn on flashlight")
                         .padding(.leading, 18)
                         .padding(.top, 18)
                         
@@ -417,9 +535,9 @@ public struct ScanProTipCard: View {
     @State private var currentTipIndex: Int = 0
     
     let tips: [(title: String, body: String, icon: String)] = [
-        ("UI preview", "This camera screen is a sample. It does not analyze a product.", "eye"),
+        ("On-Device OCR", "Label text is extracted privately on your device with Apple Vision.", "text.viewfinder"),
         ("Clear View", "Hold bottles steady 4–6 inches away with text flat.", "viewfinder"),
-        ("Not saved", "A sample scan does not write a product to your Library.", "bookmark.slash")
+        ("Even Lighting", "Tilt glossy packaging slightly to avoid glare over small text.", "sun.max")
     ]
     
     public init() {}
@@ -799,8 +917,16 @@ public struct ScanResultSheet: View {
 
 public struct ScanView: View {
     public var showsTabBar: Bool
+    public var onScanOutput: ((LabelScanOutput) -> Void)?
     public var onSelectTab: ((Int) -> Void)?
-    
+
+    @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
+
+    private let externalScanner: LabelScannerCoordinator?
+    @StateObject private var ownedScanner = LabelScannerCoordinator()
+    @StateObject private var cameraController: CameraCaptureController
+
     // State Variables
     @State private var screenState: ScanScreenState
     @State private var scanMode: ScanMode = .ingredients
@@ -808,6 +934,10 @@ public struct ScanView: View {
     @State private var showScanResultSheet: Bool = false
     @State private var selectedHistoryItem: ScanHistoryItem?
     @State private var showProductDetailSheet: Bool = false
+    @State private var extractedOutput: LabelScanOutput?
+    @State private var errorDetailMessage: String?
+    @State private var inlineStatusBanner: String?
+    @State private var copiedExtractedText: Bool = false
     
     // Photo Picker State
     @State private var selectedPickerItem: PhotosPickerItem?
@@ -846,11 +976,21 @@ public struct ScanView: View {
     public init(
         initialState: ScanScreenState = .viewfinder,
         showsTabBar: Bool = false,
+        scanner: LabelScannerCoordinator? = nil,
+        cameraController: CameraCaptureController? = nil,
+        onScanOutput: ((LabelScanOutput) -> Void)? = nil,
         onSelectTab: ((Int) -> Void)? = nil
     ) {
         self._screenState = State(initialValue: initialState)
         self.showsTabBar = showsTabBar
+        self.externalScanner = scanner
+        self._cameraController = StateObject(wrappedValue: cameraController ?? CameraCaptureController())
+        self.onScanOutput = onScanOutput
         self.onSelectTab = onSelectTab
+    }
+
+    private var activeScanner: LabelScannerCoordinator {
+        externalScanner ?? ownedScanner
     }
 
     private var recentScans: [ScanHistoryItem] {
@@ -864,6 +1004,26 @@ public struct ScanView: View {
                 case .viewfinder:
                     viewfinderContentView
                         .transition(.opacity)
+                case .extracting:
+                    ScanExtractingView()
+                        .transition(.opacity)
+                case .extracted:
+                    if let output = extractedOutput ?? activeScanner.latestOutput {
+                        ScanExtractedResultView(
+                            output: output,
+                            copied: copiedExtractedText,
+                            onCopyText: {
+                                UIPasteboard.general.string = output.rawText
+                                copiedExtractedText = true
+                            },
+                            onScanAnother: {
+                                returnToViewfinder()
+                            }
+                        )
+                        .transition(.opacity)
+                    } else {
+                        viewfinderContentView
+                    }
                 case .loading:
                     ScanLoadingView(
                         targetProgress: 0.82,
@@ -886,30 +1046,26 @@ public struct ScanView: View {
                             showProductDetailSheet = true
                         },
                         onScanAnother: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .viewfinder
-                            }
+                            returnToViewfinder()
                         }
                     )
                     .transition(.opacity)
                 case .unableToReadLabel:
                     ScanErrorView(
                         errorType: .unableToReadLabel,
+                        detailMessage: errorDetailMessage,
                         showsTabBar: false,
                         onTryAgain: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .loading
-                            }
+                            returnToViewfinder()
                         },
                         onSecondaryAction: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .loading
-                            }
+                            returnToViewfinder()
+                        },
+                        onSelectPhoto: { item in
+                            handlePickedPhoto(item)
                         },
                         onDismiss: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .viewfinder
-                            }
+                            returnToViewfinder()
                         },
                         onSelectTab: onSelectTab
                     )
@@ -917,22 +1073,17 @@ public struct ScanView: View {
                 case .unableToReadBarcode:
                     ScanErrorView(
                         errorType: .unableToReadBarcode,
+                        detailMessage: errorDetailMessage,
                         showsTabBar: false,
                         onTryAgain: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .loading
-                            }
+                            returnToViewfinder()
                         },
                         onSecondaryAction: {
                             scanMode = .ingredients
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .viewfinder
-                            }
+                            returnToViewfinder()
                         },
                         onDismiss: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .viewfinder
-                            }
+                            returnToViewfinder()
                         },
                         onSelectTab: onSelectTab
                     )
@@ -948,6 +1099,26 @@ public struct ScanView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.97, green: 0.95, blue: 0.93))
+        .onAppear {
+            cameraController.refreshPermissionStatus(startPreviewIfAuthorized: screenState == .viewfinder)
+        }
+        .onDisappear {
+            cameraController.stopSession()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                cameraController.refreshPermissionStatus(startPreviewIfAuthorized: screenState == .viewfinder)
+            } else if newPhase == .background {
+                cameraController.stopSession()
+            }
+        }
+        .onChange(of: screenState) { _, newState in
+            if newState == .viewfinder {
+                cameraController.refreshPermissionStatus(startPreviewIfAuthorized: true)
+            } else {
+                cameraController.stopSession()
+            }
+        }
         .sheet(isPresented: $showScanResultSheet) {
             ScanResultSheet(
                 scannedTitle: selectedHistoryItem?.productName ?? "Niacinamide 10% + Zinc 1%",
@@ -971,10 +1142,8 @@ public struct ScanView: View {
             )
         }
         .onChange(of: selectedPickerItem) { _, newItem in
-            guard newItem != nil else { return }
-            withAnimation(.easeInOut(duration: 0.3)) {
-                screenState = .loading
-            }
+            guard let newItem else { return }
+            handlePickedPhoto(newItem)
         }
     }
     
@@ -989,15 +1158,29 @@ public struct ScanView: View {
                     AestheticScannerViewfinder(
                         scanMode: $scanMode,
                         isFlashlightOn: $isFlashlightOn,
+                        permissionStatus: cameraController.permissionStatus,
+                        isCameraHardwareAvailable: cameraController.isCameraHardwareAvailable,
+                        isSessionRunning: cameraController.isSessionRunning,
+                        hasTorch: cameraController.hasTorch,
+                        previewSession: cameraController.previewSession,
+                        onToggleTorch: { enabled in
+                            cameraController.setTorch(enabled: enabled)
+                        },
                         onTriggerScan: {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .loading
-                            }
+                            triggerScanAction()
                         }
                     )
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
+
+                if cameraController.permissionStatus == .denied || cameraController.permissionStatus == .restricted {
+                    cameraPermissionRecoveryCard
+                } else if let inlineStatusBanner {
+                    inlineNoticeCard(message: inlineStatusBanner)
+                } else if cameraController.permissionStatus == .authorized && !cameraController.isCameraHardwareAvailable {
+                    inlineNoticeCard(message: LabelScanError.cameraUnavailable.nextStepDescription)
+                }
                 
                 actionButtonsSection
                 ScanProTipCard()
@@ -1028,12 +1211,12 @@ public struct ScanView: View {
                     .lineLimit(1)
             }
             
-            Text("UI preview")
+            Text("Ingredient label capture")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .padding(.top, 2)
             
-            Text("Sample scan only. This does not analyze a product or save it to Library.")
+            Text("Photograph an ingredient list or upload a label photo to extract text on your device.")
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
         }
@@ -1047,6 +1230,7 @@ public struct ScanView: View {
                 Button(action: {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         scanMode = mode
+                        inlineStatusBanner = nil
                     }
                 }) {
                     HStack(spacing: 6) {
@@ -1075,18 +1259,32 @@ public struct ScanView: View {
     }
     
     // MARK: - 4. Action Buttons Section
+    private var primaryScanButtonTitle: String {
+        if scanMode == .barcode {
+            return "Scan Barcode"
+        }
+        switch cameraController.permissionStatus {
+        case .notDetermined:
+            return "Enable Camera"
+        case .authorized:
+            return cameraController.isCapturingPhoto ? "Capturing..." : "Capture Label"
+        case .denied:
+            return "Open Camera Settings"
+        case .restricted:
+            return "Camera Restricted"
+        }
+    }
+
     private var actionButtonsSection: some View {
         VStack(spacing: 12) {
-            // Button 1: Scan Product (Primary Brand Coffee Brown Pill)
+            // Button 1: Capture / Enable Camera / Open Settings
             Button(action: {
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    screenState = .loading
-                }
+                triggerScanAction()
             }) {
                 HStack(spacing: 10) {
-                    Image(systemName: "camera.viewfinder")
+                    Image(systemName: cameraController.permissionStatus == .denied ? "gearshape" : "camera.viewfinder")
                         .font(.system(size: 18, weight: .semibold))
-                    Text("Scan Product")
+                    Text(primaryScanButtonTitle)
                         .font(.system(size: 16, weight: .semibold))
                 }
                 .foregroundStyle(Color.white)
@@ -1106,14 +1304,16 @@ public struct ScanView: View {
                 .shadow(color: Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.25), radius: 6, x: 0, y: 3)
             }
             .buttonStyle(.plain)
+            .disabled(cameraController.isCapturingPhoto || (scanMode == .ingredients && cameraController.permissionStatus == .restricted))
+            .opacity(cameraController.permissionStatus == .restricted && scanMode == .ingredients ? 0.55 : 1.0)
+            .accessibilityIdentifier("scan.captureButton")
             .contextMenu {
                 Button("Simulate: Unable to Read Label") {
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        screenState = .unableToReadLabel
-                    }
+                    presentUnreadableLabel(error: .noTextDetected)
                 }
                 Button("Simulate: Unable to Read Barcode") {
                     withAnimation(.easeInOut(duration: 0.35)) {
+                        errorDetailMessage = nil
                         screenState = .unableToReadBarcode
                     }
                 }
@@ -1144,7 +1344,182 @@ public struct ScanView: View {
                 .shadow(color: Color(red: 0.49, green: 0.51, blue: 0.74).opacity(0.28), radius: 6, x: 0, y: 3)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("scan.uploadButton")
         }
+    }
+
+    // MARK: - Permission & Status Cards
+
+    private var cameraPermissionRecoveryCard: some View {
+        let isRestricted = cameraController.permissionStatus == .restricted
+        let scanError: LabelScanError = isRestricted ? .cameraPermissionRestricted : .cameraPermissionDenied
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "camera.badge.ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.43, green: 0.07, blue: 0.17))
+
+                Text(scanError.errorDescription ?? "Camera access unavailable.")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+            }
+
+            Text(scanError.nextStepDescription)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                .lineSpacing(2)
+
+            if !isRestricted {
+                Button("Open Settings") {
+                    openAppSettings()
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+                .accessibilityIdentifier("scan.openSettingsButton")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color(red: 0.93, green: 0.65, blue: 0.72), lineWidth: 1)
+        )
+        .accessibilityIdentifier("scan.permissionRecoveryCard")
+    }
+
+    private func inlineNoticeCard(message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
+            Text(message)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                .lineSpacing(2)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
+        )
+    }
+
+    // MARK: - Capture & OCR Actions
+
+    private func triggerScanAction() {
+        inlineStatusBanner = nil
+        errorDetailMessage = nil
+
+        if scanMode == .barcode {
+            errorDetailMessage = "Barcode lookup isn't included yet. Switch to Ingredients mode to photograph and extract an ingredient label."
+            withAnimation(.easeInOut(duration: 0.3)) {
+                screenState = .unableToReadBarcode
+            }
+            return
+        }
+
+        Task {
+            switch cameraController.permissionStatus {
+            case .notDetermined:
+                let updated = await cameraController.requestPermissionAndStartIfNeeded()
+                if updated == .authorized && !cameraController.isCameraHardwareAvailable {
+                    inlineStatusBanner = LabelScanError.cameraUnavailable.nextStepDescription
+                }
+            case .denied:
+                openAppSettings()
+            case .restricted:
+                inlineStatusBanner = LabelScanError.cameraPermissionRestricted.nextStepDescription
+            case .authorized:
+                guard cameraController.isCameraHardwareAvailable else {
+                    inlineStatusBanner = LabelScanError.cameraUnavailable.nextStepDescription
+                    return
+                }
+                await captureAndExtractFromCamera()
+            }
+        }
+    }
+
+    private func captureAndExtractFromCamera() async {
+        do {
+            let photoData = try await cameraController.capturePhoto()
+            withAnimation(.easeInOut(duration: 0.25)) {
+                screenState = .extracting
+            }
+            await runExtraction(on: photoData, source: .camera)
+        } catch let scanError as LabelScanError {
+            if scanError == .cameraUnavailable {
+                inlineStatusBanner = scanError.nextStepDescription
+            } else {
+                presentUnreadableLabel(error: scanError)
+            }
+        } catch {
+            presentUnreadableLabel(error: .captureFailed(error.localizedDescription))
+        }
+    }
+
+    private func handlePickedPhoto(_ item: PhotosPickerItem) {
+        selectedPickerItem = nil
+        inlineStatusBanner = nil
+        errorDetailMessage = nil
+
+        withAnimation(.easeInOut(duration: 0.25)) {
+            screenState = .extracting
+        }
+
+        Task {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self), !data.isEmpty else {
+                    presentUnreadableLabel(error: .unreadableImage)
+                    return
+                }
+                await runExtraction(on: data, source: .photoLibrary)
+            } catch {
+                presentUnreadableLabel(error: .unreadableImage)
+            }
+        }
+    }
+
+    private func runExtraction(on data: Data, source: ScanCaptureSource) async {
+        let result = await activeScanner.extractLabelText(from: data, source: source)
+        switch result {
+        case .success(let output):
+            extractedOutput = output
+            copiedExtractedText = false
+            onScanOutput?(output)
+            withAnimation(.easeInOut(duration: 0.3)) {
+                screenState = .extracted
+            }
+        case .failure(let error):
+            presentUnreadableLabel(error: error)
+        }
+    }
+
+    private func presentUnreadableLabel(error: LabelScanError) {
+        let base = error.errorDescription ?? "Unable to read the ingredient label."
+        errorDetailMessage = "\(base) \(error.nextStepDescription)"
+        withAnimation(.easeInOut(duration: 0.3)) {
+            screenState = .unableToReadLabel
+        }
+    }
+
+    private func returnToViewfinder() {
+        errorDetailMessage = nil
+        inlineStatusBanner = nil
+        copiedExtractedText = false
+        withAnimation(.easeInOut(duration: 0.3)) {
+            screenState = .viewfinder
+        }
+    }
+
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        openURL(url)
     }
     
     // MARK: - 6. Recent Scans Section
@@ -1272,6 +1647,135 @@ public struct ScanView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - On-Device OCR Progress & Result Views
+
+private struct ScanExtractingView: View {
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+
+            ZStack {
+                Circle()
+                    .fill(Color(red: 0.87, green: 0.85, blue: 0.96))
+                    .frame(width: 84, height: 84)
+                ProgressView()
+                    .controlSize(.large)
+                    .tint(Color(red: 0.44, green: 0.31, blue: 0.22))
+            }
+
+            VStack(spacing: 6) {
+                Text("Reading Ingredient Label...")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+
+                Text("Running on-device text recognition with Apple Vision.")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 32)
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.97, green: 0.95, blue: 0.93))
+        .accessibilityIdentifier("scan.extracting")
+    }
+}
+
+private struct ScanExtractedResultView: View {
+    let output: LabelScanOutput
+    let copied: Bool
+    let onCopyText: () -> Void
+    let onScanAnother: () -> Void
+
+    private var sourceLabel: String {
+        switch output.source {
+        case .camera:
+            return "Camera"
+        case .photoLibrary:
+            return "Photo Library"
+        }
+    }
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    Button(action: onScanAnother) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text("Scanner")
+                                .font(.system(size: 15, weight: .medium))
+                        }
+                        .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Text("Aesthelity")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Label Text Extracted")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+
+                    Text("Captured via \(sourceLabel) · \(output.recognizedLines.count) line\(output.recognizedLines.count == 1 ? "" : "s") · \(output.parsedIngredientCandidates.count) candidate item\(output.parsedIngredientCandidates.count == 1 ? "" : "s")")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("EXTRACTED TEXT")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.5)
+                        .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+
+                    Text(output.rawText)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("scan.extractedRawText")
+                }
+                .padding(16)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
+                )
+
+                Text("Ready for ingredient matching. No compatibility analysis or library save has been run yet.")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+
+                VStack(spacing: 12) {
+                    BrandPillButton("Scan Another Label", systemImage: "camera.viewfinder", action: onScanAnother)
+                        .accessibilityIdentifier("scan.scanAnotherButton")
+
+                    LabeledButton(
+                        copied ? "Copied Extracted Text" : "Copy Extracted Text",
+                        systemImage: copied ? "checkmark" : "doc.on.doc",
+                        variant: .secondary,
+                        action: onCopyText
+                    )
+                    .accessibilityIdentifier("scan.copyTextButton")
+                }
+                .padding(.top, 4)
+            }
+            .padding(24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.97, green: 0.95, blue: 0.93))
     }
 }
 
