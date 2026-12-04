@@ -113,13 +113,169 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
             throw LabelScanError.lowQualityScan
         }
 
+        let ingredientSection = Self.extractIngredientSection(from: rawText)
+
         return LabelScanOutput(
             rawText: rawText,
             recognizedLines: orderedLines,
+            ingredientSectionText: ingredientSection,
             averageConfidence: averageConfidence,
             source: source,
             capturedAt: capturedAt
         )
+    }
+
+    // MARK: - Ingredient Section Extraction
+
+    private static let ingredientHeadingPatterns: [String] = [
+        #"^(?:(?:active|inactive|other)\s+)?ingredients?(?:\s+list)?\s*(?::|-|—)?\s*"#,
+        #"^may\s+contain\s*(?:\(\s*\+\s*/\s*-\s*\)|\[\s*\+\s*/\s*-\s*\])?\s*:?\s*"#
+    ]
+
+    private static let nonIngredientHeadingPattern: String =
+        #"^(?:directions?|how\s+to\s+use|suggested\s+use|to\s+use|usage|uses|purpose|application|warnings?|cautions?|precautions?|safety|sunburn\s+alert|keep\s+out\s+of\s+reach(?:\s+of\s+children)?|for\s+external\s+use\s+only|questions\??|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for)|made\s+in|store\s+at|storage|net\s+wt\.?)\b\s*(?::|-|—)?\s*"#
+
+    private static let inlineTrailingNonIngredientPattern: String =
+        #"(?:^|(?<=[.!?\s]))(?:directions?|how\s+to\s+use|suggested\s+use|warnings?|cautions?|precautions?|sunburn\s+alert|for\s+external\s+use\s+only|keep\s+out\s+of\s+reach\s+of\s+children|questions\?|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for)|made\s+in\s+[A-Z])\b"#
+
+    /// Extracts only the ingredient list section(s) from OCR text so brand names, directions,
+    /// warnings, and marketing copy do not reach downstream ingredient matching.
+    public static func extractIngredientSection(from rawText: String) -> String? {
+        let rawLines = rawText
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+
+        guard !rawLines.isEmpty else { return nil }
+
+        var collectedLines: [String] = []
+        var nonExcludedLines: [String] = []
+        var foundExplicitHeading = false
+        var inIngredientSection = false
+
+        for line in rawLines {
+            if let headingMatch = matchIngredientHeading(in: line) {
+                foundExplicitHeading = true
+                inIngredientSection = true
+
+                // Preserve "Active Ingredients:" / "Inactive Ingredients:" prefix if present,
+                // or keep the remainder after "Ingredients:", trimming any same-line trailing section.
+                let body = truncateTrailingNonIngredientSection(in: headingMatch.keptLine)
+                if !body.isEmpty {
+                    collectedLines.append(body)
+                }
+                if headingMatch.truncatedByTrailingSection {
+                    inIngredientSection = false
+                }
+                continue
+            }
+
+            if isNonIngredientHeading(line) {
+                inIngredientSection = false
+                continue
+            }
+
+            if inIngredientSection {
+                if isStandaloneFooterLine(line) {
+                    inIngredientSection = false
+                    continue
+                }
+                let (trimmedLine, hitTrailing) = splitAtInlineTrailingSection(line)
+                if !trimmedLine.isEmpty {
+                    collectedLines.append(trimmedLine)
+                }
+                if hitTrailing {
+                    inIngredientSection = false
+                }
+            } else {
+                nonExcludedLines.append(line)
+            }
+        }
+
+        if foundExplicitHeading {
+            let joined = collectedLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            return joined.isEmpty ? nil : joined
+        }
+
+        // No explicit heading (e.g. a cropped photo of just the INCI list):
+        // accept only if delimited like a real ingredient list and free of front-of-bottle marketing prose.
+        let unheadedCandidate = nonExcludedLines.joined(separator: "\n")
+        return looksLikeUnheadedIngredientList(unheadedCandidate) ? unheadedCandidate : nil
+    }
+
+    private struct HeadingMatch {
+        let keptLine: String
+        let truncatedByTrailingSection: Bool
+    }
+
+    private static func matchIngredientHeading(in line: String) -> HeadingMatch? {
+        for pattern in ingredientHeadingPatterns {
+            guard let range = line.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else {
+                continue
+            }
+            let heading = String(line[range])
+            let remainder = String(line[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // Keep Active/Inactive/Other/May Contain headings so IngredientLabelParser strips them cleanly,
+            // and check the remainder for an inline "Warnings:" / "Directions:" transition.
+            let (cleanRemainder, hitTrailing) = splitAtInlineTrailingSection(remainder)
+            let isSubHeading = heading.range(of: #"^(?:active|inactive|other|may\s+contain)"#, options: [.regularExpression, .caseInsensitive]) != nil
+            let kept = isSubHeading
+                ? (cleanRemainder.isEmpty ? "" : "\(heading.trimmingCharacters(in: .whitespacesAndNewlines)) \(cleanRemainder)")
+                : cleanRemainder
+            return HeadingMatch(keptLine: kept, truncatedByTrailingSection: hitTrailing)
+        }
+        return nil
+    }
+
+    private static func isNonIngredientHeading(_ line: String) -> Bool {
+        line.range(of: nonIngredientHeadingPattern, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static func truncateTrailingNonIngredientSection(in text: String) -> String {
+        splitAtInlineTrailingSection(text).0
+    }
+
+    private static func splitAtInlineTrailingSection(_ line: String) -> (String, Bool) {
+        guard let range = line.range(of: inlineTrailingNonIngredientPattern, options: [.regularExpression, .caseInsensitive]) else {
+            return (line.trimmingCharacters(in: .whitespacesAndNewlines), false)
+        }
+        let prefix = String(line[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (prefix, true)
+    }
+
+    private static func isStandaloneFooterLine(_ line: String) -> Bool {
+        let lower = line.lowercased()
+        if lower.hasPrefix("www.") || lower.hasPrefix("http://") || lower.hasPrefix("https://") {
+            return true
+        }
+        if line.range(of: #"^\d{8,}$"#, options: .regularExpression) != nil {
+            return true
+        }
+        if line.range(of: #"^\d+(?:\.\d+)?\s*(?:ml|fl\.?\s*oz|oz|g)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return true
+        }
+        return false
+    }
+
+    private static func looksLikeUnheadedIngredientList(_ text: String) -> Bool {
+        let delimiterCount = text.filter { $0 == "," || $0 == ";" || $0 == "•" }.count
+        guard delimiterCount >= 3 else { return false }
+
+        // Marketing blurbs ("Hydrating cleanser with ceramides, niacinamide, and glycerin")
+        // use prose conjunctions that INCI lists avoid.
+        if text.range(of: #",\s+and\s+"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return false
+        }
+
+        let candidates = IngredientLabelParser.ingredientNames(in: text)
+        guard candidates.count >= 4 else { return false }
+
+        let totalWords = candidates.reduce(0) { count, name in
+            count + name.split(whereSeparator: \.isWhitespace).count
+        }
+        let averageWords = Double(totalWords) / Double(candidates.count)
+        return averageWords <= 5.0
     }
 
     /// Groups observations that share a horizontal band (in Vision's bottom-left coordinates)

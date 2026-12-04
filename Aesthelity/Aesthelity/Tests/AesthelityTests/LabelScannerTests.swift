@@ -5,6 +5,7 @@
 //  Unit tests for camera permission handling, Apple Vision OCR, and LabelScanProviding (#42).
 //
 
+import AVFoundation
 import Combine
 import CoreGraphics
 import Foundation
@@ -33,6 +34,54 @@ private final class MockCameraAuthorizer: CameraAuthorizing, @unchecked Sendable
     }
 }
 
+private final class MockCameraSessionManager: CameraSessionManaging, @unchecked Sendable {
+    let previewSession = AVCaptureSession()
+
+    var startupOutcome: CameraSessionStartupOutcome
+    var captureResult: Result<Data, Error> = .success(Data([0xFF, 0xD8, 0xFF]))
+    private(set) var startCallCount = 0
+    private(set) var stopCallCount = 0
+
+    private var pendingStartContinuation: CheckedContinuation<CameraSessionStartupOutcome, Never>?
+    private var suspendStartup: Bool
+
+    init(
+        startupOutcome: CameraSessionStartupOutcome = .running(hasTorch: true),
+        suspendStartup: Bool = false
+    ) {
+        self.startupOutcome = startupOutcome
+        self.suspendStartup = suspendStartup
+    }
+
+    func startSession() async -> CameraSessionStartupOutcome {
+        startCallCount += 1
+        if !suspendStartup {
+            return startupOutcome
+        }
+        return await withCheckedContinuation { continuation in
+            pendingStartContinuation = continuation
+        }
+    }
+
+    func completePendingStartup(with outcome: CameraSessionStartupOutcome) {
+        suspendStartup = false
+        pendingStartContinuation?.resume(returning: outcome)
+        pendingStartContinuation = nil
+    }
+
+    func stopSession() {
+        stopCallCount += 1
+    }
+
+    func setTorch(enabled: Bool) async -> Bool {
+        enabled
+    }
+
+    func capturePhoto(torchActive: Bool) async throws -> Data {
+        try captureResult.get()
+    }
+}
+
 private struct StubLabelTextExtractor: LabelTextExtracting {
     let result: Result<LabelScanOutput, LabelScanError>
 
@@ -49,17 +98,63 @@ private struct StubLabelTextExtractor: LabelTextExtracting {
 @MainActor
 struct LabelScannerTests {
 
-    // MARK: - Camera Permission Handling
+    // MARK: - Camera Permission & Async Startup Flow
 
-    @Test func permissionRequestTransitionsNotDeterminedToAuthorized() async {
+    @Test func permissionRequestTransitionsThroughStartingBeforeCameraReady() async throws {
         let authorizer = MockCameraAuthorizer(status: .notDetermined, accessResult: true)
-        let controller = CameraCaptureController(authorizer: authorizer)
+        let sessionManager = MockCameraSessionManager(suspendStartup: true)
+        let controller = CameraCaptureController(authorizer: authorizer, sessionManager: sessionManager)
 
         #expect(controller.permissionStatus == .notDetermined)
-        let resolved = await controller.requestPermissionAndStartIfNeeded()
-        #expect(resolved == .authorized)
+        #expect(controller.sessionState == .idle)
+
+        let permissionTask = Task {
+            await controller.requestPermissionAndStartIfNeeded()
+        }
+
+        // Wait until the controller enters `.starting` and actually suspends inside `sessionManager.startSession()`.
+        for _ in 0..<50 where controller.sessionState != .starting || sessionManager.startCallCount == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
         #expect(controller.permissionStatus == .authorized)
-        #expect(authorizer.requestCount == 1)
+        #expect(controller.sessionState == .starting)
+        #expect(controller.isSessionRunning == false)
+        #expect(sessionManager.startCallCount == 1)
+
+        // While starting, capture reports starting rather than falsely claiming no hardware.
+        await #expect(throws: LabelScanError.captureFailed("Camera is still starting. Hold steady and try again.")) {
+            _ = try await controller.capturePhoto()
+        }
+
+        sessionManager.completePendingStartup(with: .running(hasTorch: true))
+        let resolved = await permissionTask.value
+
+        #expect(resolved == .authorized)
+        #expect(controller.sessionState == .running)
+        #expect(controller.isSessionRunning == true)
+        #expect(controller.isCameraHardwareAvailable == true)
+        #expect(controller.hasTorch == true)
+
+        let photoData = try await controller.capturePhoto()
+        #expect(!photoData.isEmpty)
+    }
+
+    @Test func permissionGrantedReportsUnavailableOnlyAfterStartupFails() async {
+        let authorizer = MockCameraAuthorizer(status: .notDetermined, accessResult: true)
+        let sessionManager = MockCameraSessionManager(startupOutcome: .unavailable, suspendStartup: false)
+        let controller = CameraCaptureController(authorizer: authorizer, sessionManager: sessionManager)
+
+        let resolved = await controller.requestPermissionAndStartIfNeeded()
+
+        #expect(resolved == .authorized)
+        #expect(controller.sessionState == .unavailable)
+        #expect(controller.isCameraHardwareAvailable == false)
+        #expect(controller.isSessionRunning == false)
+
+        await #expect(throws: LabelScanError.cameraUnavailable) {
+            _ = try await controller.capturePhoto()
+        }
     }
 
     @Test func permissionRequestTransitionsNotDeterminedToDenied() async {
@@ -69,6 +164,7 @@ struct LabelScannerTests {
         let resolved = await controller.requestPermissionAndStartIfNeeded()
         #expect(resolved == .denied)
         #expect(controller.permissionStatus == .denied)
+        #expect(controller.sessionState == .idle)
         #expect(authorizer.requestCount == 1)
     }
 
@@ -100,12 +196,15 @@ struct LabelScannerTests {
         let authorizer = MockCameraAuthorizer(status: .authorized)
         let controller = CameraCaptureController(authorizer: authorizer)
 
+        await controller.startSession()
+        #expect(controller.sessionState == .unavailable)
+
         await #expect(throws: LabelScanError.cameraUnavailable) {
             _ = try await controller.capturePhoto()
         }
     }
 
-    // MARK: - Reading Order & Quality Validation
+    // MARK: - Reading Order, Ingredient Section Extraction & Quality Validation
 
     @Test func orderObservationsSortsTopToBottomAndLeftToRight() {
         let observations: [VisionLabelTextExtractor.RecognizedObservation] = [
@@ -119,6 +218,92 @@ struct LabelScannerTests {
             "Ingredients: Water, Glycerin,",
             "Niacinamide"
         ])
+    }
+
+    @Test func fullLabelWithDirectionsAndWarningsExcludesNonIngredientTextFromCandidates() async throws {
+        let labelText = """
+        CeraVe
+        Foaming Facial Cleanser
+        Directions: Wet skin with lukewarm water, massage gently, and rinse.
+        Ingredients: Water, Glycerin, Niacinamide, Ceramide NP
+        Warnings: For external use only. Avoid contact with eyes.
+        """
+        let imageData = try Self.renderLabelImage(text: labelText, size: CGSize(width: 1100, height: 560))
+        let extractor = VisionLabelTextExtractor()
+
+        let output = try await extractor.extractText(from: imageData, source: .photoLibrary)
+
+        #expect(output.rawText.localizedCaseInsensitiveContains("Directions"))
+        #expect(output.rawText.localizedCaseInsensitiveContains("Warnings"))
+        #expect(!output.recognizedLines.isEmpty)
+        #expect(output.hasIdentifiedIngredients)
+        #expect(output.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide", "Ceramide NP"])
+    }
+
+    @Test func drugFactsAndSameLineTrailingSectionsExtractOnlyIngredients() {
+        let otcText = """
+        Active Ingredients: Zinc Oxide 15%
+        Purpose: Sunscreen
+        Uses: Helps prevent sunburn.
+        Warnings: For external use only.
+        Directions: Apply liberally 15 minutes before sun exposure.
+        Inactive Ingredients: Water, Glycerin, Dimethicone
+        """
+        let otcOutput = LabelScanOutput(
+            rawText: otcText,
+            recognizedLines: otcText.components(separatedBy: .newlines),
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(otcOutput.parsedIngredientCandidates == ["Zinc Oxide", "Water", "Glycerin", "Dimethicone"])
+
+        let inlineTrailing = "Ingredients: Water, Glycerin, Niacinamide. Directions: Apply daily."
+        let inlineOutput = LabelScanOutput(
+            rawText: inlineTrailing,
+            recognizedLines: [inlineTrailing],
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(inlineOutput.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
+    }
+
+    @Test func frontOnlyBottlePhotoProducesReviewTextAndEmitsNoCandidates() async throws {
+        let frontLabel = """
+        The Ordinary
+        Niacinamide 10% + Zinc 1%
+        High-Strength Blemish Formula
+        30 mL / 1 fl. oz.
+        """
+        let imageData = try Self.renderLabelImage(text: frontLabel, size: CGSize(width: 1000, height: 500))
+        var emittedOutputs: [LabelScanOutput] = []
+        let coordinator = LabelScannerCoordinator(
+            extractor: VisionLabelTextExtractor(),
+            onOutput: { emittedOutputs.append($0) }
+        )
+
+        var publishedOutputs: [LabelScanOutput?] = []
+        let cancellable = coordinator.outputPublisher.sink { publishedOutputs.append($0) }
+        defer { cancellable.cancel() }
+
+        let result = await coordinator.extractLabelText(from: imageData, source: .photoLibrary)
+
+        switch result {
+        case .success:
+            Issue.record("Expected front-only label photo to fail ingredient detection.")
+        case .failure(let error):
+            guard case .noIngredientsDetected(let rawText) = error else {
+                Issue.record("Expected noIngredientsDetected, got \(error)")
+                return
+            }
+            #expect(rawText.localizedCaseInsensitiveContains("The Ordinary"))
+            #expect(rawText.localizedCaseInsensitiveContains("Niacinamide"))
+        }
+
+        #expect(emittedOutputs.isEmpty)
+        #expect(coordinator.latestOutput == nil)
+        #expect(publishedOutputs == [nil])
+        #expect(coordinator.lastReviewOutput != nil)
+        #expect(coordinator.lastReviewOutput?.parsedIngredientCandidates.isEmpty == true)
     }
 
     @Test func buildOutputRejectsEmptyAndLowQualityScans() throws {
@@ -222,8 +407,10 @@ struct LabelScannerTests {
 
     // MARK: - Helpers
 
-    private static func renderLabelImage(text: String) throws -> Data {
-        let size = CGSize(width: 900, height: 420)
+    private static func renderLabelImage(
+        text: String,
+        size: CGSize = CGSize(width: 900, height: 420)
+    ) throws -> Data {
         let renderer = UIGraphicsImageRenderer(size: size)
         let image = renderer.image { context in
             UIColor.white.setFill()
@@ -233,12 +420,12 @@ struct LabelScannerTests {
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.lineSpacing = 12
                 let attributes: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 38, weight: .medium),
+                    .font: UIFont.systemFont(ofSize: 36, weight: .medium),
                     .foregroundColor: UIColor.black,
                     .paragraphStyle: paragraph
                 ]
                 NSString(string: text).draw(
-                    in: CGRect(x: 40, y: 50, width: size.width - 80, height: size.height - 100),
+                    in: CGRect(x: 40, y: 40, width: size.width - 80, height: size.height - 80),
                     withAttributes: attributes
                 )
             }

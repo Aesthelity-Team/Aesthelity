@@ -32,6 +32,20 @@ public enum CameraPermissionStatus: Equatable, Sendable {
     }
 }
 
+/// Lifecycle state of the camera capture session once permission is checked.
+public enum CameraSessionState: Equatable, Sendable {
+    case idle
+    case starting
+    case running
+    case unavailable
+}
+
+/// Outcome returned after asynchronous `AVCaptureSession` setup completes.
+public enum CameraSessionStartupOutcome: Equatable, Sendable {
+    case running(hasTorch: Bool)
+    case unavailable
+}
+
 /// Abstracts `AVCaptureDevice` permission queries so permission flows can be unit-tested.
 public protocol CameraAuthorizing: Sendable {
     func authorizationStatus() -> CameraPermissionStatus
@@ -50,27 +64,40 @@ public struct AVFoundationCameraAuthorizer: CameraAuthorizing {
     }
 }
 
+/// Abstracts `AVCaptureSession` startup, torch, and still capture for hardware-free unit testing.
+public protocol CameraSessionManaging: AnyObject {
+    var previewSession: AVCaptureSession { get }
+    func startSession() async -> CameraSessionStartupOutcome
+    func stopSession()
+    func setTorch(enabled: Bool) async -> Bool
+    func capturePhoto(torchActive: Bool) async throws -> Data
+}
+
 /// Manages camera permissions, live `AVCaptureSession` preview, torch state, and photo capture.
 @MainActor
 public final class CameraCaptureController: NSObject, ObservableObject {
     @Published public private(set) var permissionStatus: CameraPermissionStatus
+    @Published public private(set) var sessionState: CameraSessionState = .idle
     @Published public private(set) var isSessionRunning: Bool = false
     @Published public private(set) var isCameraHardwareAvailable: Bool = false
     @Published public private(set) var isCapturingPhoto: Bool = false
     @Published public private(set) var hasTorch: Bool = false
     @Published public private(set) var isTorchOn: Bool = false
 
-    public let previewSession = AVCaptureSession()
+    public var previewSession: AVCaptureSession {
+        sessionManager.previewSession
+    }
 
     private let authorizer: any CameraAuthorizing
-    private let sessionQueue = DispatchQueue(label: "com.aesthelity.camera.session")
-    private let photoOutput = AVCapturePhotoOutput()
-    private let storage = SessionStorage()
+    private let sessionManager: any CameraSessionManaging
+    private var activeStartTask: Task<Void, Never>?
 
-    private var activePhotoDelegate: PhotoCaptureDelegate?
-
-    public init(authorizer: any CameraAuthorizing = AVFoundationCameraAuthorizer()) {
+    public init(
+        authorizer: any CameraAuthorizing = AVFoundationCameraAuthorizer(),
+        sessionManager: (any CameraSessionManaging)? = nil
+    ) {
         self.authorizer = authorizer
+        self.sessionManager = sessionManager ?? AVFoundationCameraSessionManager()
         self.permissionStatus = authorizer.authorizationStatus()
         super.init()
     }
@@ -80,13 +107,18 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         let updated = authorizer.authorizationStatus()
         permissionStatus = updated
         if updated == .authorized && startPreviewIfAuthorized {
-            startSession()
+            guard sessionState != .starting && sessionState != .running else { return }
+            sessionState = .starting
+            activeStartTask = Task<Void, Never> { [weak self] in
+                guard let self else { return }
+                await self.performSessionStartup()
+            }
         } else if updated != .authorized {
             stopSession()
         }
     }
 
-    /// Prompts the user for camera permission when `.notDetermined`, or refreshes current status.
+    /// Prompts the user for camera permission when `.notDetermined`, or awaits session startup if authorized.
     @discardableResult
     public func requestPermissionAndStartIfNeeded() async -> CameraPermissionStatus {
         let current = authorizer.authorizationStatus()
@@ -98,11 +130,13 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             let resolved: CameraPermissionStatus = granted ? .authorized : authorizer.authorizationStatus()
             permissionStatus = resolved == .notDetermined ? (granted ? .authorized : .denied) : resolved
             if permissionStatus == .authorized {
-                startSession()
+                await startSession()
+            } else {
+                stopSession()
             }
             return permissionStatus
         case .authorized:
-            startSession()
+            await startSession()
             return .authorized
         case .denied, .restricted:
             stopSession()
@@ -110,8 +144,8 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         }
     }
 
-    /// Configures (once) and starts the capture session if camera access is authorized and hardware exists.
-    public func startSession() {
+    /// Configures (once) and starts the capture session if camera access is authorized.
+    public func startSession() async {
         let status = authorizer.authorizationStatus()
         permissionStatus = status
         guard status == .authorized else {
@@ -119,84 +153,67 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             return
         }
 
-        let session = previewSession
-        let output = photoOutput
-        let storage = self.storage
-        sessionQueue.async {
-            let config = Self.configureSessionIfNeeded(session: session, photoOutput: output, storage: storage)
-            guard config.hardwareAvailable else {
-                Task { @MainActor [weak self] in
-                    self?.isCameraHardwareAvailable = false
-                    self?.isSessionRunning = false
-                    self?.hasTorch = false
-                    self?.isTorchOn = false
-                }
-                return
-            }
+        if sessionState == .running {
+            return
+        }
 
-            if !session.isRunning {
-                session.startRunning()
-            }
+        if let existingTask = activeStartTask {
+            await existingTask.value
+            return
+        }
 
-            let running = session.isRunning
-            let torchAvailable = config.hasTorch
-            Task { @MainActor [weak self] in
-                self?.isCameraHardwareAvailable = true
-                self?.hasTorch = torchAvailable
-                self?.isSessionRunning = running
-            }
+        sessionState = .starting
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            await self.performSessionStartup()
+        }
+        activeStartTask = task
+        await task.value
+    }
+
+    private func performSessionStartup() async {
+        defer { activeStartTask = nil }
+
+        let outcome = await sessionManager.startSession()
+        guard !Task.isCancelled, authorizer.authorizationStatus() == .authorized else {
+            isSessionRunning = false
+            sessionState = .idle
+            return
+        }
+
+        switch outcome {
+        case .running(let torchAvailable):
+            isCameraHardwareAvailable = true
+            hasTorch = torchAvailable
+            isSessionRunning = true
+            sessionState = .running
+        case .unavailable:
+            isCameraHardwareAvailable = false
+            hasTorch = false
+            isTorchOn = false
+            isSessionRunning = false
+            sessionState = .unavailable
         }
     }
 
     /// Stops the capture session and turns off the torch.
     public func stopSession() {
-        let session = previewSession
-        let storage = self.storage
+        activeStartTask?.cancel()
+        activeStartTask = nil
         isTorchOn = false
-        sessionQueue.async {
-            if let device = storage.videoDevice, device.hasTorch, device.torchMode != .off {
-                try? device.lockForConfiguration()
-                device.torchMode = .off
-                device.unlockForConfiguration()
-            }
-            if session.isRunning {
-                session.stopRunning()
-            }
-            Task { @MainActor [weak self] in
-                self?.isSessionRunning = false
-            }
+        isSessionRunning = false
+        if sessionState != .unavailable {
+            sessionState = .idle
         }
+        sessionManager.stopSession()
     }
 
     /// Enables or disables the camera torch when supported by the active device.
     public func setTorch(enabled: Bool) {
-        let storage = self.storage
-        sessionQueue.async {
-            guard let device = storage.videoDevice, device.hasTorch else {
-                Task { @MainActor [weak self] in
-                    self?.isTorchOn = false
-                }
-                return
-            }
-            let targetMode: AVCaptureDevice.TorchMode = enabled ? .on : .off
-            guard device.isTorchModeSupported(targetMode) else {
-                Task { @MainActor [weak self] in
-                    self?.isTorchOn = false
-                }
-                return
-            }
-            do {
-                try device.lockForConfiguration()
-                device.torchMode = targetMode
-                device.unlockForConfiguration()
-                Task { @MainActor [weak self] in
-                    self?.isTorchOn = enabled
-                }
-            } catch {
-                Task { @MainActor [weak self] in
-                    self?.isTorchOn = false
-                }
-            }
+        Task { [weak self] in
+            guard let self else { return }
+            let applied = await sessionManager.setTorch(enabled: enabled)
+            self.isTorchOn = applied
         }
     }
 
@@ -215,7 +232,10 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             break
         }
 
-        guard isCameraHardwareAvailable else {
+        if sessionState == .starting {
+            throw LabelScanError.captureFailed("Camera is still starting. Hold steady and try again.")
+        }
+        guard sessionState == .running, isCameraHardwareAvailable else {
             throw LabelScanError.cameraUnavailable
         }
         guard !isCapturingPhoto else {
@@ -224,53 +244,120 @@ public final class CameraCaptureController: NSObject, ObservableObject {
 
         isCapturingPhoto = true
         defer { isCapturingPhoto = false }
+        return try await sessionManager.capturePhoto(torchActive: isTorchOn)
+    }
+}
 
-        let session = previewSession
-        let output = photoOutput
-        let torchActive = isTorchOn
+// MARK: - AVFoundation Session Manager
 
-        return try await withCheckedThrowingContinuation { continuation in
+public final class AVFoundationCameraSessionManager: NSObject, CameraSessionManaging, @unchecked Sendable {
+    public let previewSession = AVCaptureSession()
+
+    private let sessionQueue = DispatchQueue(label: "com.aesthelity.camera.session")
+    private let photoOutput = AVCapturePhotoOutput()
+    private var videoDevice: AVCaptureDevice?
+    private var isSessionConfigured = false
+    private var activePhotoDelegate: PhotoCaptureDelegate?
+
+    public override init() {
+        super.init()
+    }
+
+    public func startSession() async -> CameraSessionStartupOutcome {
+        await withCheckedContinuation { continuation in
             sessionQueue.async { [weak self] in
                 guard let self else {
-                    continuation.resume(throwing: LabelScanError.captureFailed("Camera controller was released."))
+                    continuation.resume(returning: .unavailable)
                     return
                 }
-                guard session.isRunning else {
+                let config = self.configureSessionIfNeeded()
+                guard config.hardwareAvailable else {
+                    continuation.resume(returning: .unavailable)
+                    return
+                }
+
+                if !self.previewSession.isRunning {
+                    self.previewSession.startRunning()
+                }
+
+                let outcome: CameraSessionStartupOutcome = self.previewSession.isRunning
+                    ? .running(hasTorch: config.hasTorch)
+                    : .unavailable
+                continuation.resume(returning: outcome)
+            }
+        }
+    }
+
+    public func stopSession() {
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if let device = self.videoDevice, device.hasTorch, device.torchMode != .off {
+                try? device.lockForConfiguration()
+                device.torchMode = .off
+                device.unlockForConfiguration()
+            }
+            if self.previewSession.isRunning {
+                self.previewSession.stopRunning()
+            }
+        }
+    }
+
+    public func setTorch(enabled: Bool) async -> Bool {
+        await withCheckedContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self, let device = self.videoDevice, device.hasTorch else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                let targetMode: AVCaptureDevice.TorchMode = enabled ? .on : .off
+                guard device.isTorchModeSupported(targetMode) else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                do {
+                    try device.lockForConfiguration()
+                    device.torchMode = targetMode
+                    device.unlockForConfiguration()
+                    continuation.resume(returning: enabled)
+                } catch {
+                    continuation.resume(returning: false)
+                }
+            }
+        }
+    }
+
+    public func capturePhoto(torchActive: Bool) async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: LabelScanError.captureFailed("Camera session was released."))
+                    return
+                }
+                guard self.previewSession.isRunning else {
                     continuation.resume(throwing: LabelScanError.cameraUnavailable)
                     return
                 }
 
                 let settings = AVCapturePhotoSettings()
-                if !torchActive, output.supportedFlashModes.contains(.auto) {
+                if !torchActive, self.photoOutput.supportedFlashModes.contains(.auto) {
                     settings.flashMode = .auto
-                } else if output.supportedFlashModes.contains(.off) {
+                } else if self.photoOutput.supportedFlashModes.contains(.off) {
                     settings.flashMode = .off
                 }
 
                 let delegate = PhotoCaptureDelegate { [weak self] result in
-                    Task { @MainActor [weak self] in
-                        self?.activePhotoDelegate = nil
-                        switch result {
-                        case .success(let data):
-                            continuation.resume(returning: data)
-                        case .failure(let error):
-                            continuation.resume(throwing: error)
-                        }
+                    self?.activePhotoDelegate = nil
+                    switch result {
+                    case .success(let data):
+                        continuation.resume(returning: data)
+                    case .failure(let error):
+                        continuation.resume(throwing: error)
                     }
                 }
-                Task { @MainActor [weak self] in
-                    self?.activePhotoDelegate = delegate
-                }
-                output.capturePhoto(with: settings, delegate: delegate)
+                self.activePhotoDelegate = delegate
+                self.photoOutput.capturePhoto(with: settings, delegate: delegate)
             }
         }
-    }
-
-    // MARK: - Session Configuration (Session Queue)
-
-    private final class SessionStorage: @unchecked Sendable {
-        var videoDevice: AVCaptureDevice?
-        var isSessionConfigured = false
     }
 
     private struct ConfigurationOutcome {
@@ -278,13 +365,8 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         let hasTorch: Bool
     }
 
-    private nonisolated static func configureSessionIfNeeded(
-        session: AVCaptureSession,
-        photoOutput: AVCapturePhotoOutput,
-        storage: SessionStorage
-    ) -> ConfigurationOutcome {
-        // Accessed exclusively on sessionQueue.
-        if storage.isSessionConfigured, let existingDevice = storage.videoDevice {
+    private func configureSessionIfNeeded() -> ConfigurationOutcome {
+        if isSessionConfigured, let existingDevice = videoDevice {
             return ConfigurationOutcome(hardwareAvailable: true, hasTorch: existingDevice.hasTorch)
         }
 
@@ -294,17 +376,17 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
         }
 
-        session.beginConfiguration()
-        defer { session.commitConfiguration() }
+        previewSession.beginConfiguration()
+        defer { previewSession.commitConfiguration() }
 
-        if session.canSetSessionPreset(.photo) {
-            session.sessionPreset = .photo
+        if previewSession.canSetSessionPreset(.photo) {
+            previewSession.sessionPreset = .photo
         }
 
         do {
             let input = try AVCaptureDeviceInput(device: camera)
-            if session.canAddInput(input) {
-                session.addInput(input)
+            if previewSession.canAddInput(input) {
+                previewSession.addInput(input)
             } else {
                 return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
             }
@@ -312,8 +394,8 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
         }
 
-        if session.canAddOutput(photoOutput) {
-            session.addOutput(photoOutput)
+        if previewSession.canAddOutput(photoOutput) {
+            previewSession.addOutput(photoOutput)
         } else {
             return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
         }
@@ -327,8 +409,8 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         }
         camera.unlockForConfiguration()
 
-        storage.videoDevice = camera
-        storage.isSessionConfigured = true
+        videoDevice = camera
+        isSessionConfigured = true
         return ConfigurationOutcome(hardwareAvailable: true, hasTorch: camera.hasTorch)
     }
 }

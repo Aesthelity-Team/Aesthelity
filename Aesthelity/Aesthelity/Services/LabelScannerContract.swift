@@ -20,6 +20,8 @@ public struct LabelScanOutput: Equatable, Sendable {
     public let rawText: String
     /// Individual recognized text lines in reading order.
     public let recognizedLines: [String]
+    /// Portion of `rawText` identified as the ingredient list, or `nil` when none was detected.
+    public let ingredientSectionText: String?
     /// Average Vision recognition confidence across recognized observations (0.0...1.0).
     public let averageConfidence: Float
     /// Whether the image came from live camera capture or the photo library.
@@ -36,15 +38,40 @@ public struct LabelScanOutput: Equatable, Sendable {
     ) {
         self.rawText = rawText
         self.recognizedLines = recognizedLines
+        self.ingredientSectionText = VisionLabelTextExtractor.extractIngredientSection(from: rawText)
         self.averageConfidence = averageConfidence
         self.source = source
         self.capturedAt = capturedAt
     }
 
-    /// Convenience view of candidate ingredient names split via `IngredientLabelParser`.
-    /// Downstream matchers can consume either `rawText` or `parsedIngredientCandidates`.
+    public init(
+        rawText: String,
+        recognizedLines: [String],
+        ingredientSectionText: String?,
+        averageConfidence: Float,
+        source: ScanCaptureSource,
+        capturedAt: Date = Date()
+    ) {
+        self.rawText = rawText
+        self.recognizedLines = recognizedLines
+        self.ingredientSectionText = ingredientSectionText
+        self.averageConfidence = averageConfidence
+        self.source = source
+        self.capturedAt = capturedAt
+    }
+
+    /// True when an ingredient list section was identified and yielded at least one candidate name.
+    public var hasIdentifiedIngredients: Bool {
+        !parsedIngredientCandidates.isEmpty
+    }
+
+    /// Candidate ingredient names parsed solely from `ingredientSectionText` via `IngredientLabelParser`,
+    /// excluding brand names, directions, warnings, and other non-ingredient packaging text.
     public var parsedIngredientCandidates: [String] {
-        IngredientLabelParser.ingredientNames(in: rawText)
+        guard let ingredientSectionText, !ingredientSectionText.isEmpty else {
+            return []
+        }
+        return IngredientLabelParser.ingredientNames(in: ingredientSectionText)
     }
 }
 
@@ -57,6 +84,7 @@ public enum LabelScanError: LocalizedError, Equatable, Sendable {
     case unreadableImage
     case noTextDetected
     case lowQualityScan
+    case noIngredientsDetected(rawText: String)
 
     public var errorDescription: String? {
         switch self {
@@ -74,6 +102,8 @@ public enum LabelScanError: LocalizedError, Equatable, Sendable {
             return "No readable text was found on the label."
         case .lowQualityScan:
             return "The captured text was too blurry or incomplete to read."
+        case .noIngredientsDetected:
+            return "Readable text was found, but no ingredient list was detected."
         }
     }
 
@@ -94,6 +124,8 @@ public enum LabelScanError: LocalizedError, Equatable, Sendable {
             return "Move closer so the ingredient list fills the frame, reduce glare, or upload a clearer photo."
         case .lowQualityScan:
             return "Hold steady in even lighting with the label flat, or upload a sharper photo instead."
+        case .noIngredientsDetected:
+            return "Turn the bottle to frame the Ingredients section and try again, or upload a photo of the ingredient list."
         }
     }
 }
@@ -115,7 +147,10 @@ public protocol LabelScanProviding: AnyObject {
 /// Coordinates on-device OCR extraction and publishes `LabelScanOutput` through `LabelScanProviding`.
 @MainActor
 public final class LabelScannerCoordinator: ObservableObject, LabelScanProviding {
+    /// Latest scan output that contains an identified ingredient list for downstream matching.
     @Published public private(set) var latestOutput: LabelScanOutput?
+    /// Latest raw OCR output for UI review, including attempts where no ingredient list was detected.
+    @Published public private(set) var lastReviewOutput: LabelScanOutput?
     @Published public private(set) var isExtracting: Bool = false
     @Published public private(set) var lastError: LabelScanError?
 
@@ -123,7 +158,7 @@ public final class LabelScannerCoordinator: ObservableObject, LabelScanProviding
         $latestOutput.eraseToAnyPublisher()
     }
 
-    /// Optional callback invoked whenever a new scan produces a valid `LabelScanOutput`.
+    /// Optional callback invoked only when a scan yields identifiable ingredient candidates.
     public var onOutput: ((LabelScanOutput) -> Void)?
 
     private let extractor: any LabelTextExtracting
@@ -136,7 +171,8 @@ public final class LabelScannerCoordinator: ObservableObject, LabelScanProviding
         self.onOutput = onOutput
     }
 
-    /// Runs OCR extraction on captured or uploaded image data and updates `latestOutput` on success.
+    /// Runs OCR extraction on captured or uploaded image data and updates `latestOutput` only when
+    /// an identifiable ingredient list is found.
     @discardableResult
     public func extractLabelText(from imageData: Data, source: ScanCaptureSource) async -> Result<LabelScanOutput, LabelScanError> {
         isExtracting = true
@@ -145,6 +181,12 @@ public final class LabelScannerCoordinator: ObservableObject, LabelScanProviding
 
         do {
             let output = try await extractor.extractText(from: imageData, source: source)
+            lastReviewOutput = output
+            guard output.hasIdentifiedIngredients else {
+                let error = LabelScanError.noIngredientsDetected(rawText: output.rawText)
+                lastError = error
+                return .failure(error)
+            }
             latestOutput = output
             onOutput?(output)
             return .success(output)
@@ -160,6 +202,7 @@ public final class LabelScannerCoordinator: ObservableObject, LabelScanProviding
 
     public func clearCurrentResult() {
         latestOutput = nil
+        lastReviewOutput = nil
         lastError = nil
     }
 }

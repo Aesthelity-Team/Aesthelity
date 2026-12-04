@@ -276,6 +276,7 @@ public struct ScanErrorTipsCard: View {
 public struct ScanErrorView: View {
     public var errorType: ScanErrorType
     public var detailMessage: String? = nil
+    public var capturedTextForReview: String? = nil
     public var showsTabBar: Bool = false
     public var onTryAgain: () -> Void
     public var onSecondaryAction: () -> Void
@@ -290,6 +291,7 @@ public struct ScanErrorView: View {
     public init(
         errorType: ScanErrorType = .unableToReadLabel,
         detailMessage: String? = nil,
+        capturedTextForReview: String? = nil,
         showsTabBar: Bool = false,
         onTryAgain: @escaping () -> Void = {},
         onSecondaryAction: @escaping () -> Void = {},
@@ -299,6 +301,7 @@ public struct ScanErrorView: View {
     ) {
         self.errorType = errorType
         self.detailMessage = detailMessage
+        self.capturedTextForReview = capturedTextForReview
         self.showsTabBar = showsTabBar
         self.onTryAgain = onTryAgain
         self.onSecondaryAction = onSecondaryAction
@@ -325,6 +328,12 @@ public struct ScanErrorView: View {
                     
                     // 4. Headline & Descriptive Explanation
                     descriptionSection
+
+                    if currentErrorType == errorType,
+                       let capturedTextForReview,
+                       !capturedTextForReview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        capturedTextReviewCard(capturedTextForReview)
+                    }
                     
                     // 5. Troubleshooting Tips Card
                     ScanErrorTipsCard(tips: currentErrorType.tips)
@@ -434,6 +443,30 @@ public struct ScanErrorView: View {
             return detailMessage
         }
         return currentErrorType.message
+    }
+
+    private func capturedTextReviewCard(_ rawText: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("CAPTURED TEXT (FOR REVIEW)")
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.5)
+                .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+
+            Text(rawText)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("scan.errorReviewText")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
+        )
     }
     
     private var actionButtonsSection: some View {

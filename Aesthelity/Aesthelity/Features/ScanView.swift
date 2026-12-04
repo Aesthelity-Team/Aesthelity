@@ -168,6 +168,7 @@ public struct AestheticScannerViewfinder: View {
     @Binding var scanMode: ScanMode
     @Binding var isFlashlightOn: Bool
     var permissionStatus: CameraPermissionStatus
+    var sessionState: CameraSessionState
     var isCameraHardwareAvailable: Bool
     var isSessionRunning: Bool
     var hasTorch: Bool
@@ -184,6 +185,7 @@ public struct AestheticScannerViewfinder: View {
         scanMode: Binding<ScanMode>,
         isFlashlightOn: Binding<Bool>,
         permissionStatus: CameraPermissionStatus = .notDetermined,
+        sessionState: CameraSessionState = .idle,
         isCameraHardwareAvailable: Bool = false,
         isSessionRunning: Bool = false,
         hasTorch: Bool = false,
@@ -194,6 +196,7 @@ public struct AestheticScannerViewfinder: View {
         self._scanMode = scanMode
         self._isFlashlightOn = isFlashlightOn
         self.permissionStatus = permissionStatus
+        self.sessionState = sessionState
         self.isCameraHardwareAvailable = isCameraHardwareAvailable
         self.isSessionRunning = isSessionRunning
         self.hasTorch = hasTorch
@@ -203,7 +206,7 @@ public struct AestheticScannerViewfinder: View {
     }
 
     private var showsLivePreview: Bool {
-        permissionStatus == .authorized && isCameraHardwareAvailable && previewSession != nil
+        permissionStatus == .authorized && sessionState == .running && isCameraHardwareAvailable && previewSession != nil
     }
 
     private var statusBadgeTitle: String {
@@ -211,10 +214,14 @@ public struct AestheticScannerViewfinder: View {
         case .notDetermined:
             return scanMode == .ingredients ? "Ready for Ingredients" : "Ready for Barcode"
         case .authorized:
-            if isCameraHardwareAvailable {
+            switch sessionState {
+            case .running:
                 return isSessionRunning ? "Live Camera Ready" : "Starting Camera..."
+            case .starting, .idle:
+                return "Starting Camera..."
+            case .unavailable:
+                return "Camera Unavailable"
             }
-            return "Camera Unavailable"
         case .denied:
             return "Camera Access Denied"
         case .restricted:
@@ -227,10 +234,14 @@ public struct AestheticScannerViewfinder: View {
         case .notDetermined:
             return "Tap to allow camera access"
         case .authorized:
-            if isCameraHardwareAvailable {
+            switch sessionState {
+            case .running:
                 return "Tap to capture label photo"
+            case .starting, .idle:
+                return "Preparing live camera preview"
+            case .unavailable:
+                return "Use Upload Image below"
             }
-            return "Use Upload Image below"
         case .denied:
             return "Open Settings or upload a photo"
         case .restricted:
@@ -936,6 +947,7 @@ public struct ScanView: View {
     @State private var showProductDetailSheet: Bool = false
     @State private var extractedOutput: LabelScanOutput?
     @State private var errorDetailMessage: String?
+    @State private var errorReviewText: String?
     @State private var inlineStatusBanner: String?
     @State private var copiedExtractedText: Bool = false
     
@@ -1054,6 +1066,7 @@ public struct ScanView: View {
                     ScanErrorView(
                         errorType: .unableToReadLabel,
                         detailMessage: errorDetailMessage,
+                        capturedTextForReview: errorReviewText,
                         showsTabBar: false,
                         onTryAgain: {
                             returnToViewfinder()
@@ -1159,6 +1172,7 @@ public struct ScanView: View {
                         scanMode: $scanMode,
                         isFlashlightOn: $isFlashlightOn,
                         permissionStatus: cameraController.permissionStatus,
+                        sessionState: cameraController.sessionState,
                         isCameraHardwareAvailable: cameraController.isCameraHardwareAvailable,
                         isSessionRunning: cameraController.isSessionRunning,
                         hasTorch: cameraController.hasTorch,
@@ -1178,7 +1192,7 @@ public struct ScanView: View {
                     cameraPermissionRecoveryCard
                 } else if let inlineStatusBanner {
                     inlineNoticeCard(message: inlineStatusBanner)
-                } else if cameraController.permissionStatus == .authorized && !cameraController.isCameraHardwareAvailable {
+                } else if cameraController.permissionStatus == .authorized && cameraController.sessionState == .unavailable {
                     inlineNoticeCard(message: LabelScanError.cameraUnavailable.nextStepDescription)
                 }
                 
@@ -1267,11 +1281,36 @@ public struct ScanView: View {
         case .notDetermined:
             return "Enable Camera"
         case .authorized:
-            return cameraController.isCapturingPhoto ? "Capturing..." : "Capture Label"
+            if cameraController.isCapturingPhoto {
+                return "Capturing..."
+            }
+            switch cameraController.sessionState {
+            case .running:
+                return "Capture Label"
+            case .starting, .idle:
+                return "Starting Camera..."
+            case .unavailable:
+                return "Camera Unavailable"
+            }
         case .denied:
             return "Open Camera Settings"
         case .restricted:
             return "Camera Restricted"
+        }
+    }
+
+    private var isPrimaryScanButtonDisabled: Bool {
+        if cameraController.isCapturingPhoto {
+            return true
+        }
+        guard scanMode == .ingredients else { return false }
+        switch cameraController.permissionStatus {
+        case .restricted:
+            return true
+        case .authorized:
+            return cameraController.sessionState != .running
+        case .notDetermined, .denied:
+            return false
         }
     }
 
@@ -1304,8 +1343,8 @@ public struct ScanView: View {
                 .shadow(color: Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.25), radius: 6, x: 0, y: 3)
             }
             .buttonStyle(.plain)
-            .disabled(cameraController.isCapturingPhoto || (scanMode == .ingredients && cameraController.permissionStatus == .restricted))
-            .opacity(cameraController.permissionStatus == .restricted && scanMode == .ingredients ? 0.55 : 1.0)
+            .disabled(isPrimaryScanButtonDisabled)
+            .opacity(isPrimaryScanButtonDisabled ? 0.55 : 1.0)
             .accessibilityIdentifier("scan.captureButton")
             .contextMenu {
                 Button("Simulate: Unable to Read Label") {
@@ -1427,20 +1466,20 @@ public struct ScanView: View {
         Task {
             switch cameraController.permissionStatus {
             case .notDetermined:
-                let updated = await cameraController.requestPermissionAndStartIfNeeded()
-                if updated == .authorized && !cameraController.isCameraHardwareAvailable {
-                    inlineStatusBanner = LabelScanError.cameraUnavailable.nextStepDescription
-                }
+                _ = await cameraController.requestPermissionAndStartIfNeeded()
             case .denied:
                 openAppSettings()
             case .restricted:
                 inlineStatusBanner = LabelScanError.cameraPermissionRestricted.nextStepDescription
             case .authorized:
-                guard cameraController.isCameraHardwareAvailable else {
+                switch cameraController.sessionState {
+                case .running:
+                    await captureAndExtractFromCamera()
+                case .starting, .idle:
+                    await cameraController.startSession()
+                case .unavailable:
                     inlineStatusBanner = LabelScanError.cameraUnavailable.nextStepDescription
-                    return
                 }
-                await captureAndExtractFromCamera()
             }
         }
     }
@@ -1467,6 +1506,7 @@ public struct ScanView: View {
         selectedPickerItem = nil
         inlineStatusBanner = nil
         errorDetailMessage = nil
+        errorReviewText = nil
 
         withAnimation(.easeInOut(duration: 0.25)) {
             screenState = .extracting
@@ -1490,6 +1530,7 @@ public struct ScanView: View {
         switch result {
         case .success(let output):
             extractedOutput = output
+            errorReviewText = nil
             copiedExtractedText = false
             onScanOutput?(output)
             withAnimation(.easeInOut(duration: 0.3)) {
@@ -1503,6 +1544,11 @@ public struct ScanView: View {
     private func presentUnreadableLabel(error: LabelScanError) {
         let base = error.errorDescription ?? "Unable to read the ingredient label."
         errorDetailMessage = "\(base) \(error.nextStepDescription)"
+        if case .noIngredientsDetected(let rawText) = error {
+            errorReviewText = rawText
+        } else {
+            errorReviewText = nil
+        }
         withAnimation(.easeInOut(duration: 0.3)) {
             screenState = .unableToReadLabel
         }
@@ -1510,6 +1556,7 @@ public struct ScanView: View {
 
     private func returnToViewfinder() {
         errorDetailMessage = nil
+        errorReviewText = nil
         inlineStatusBanner = nil
         copiedExtractedText = false
         withAnimation(.easeInOut(duration: 0.3)) {
@@ -1728,13 +1775,34 @@ private struct ScanExtractedResultView: View {
                         .font(.system(size: 26, weight: .bold))
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
 
-                    Text("Captured via \(sourceLabel) · \(output.recognizedLines.count) line\(output.recognizedLines.count == 1 ? "" : "s") · \(output.parsedIngredientCandidates.count) candidate item\(output.parsedIngredientCandidates.count == 1 ? "" : "s")")
+                    Text("Captured via \(sourceLabel) · \(output.recognizedLines.count) line\(output.recognizedLines.count == 1 ? "" : "s") · \(output.parsedIngredientCandidates.count) ingredient candidate\(output.parsedIngredientCandidates.count == 1 ? "" : "s")")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("EXTRACTED TEXT")
+                    Text("INGREDIENT CANDIDATES (\(output.parsedIngredientCandidates.count))")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.5)
+                        .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+
+                    Text(output.parsedIngredientCandidates.joined(separator: ", "))
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("scan.extractedCandidates")
+                }
+                .padding(16)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
+                )
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("FULL OCR TEXT (FOR REVIEW)")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(0.5)
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
