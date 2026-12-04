@@ -8,20 +8,6 @@
 
 import SwiftUI
 
-// MARK: - Guide Tip Model
-
-public struct GuideTip: Identifiable, Equatable {
-    public let id: UUID
-    public let title: String
-    public let subtitle: String
-    
-    public init(id: UUID = UUID(), title: String, subtitle: String) {
-        self.id = id
-        self.title = title
-        self.subtitle = subtitle
-    }
-}
-
 // MARK: - Ingredient Item Model
 
 public struct IngredientItem: Identifiable, Equatable {
@@ -60,45 +46,6 @@ public enum ExploreSearchScope: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
-// MARK: - Explore Guide Item Model
-
-public struct GuideItem: Identifiable, Equatable {
-    public let id: UUID
-    public var title: String
-    public var readTime: String
-    public var source: String
-    public var category: String
-    public var tag: String
-    public var summary: String
-    public var fullContent: String
-    public var keyTips: [GuideTip]
-    public var relatedProductTitles: [String]
-    
-    public init(
-        id: UUID = UUID(),
-        title: String,
-        readTime: String = "3 min read",
-        source: String = "Skin Intelligence",
-        category: String = "Sun Protection",
-        tag: String = "GUIDE",
-        summary: String = "",
-        fullContent: String = "",
-        keyTips: [GuideTip] = [],
-        relatedProductTitles: [String] = []
-    ) {
-        self.id = id
-        self.title = title
-        self.readTime = readTime
-        self.source = source
-        self.category = category
-        self.tag = tag
-        self.summary = summary
-        self.fullContent = fullContent
-        self.keyTips = keyTips
-        self.relatedProductTitles = relatedProductTitles
-    }
-}
-
 // MARK: - Guide Card View
 
 public struct GuideCardView: View {
@@ -128,6 +75,14 @@ public struct GuideCardView: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     
+                    Text(guide.category)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(guide.summary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+
                     Text("\(guide.readTime) · \(guide.source)")
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
@@ -231,16 +186,7 @@ public struct ExploreView: View {
     }
     
     public var filteredGuides: [GuideItem] {
-        guard isSearching else { return guides }
-        let query = trimmedQuery.lowercased()
-        return guides.filter { guide in
-            guide.title.localizedCaseInsensitiveContains(query) ||
-            guide.source.localizedCaseInsensitiveContains(query) ||
-            guide.summary.localizedCaseInsensitiveContains(query) ||
-            guide.category.localizedCaseInsensitiveContains(query) ||
-            guide.tag.localizedCaseInsensitiveContains(query) ||
-            guide.keyTips.contains { $0.title.localizedCaseInsensitiveContains(query) || $0.subtitle.localizedCaseInsensitiveContains(query) }
-        }
+        ExploreGuideCatalog.search(guides, query: searchText)
     }
     
     public var filteredIngredients: [IngredientItem] {
@@ -336,8 +282,13 @@ public struct ExploreView: View {
                         // Quick Suggestions / Popular Topics
                         quickTopicsSection
                         
+                        if guideLoadFailed {
+                            Text("Guides are unavailable. Please try reopening the app.")
+                                .accessibilityIdentifier("explore-guides-unavailable")
+                        }
+
                         // Featured Guide Card
-                        featuredGuideCard
+                        if !guides.isEmpty { featuredGuideCard }
                         
                         // Guide Cards List
                         guideCardsList
@@ -382,10 +333,12 @@ public struct ExploreView: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             
-            TextField("Search ingredients and products...", text: $searchText)
+            TextField("Search guides, ingredients, and products", text: $searchText)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityIdentifier("explore-search")
             
             if !searchText.isEmpty {
                 Button(action: {
@@ -1063,99 +1016,17 @@ public struct ExploreView: View {
 // MARK: - Default Guide & Ingredient Collections
 
 extension ExploreView {
-    public static let defaultGuides: [GuideItem] = [
-        GuideItem(
-            title: "How to Layer SPF Over Serum Without Pilling",
-            readTime: "3 min read",
-            source: "Skin Intelligence",
-            category: "Sun Protection",
-            tag: "GUIDE",
-            summary: "The SPF-over-serum dilemma is one of the most common questions in skincare. Here's what the research says about layering order and wait time.",
-            fullContent: "Applying sunscreen over serums without pilling requires understanding formulation compatibility and absorption timing. When active water-based serums aren't fully absorbed, sunscreen polymers can ball up on the surface.\n\nAlways allow 60 seconds for serums to sink in completely. When applying SPF, pat gently across the skin rather than vigorously rubbing. Mineral SPFs containing zinc oxide or titanium dioxide tend to pill less over high-potency actives like Vitamin C or Hyaluronic Acid.",
-            keyTips: [
-                GuideTip(title: "Wait 60s", subtitle: "Let serum fully absorb before SPF"),
-                GuideTip(title: "Pat, don't rub", subtitle: "Rubbing disrupts the serum layer"),
-                GuideTip(title: "Mineral SPF", subtitle: "Less likely to pill over actives")
-            ],
-            relatedProductTitles: ["Vitamin C Serum", "Daily UV Defense SPF 50"]
-        ),
-        GuideItem(
-            title: "How to layer actives safely",
-            readTime: "5 min read",
-            source: "Dermatologist Editorial",
-            category: "Routine Order",
-            tag: "FEATURED GUIDE",
-            summary: "The fundamental rule of layering actives is consistency and pH. Cleanse thoroughly without stripping lipids.",
-            fullContent: "1. Cleanse thoroughly without stripping lipids.\n2. Apply thinnest water-based serums first (e.g., Vitamin C, Niacinamide, Hyaluronic Acid).\n3. Allow low-pH actives 1-2 minutes to absorb before applying higher-pH creams.\n4. Lock in hydration with a barrier moisturizer containing ceramides.\n5. Always finish morning routines with broad-spectrum SPF 46+.",
-            keyTips: [
-                GuideTip(title: "Thinnest to thickest", subtitle: "Water-based formulations before oil or lipid creams"),
-                GuideTip(title: "Respect pH windows", subtitle: "Allow 1-2 minutes for active absorption"),
-                GuideTip(title: "Separate conflicts", subtitle: "Vitamin C in AM, Retinol in PM")
-            ],
-            relatedProductTitles: ["Vitamin C Serum", "Niacinamide 10% + Zinc 1%"]
-        ),
-        GuideItem(
-            title: "Niacinamide guide",
-            readTime: "5 min read",
-            source: "Research Hub",
-            category: "Barrier Support",
-            tag: "GUIDE",
-            summary: "Niacinamide (Vitamin B3) is a versatile water-soluble active that fortifies lipid barriers and regulates sebum.",
-            fullContent: "Niacinamide (Vitamin B3) supports ceramide production and strengthens skin barrier resilience. It pairs smoothly with hydrating toners and gentle cleansers, and works effectively across both morning and nighttime regimens.",
-            keyTips: [
-                GuideTip(title: "2% to 5% optimum", subtitle: "Peak barrier recovery without flushing"),
-                GuideTip(title: "High compatibility", subtitle: "Harmonious with Hyaluronic Acid and Ceramides"),
-                GuideTip(title: "Day & night versatility", subtitle: "Safe across both morning and evening routines")
-            ],
-            relatedProductTitles: ["Niacinamide 10% + Zinc 1%", "Gentle Foaming Cleanser"]
-        ),
-        GuideItem(
-            title: "Retinol Beginner Tips",
-            readTime: "5 min read",
-            source: "Research Hub",
-            category: "Cellular Renewal",
-            tag: "GUIDE",
-            summary: "A complete guide on introducing retinoids slowly, utilizing the moisturizer sandwich technique.",
-            fullContent: "Start with 1 to 2 evenings per week. Buffer by applying moisturizer before and after your retinoid. Never mix directly with Vitamin C or exfoliating AHAs/BHAs in the same routine period.",
-            keyTips: [
-                GuideTip(title: "Moisturizer sandwich", subtitle: "Moisturizer, retinol, then moisturizer"),
-                GuideTip(title: "Gradual introduction", subtitle: "Start 1-2 nights weekly to build tolerance"),
-                GuideTip(title: "PM exclusive", subtitle: "UV light degrades retinoid stability")
-            ],
-            relatedProductTitles: ["Barrier Balance Toner", "Gentle Foaming Cleanser"]
-        ),
-        GuideItem(
-            title: "Vitamin C & Sun Protection",
-            readTime: "4 min read",
-            source: "Research Hub",
-            category: "Antioxidants",
-            tag: "GUIDE",
-            summary: "Why L-ascorbic acid and UV filters form an unmatched synergy against photoaging.",
-            fullContent: "L-ascorbic acid provides antioxidant photoprotection that neutralizes reactive oxygen species created when ultraviolet radiation penetrates sunscreen filters.",
-            keyTips: [
-                GuideTip(title: "Double photoprotection", subtitle: "Vitamin C neutralizes free radicals SPF misses"),
-                GuideTip(title: "Apply to dry skin", subtitle: "Allows optimal ascorbic acid absorption"),
-                GuideTip(title: "Follow with SPF 50", subtitle: "Shields newly applied antioxidants")
-            ],
-            relatedProductTitles: ["Vitamin C Serum", "Daily UV Defense SPF 50"]
-        ),
-        GuideItem(
-            title: "Ceramide Barrier Guide",
-            readTime: "6 min read",
-            source: "Research Hub",
-            category: "Moisture Barrier",
-            tag: "GUIDE",
-            summary: "The fundamental 3:1:1 physiological ratio of ceramides, cholesterol, and fatty acids.",
-            fullContent: "Intercellular matrix replenishment prevents transepidermal water loss and restores natural lipid barriers after chemical exfoliation.",
-            keyTips: [
-                GuideTip(title: "3:1:1 lipid ratio", subtitle: "Ceramides, cholesterol, and fatty acids"),
-                GuideTip(title: "Prevent TEWL", subtitle: "Locks in deep moisture across epidermal layers"),
-                GuideTip(title: "Post-actives repair", subtitle: "Calms and restores skin barrier after acids")
-            ],
-            relatedProductTitles: ["Barrier Balance Toner", "Hydrating Milk Toner"]
-        )
-    ]
-    
+    private static let guideCatalog = Result { try ExploreGuideCatalog.load() }
+
+    public static var defaultGuides: [GuideItem] {
+        (try? guideCatalog.get().guides) ?? []
+    }
+
+    private var guideLoadFailed: Bool {
+        if case .failure = Self.guideCatalog { return true }
+        return false
+    }
+
     public static let defaultIngredients: [IngredientItem] = [
         IngredientItem(
             name: "Zinc Oxide (Mineral SPF)",
