@@ -252,6 +252,8 @@ public struct RecentSaveCard: View {
 // MARK: - Main LibraryView
 
 public struct LibraryView: View {
+    @ObservedObject private var library = LibraryStore.shared
+    @ObservedObject private var libraryAuth = FirebaseAuthService.shared
     public var showsTabBar: Bool
     public var fullScreenFrame: Bool
     public var onSelectTab: ((Int) -> Void)?
@@ -379,6 +381,7 @@ public struct LibraryView: View {
     }
     
     public var body: some View {
+        Group {
         if let detail = selectedProductDetail {
             ProductDetailView(
                 product: detail,
@@ -416,8 +419,13 @@ public struct LibraryView: View {
                     .background(Constants.semanticSurfaceCanvas)
             }
         }
+        }
+        .onChange(of: libraryAuth.apiSessionRevision) { _, _ in
+            selectedProductDetail = nil
+            showCatalogView = false
+        }
     }
-    
+
     private var mainContentVStack: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Scrollable Content: All content is scrollable
@@ -438,8 +446,7 @@ public struct LibraryView: View {
                     // Warm Section (Want to try + Recent saves)
                     VStack(alignment: .leading, spacing: 20) {
                         ManualProductsSection()
-                        wantToTrySection
-                        recentSavesSection
+                        savedLibrarySection
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
@@ -457,6 +464,31 @@ public struct LibraryView: View {
         }
     }
     
+    private var savedLibrarySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let message = library.message {
+                Text(message).foregroundStyle(.red)
+                Button("Retry") { Task { await library.reload() } }
+            }
+            let items = library.records.map { $0.detail }.filter {
+                (selectedCategory == .all || $0.category == selectedCategory) &&
+                (searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                 ($0.title + " " + $0.brand + " " + $0.subtitle).localizedCaseInsensitiveContains(searchText.trimmingCharacters(in: .whitespacesAndNewlines)))
+            }
+            if library.isLoading { ProgressView("Loading saved products…") }
+            if library.hasLoaded && items.isEmpty { Text("No saved products match the selected filter.") }
+            ForEach(items) { item in
+                Button { selectedProductDetail = item } label: {
+                    RecentSaveCard(save: RecentSaveItem(id: item.id, title: item.title, subtitle: item.brand, category: item.category))
+                }.buttonStyle(.plain)
+            }
+        }
+        .task(id: libraryAuth.apiSessionRevision) {
+            selectedProductDetail = nil
+            await library.reload()
+        }
+    }
+
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {

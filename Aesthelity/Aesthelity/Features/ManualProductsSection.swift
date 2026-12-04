@@ -2,32 +2,8 @@ import SwiftUI
 
 struct ManualProductsSection: View {
     @EnvironmentObject private var store: ManualProductStore
-    @ObservedObject private var routineStore = RoutineStore.shared
     @State private var showsEntry = false
     @State private var selectedProduct: ManualProduct?
-    @State private var productPendingDeletion: ManualProduct?
-    @State private var showDeleteFailed = false
-
-    /// What else goes when this product is deleted, for the confirmation.
-    private func deletionMessage(for product: ManualProduct) -> String {
-        let names = routineStore.routines(usingManualProduct: product.id).map(\.name)
-        let base = "This removes \(product.name) and its ingredient label from this phone."
-        guard !names.isEmpty else { return base }
-        return base + " It's also removed from \(names.count == 1 ? "this routine" : "these routines"): "
-            + names.formatted(.list(type: .and)) + "."
-    }
-
-    /// Takes the product out of every routine first, then deletes it, so no step points at a
-    /// product that's gone.
-    private func delete(_ product: ManualProduct) {
-        do {
-            try routineStore.removeSteps(usingManualProduct: product.id)
-            try store.delete(id: product.id)
-            selectedProduct = nil
-        } catch {
-            showDeleteFailed = true
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -63,7 +39,35 @@ struct ManualProductsSection: View {
         .foregroundStyle(Constants.semanticInkBrand)
         .sheet(isPresented: $showsEntry) { ManualProductEntryView() }
         .sheet(item: $selectedProduct) { product in
-            NavigationStack {
+            ManualProductDetailView(productID: product.id)
+        }
+    }
+}
+
+struct ManualProductDetailView: View {
+    let productID: UUID
+    @EnvironmentObject private var store: ManualProductStore
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var library = LibraryStore.shared
+    @ObservedObject private var auth = FirebaseAuthService.shared
+    @ObservedObject private var routineStore = RoutineStore.shared
+    @State private var showsEdit = false
+    @State private var confirmsDelete = false
+    @State private var deleteError: String?
+
+    private var product: ManualProduct? { store.products.first { $0.id == productID } }
+
+    private func deletionMessage(for product: ManualProduct) -> String {
+        let names = routineStore.routines(usingManualProduct: product.id).map(\.name)
+        let base = "This removes \(product.name) and its ingredient label from this phone. Any saved Library copy is kept."
+        guard !names.isEmpty else { return base }
+        return base + " It's also removed from \(names.count == 1 ? "this routine" : "these routines"): "
+            + names.formatted(.list(type: .and)) + "."
+    }
+
+    var body: some View {
+        NavigationStack {
+            if let product {
                 Form {
                     Section("Product") {
                         Text(product.name)
@@ -71,41 +75,58 @@ struct ManualProductsSection: View {
                         Text(product.category?.rawValue.capitalized ?? "Category not specified")
                         Text("Manually entered · Not analyzed").font(.footnote)
                     }
+                    Section("Library") {
+                        if library.isLoading { ProgressView("Loading saved status…") }
+                        if let message = library.message { Text(message).foregroundStyle(.red) }
+                        Button(library.contains(product.libraryDetail) ? "Remove from Library" : "Save to Library") {
+                            Task { await library.toggle(product.libraryDetail) }
+                        }
+                        .disabled(!library.canModify)
+                        .accessibilityIdentifier("manual-library-save")
+                        if library.contains(product.libraryDetail) {
+                            Button("Update saved library copy") {
+                                Task { await library.replaceSaved(product.libraryDetail) }
+                            }
+                            .disabled(!library.canModify)
+                        }
+                        if !library.hasLoaded && !library.isLoading {
+                            Button("Retry saved status") { Task { await library.reload() } }
+                        }
+                    }
                     Section("Original ingredient label") { Text(product.rawIngredientList).textSelection(.enabled) }
                     Section("Ingredient review") { ManualIngredientRows(ingredients: product.ingredients) }
-                    Section { Text("Saved on this device. Analysis is not available yet.") }
                     Section {
-                        Button("Delete product", role: .destructive) { productPendingDeletion = product }
-                            .accessibilityIdentifier("manual-product-delete")
+                        Button("Edit product") { showsEdit = true }
+                            .accessibilityIdentifier("manual-edit")
+                        Button("Delete from this device", role: .destructive) { confirmsDelete = true }
+                            .accessibilityIdentifier("manual-delete")
+                        if let deleteError { Text(deleteError).foregroundStyle(.red) }
+                    } footer: {
+                        Text("Deleting the device entry keeps any saved Library copy. Use Remove from Library above to remove that copy too.")
                     }
+                    .disabled(library.busy)
                 }
-                .confirmationDialog(
-                    "Delete \(productPendingDeletion?.name ?? "product")?",
-                    isPresented: Binding(get: { productPendingDeletion != nil },
-                                         set: { if !$0 { productPendingDeletion = nil } }),
-                    titleVisibility: .visible
-                ) {
-                    Button("Delete product", role: .destructive) {
-                        if let pending = productPendingDeletion { delete(pending) }
-                        productPendingDeletion = nil
-                    }
-                    Button("Keep product", role: .cancel) { productPendingDeletion = nil }
-                } message: {
-                    Text(productPendingDeletion.map(deletionMessage(for:)) ?? "")
-                }
-                .alert("Couldn't delete product", isPresented: $showDeleteFailed) {
-                    Button("OK", role: .cancel) {}
-                } message: {
-                    Text("Please try again.")
-                }
-                .navigationTitle("Saved product")
+                .navigationTitle("Manual product")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { selectedProduct = nil }
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+                .sheet(isPresented: $showsEdit) { ManualProductEntryView(product: product) }
+                .confirmationDialog("Delete this manual product from this device?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                    Button("Delete product", role: .destructive) {
+                        do {
+                            try routineStore.removeSteps(usingManualProduct: product.id)
+                            try store.delete(id: product.id)
+                            dismiss()
+                        }
+                        catch { deleteError = "Could not delete this product. Please try again." }
                     }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(deletionMessage(for: product))
                 }
             }
         }
+        .task(id: auth.apiSessionRevision) { await library.reload() }
     }
 }
