@@ -9,10 +9,64 @@ class PrivateDataError(Exception):
         super().__init__(message)
 
 
+ALLOWED_PRIVATE_KINDS = frozenset({'profile', 'routines', 'analyses', 'products', 'library'})
+FORBIDDEN_IDENTITY_KEYS = frozenset({'uid', 'userid', 'user_id', 'owneruid', 'owner_uid'})
+MAX_PRIVATE_DATA_BYTES = 100_000
+
+
 def segment(value):
     if not isinstance(value, str) or not value or len(value) > 128 or value in {'.', '..'} or any(c in value for c in '/\\') or any(ord(c) < 32 for c in value):
         raise PrivateDataError(400, 'INVALID_REQUEST', 'Invalid record identifier.')
     return value
+
+
+def validate_envelope(payload):
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {'contractVersion', 'data'}
+        or type(payload['contractVersion']) is not int
+        or payload['contractVersion'] != 1
+        or not isinstance(payload['data'], dict)
+    ):
+        raise PrivateDataError(400, 'INVALID_REQUEST', 'Expected contractVersion 1 and a data object only.')
+    return payload['data']
+
+
+def validate_private_value(value, owner, depth=0):
+    if depth > 20:
+        raise ValueError()
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if not isinstance(key, str) or key.casefold() in FORBIDDEN_IDENTITY_KEYS:
+                raise ValueError()
+            if key in {'product_path', 'productPath'}:
+                if not isinstance(child, str):
+                    raise ValueError()
+                parts = child.split('/')
+                if len(parts) == 2 and parts[0] == 'products':
+                    segment(parts[1])
+                elif len(parts) == 4 and parts[:3] == ['users', owner, 'products']:
+                    segment(parts[3])
+                else:
+                    raise PrivateDataError(403, 'FORBIDDEN', 'Invalid product reference.')
+            validate_private_value(child, owner, depth + 1)
+    elif isinstance(value, list):
+        for child in value:
+            validate_private_value(child, owner, depth + 1)
+
+
+def validate_private_payload(payload, owner, invalid_message='Invalid private record data.'):
+    data = validate_envelope(payload)
+    try:
+        encoded = json.dumps(data, allow_nan=False)
+        if len(encoded.encode('utf-8')) > MAX_PRIVATE_DATA_BYTES:
+            raise ValueError()
+        validate_private_value(data, owner, 0)
+    except PrivateDataError:
+        raise
+    except (ValueError, RecursionError, TypeError):
+        raise PrivateDataError(400, 'INVALID_REQUEST', invalid_message) from None
+    return data
 
 
 class PrivateDataStore:
@@ -25,12 +79,15 @@ class PrivateDataStore:
         if actor != owner:
             raise PrivateDataError(403, 'FORBIDDEN', 'Access denied.')
         segment(owner)
-        if kind not in {'profile', 'routines', 'analyses', 'products'}:
+        if kind not in ALLOWED_PRIVATE_KINDS:
             raise PrivateDataError(404, 'NOT_FOUND', 'Route not found.')
         return self.db.collection('users').document(owner).collection(kind)
 
-    def execute(self, actor, owner, kind, record_id, method, payload=None):
+    def execute(self, actor, owner, kind, record_id, method, payload=None, query=None):
         collection = self.collection(actor, owner, kind)
+        if kind == 'library':
+            from Backend.library_store import LibraryStore
+            return LibraryStore(self.db).execute(actor, owner, record_id, method, payload, query=query)
         if kind == 'profile' and record_id != 'skinProfile':
             raise PrivateDataError(400, 'INVALID_REQUEST', 'Use profile/skinProfile.')
         if record_id is None:
@@ -48,42 +105,14 @@ class PrivateDataStore:
             return {'deleted': True, 'id': record_id}
         if method != 'PUT':
             raise PrivateDataError(405, 'METHOD_NOT_ALLOWED', 'Use GET, PUT, or DELETE.')
-        if not isinstance(payload, dict) or set(payload) != {'contractVersion', 'data'} or type(payload['contractVersion']) is not int or payload['contractVersion'] != 1 or not isinstance(payload['data'], dict):
-            raise PrivateDataError(400, 'INVALID_REQUEST', 'Expected contractVersion 1 and a data object only.')
-        data = payload['data']
-        try:
-            encoded = json.dumps(data, allow_nan=False)
-            if len(encoded.encode()) > 100_000:
-                raise ValueError()
-            self.validate(data, owner, 0)
-        except (ValueError, RecursionError, TypeError):
-            raise PrivateDataError(400, 'INVALID_REQUEST', 'Invalid private record data.') from None
+        data = validate_private_payload(payload, owner)
         # Server controls identity and metadata; client content stays in data.
         record = {'ownerUID': actor, 'data': data, 'updatedAt': datetime.now(timezone.utc).isoformat()}
         ref.set(record)
         return {'record': {'id': record_id, **record}}
 
     def validate(self, value, owner, depth):
-        if depth > 20:
-            raise ValueError()
-        if isinstance(value, dict):
-            for key, child in value.items():
-                if key.casefold() in {'uid', 'userid', 'user_id', 'owneruid', 'owner_uid'}:
-                    raise ValueError()
-                if key in {'product_path', 'productPath'}:
-                    if not isinstance(child, str):
-                        raise ValueError()
-                    parts = child.split('/')
-                    if len(parts) == 2 and parts[0] == 'products':
-                        segment(parts[1])
-                    elif len(parts) == 4 and parts[:3] == ['users', owner, 'products']:
-                        segment(parts[3])
-                    else:
-                        raise PrivateDataError(403, 'FORBIDDEN', 'Invalid product reference.')
-                self.validate(child, owner, depth + 1)
-        elif isinstance(value, list):
-            for child in value:
-                self.validate(child, owner, depth + 1)
+        validate_private_value(value, owner, depth)
 
     @staticmethod
     def public(doc):

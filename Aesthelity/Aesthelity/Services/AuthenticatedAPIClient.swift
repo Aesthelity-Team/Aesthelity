@@ -6,10 +6,13 @@ extension CodingUserInfoKey {
 
 /// Errors expose safe UI copy, never raw server bodies or credentials.
 enum APIClientError: LocalizedError, Equatable {
+    case libraryLimit, alreadySaved
     case configuration, signInRequired, forbidden, notFound, server(Int), invalidResponse, unavailable
 
     var errorDescription: String? {
         switch self {
+        case .libraryLimit: return "Your library is full (500 products). Remove a product before saving another."
+        case .alreadySaved: return "This product is already saved."
         case .configuration: return "A secure backend connection has not been configured."
         case .signInRequired: return "Your session could not be verified. Please sign in again."
         case .notFound: return "No saved account data was found."
@@ -68,14 +71,14 @@ struct AuthenticatedAPIClient {
         try await send(path, method: "GET", body: nil, as: Response.self)
     }
 
-    func delete<Response: Decodable>(_ path: [String], as: Response.Type) async throws -> Response {
-        try await send(path, method: "DELETE", body: nil, as: Response.self)
-    }
-
     func put<Body: Encodable, Response: Decodable>(
         _ path: [String], body: Body, as: Response.Type
     ) async throws -> Response {
         try await send(path, method: "PUT", body: JSONEncoder().encode(body), as: Response.self)
+    }
+
+    func delete<Response: Decodable>(_ path: [String], as: Response.Type) async throws -> Response {
+        try await send(path, method: "DELETE", body: nil, as: Response.self)
     }
 
     private func send<Response: Decodable>(
@@ -114,7 +117,15 @@ struct AuthenticatedAPIClient {
         case 401: throw APIClientError.signInRequired
         case 403: throw APIClientError.forbidden
         case 404: throw APIClientError.notFound
-        default: throw APIClientError.server(http.statusCode)
+        default:
+            let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? [String: Any]
+            if http.statusCode == 400, code?["code"] as? String == "LIBRARY_LIMIT_EXCEEDED" {
+                throw APIClientError.libraryLimit
+            }
+            if http.statusCode == 409, code?["code"] as? String == "ALREADY_SAVED" {
+                throw APIClientError.alreadySaved
+            }
+            throw APIClientError.server(http.statusCode)
         }
         do {
             let decoder = JSONDecoder()

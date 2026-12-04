@@ -110,6 +110,22 @@ struct AccountDataAPI {
         return try Self(baseURL: ProtectedAPIConfiguration.baseURL(), identity: identity)
     }
 
+    func libraryRecords() async throws -> [LibraryRecord] {
+        try checkSession()
+        let response = try await client.get(["api", "v1", "users", identity.uid, "library"], as: LibraryListResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1,
+              response.records.allSatisfy({ $0.ownerUID == identity.uid }) else { throw APIClientError.invalidResponse }
+        return response.records
+    }
+
+    func removeLibraryProduct(_ id: String) async throws {
+        try checkSession()
+        let response = try await client.delete(path("library", id), as: LibraryDeleteResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1, !response.saved else { throw APIClientError.invalidResponse }
+    }
+
     func checkSession() throws {
         try Task.checkCancellation()
         guard currentIdentity() == identity else { throw APIClientError.signInRequired }
