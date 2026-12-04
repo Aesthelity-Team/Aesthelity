@@ -113,6 +113,7 @@ struct SaveToAccountRow: View {
                     routines: routines.routines,
                     products: products.products,
                     notifications: AccountBackup.localNotificationPreferences(),
+                    journal: JournalStore.shared.entriesForAccountCopy,
                     using: api
                 )
                 let now = Date()
@@ -135,7 +136,7 @@ struct SaveToAccountRow: View {
             defer { busy = false }
             do {
                 let api = try AccountDataAPI.configured()
-                let copy = try await AccountBackup.fetchSavedCopy(using: api)
+                let copy = try await AccountBackup.fetchSavedCopy(using: api, includeJournal: true)
                 if copy.isEmpty {
                     message = "No saved copy found yet. Save first, then you can revert to it."
                     return
@@ -153,7 +154,7 @@ struct SaveToAccountRow: View {
     private func applyRevert() {
         guard let copy = pendingCopy, let identity = pendingIdentity else { return }
         do {
-            try AccountBackup.apply(copy, profile: profile, routines: routines, expecting: identity)
+            try AccountBackup.apply(copy, profile: profile, routines: routines, journal: JournalStore.shared, expecting: identity)
             message = "Reverted to your last saved copy."
         } catch {
             messageIsError = true

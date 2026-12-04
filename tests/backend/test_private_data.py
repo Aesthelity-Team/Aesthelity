@@ -61,7 +61,7 @@ class IsolationHTTPTests(unittest.TestCase):
         conn.close(); return response.status, result
 
     def test_own_crud_all_private_types(self):
-        for kind in ['profile', 'routines', 'analyses', 'products']:
+        for kind in ['profile', 'routines', 'analyses', 'products', 'journal']:
             id = 'skinProfile' if kind == 'profile' else 'record'
             for value in [1, 2]:
                 status, result = self.request('PUT', kind=kind, id=id, data={'contractVersion': 1, 'data': {'value': value}})
@@ -72,7 +72,7 @@ class IsolationHTTPTests(unittest.TestCase):
             self.assertEqual(self.request('GET', kind=kind, id=id)[0], 404)
 
     def test_cross_user_all_operations_denied_and_unchanged(self):
-        for kind in ['profile', 'routines', 'analyses', 'products']:
+        for kind in ['profile', 'routines', 'analyses', 'products', 'journal']:
             id = 'skinProfile' if kind == 'profile' else 'r1'
             payload = {'contractVersion': 1, 'data': {'secret': 'private'}}
             self.request('PUT', kind=kind, id=id, data=payload)

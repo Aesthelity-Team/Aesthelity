@@ -25,7 +25,7 @@ class PrivateDataStore:
         if actor != owner:
             raise PrivateDataError(403, 'FORBIDDEN', 'Access denied.')
         segment(owner)
-        if kind not in {'profile', 'routines', 'analyses', 'products'}:
+        if kind not in {'profile', 'routines', 'analyses', 'products', 'journal'}:
             raise PrivateDataError(404, 'NOT_FOUND', 'Route not found.')
         return self.db.collection('users').document(owner).collection(kind)
 

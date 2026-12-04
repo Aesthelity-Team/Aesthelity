@@ -190,6 +190,7 @@ private struct SignOutSheet: View {
                     routines: routines.routines,
                     products: products.products,
                     notifications: AccountBackup.localNotificationPreferences(),
+                    journal: JournalStore.shared.entriesForAccountCopy,
                     using: api
                 )
                 try Task.checkCancellation()
@@ -208,7 +209,8 @@ private struct SignOutSheet: View {
         errorMessage = nil
         let userId = auth.userId
         do {
-            try PersonalDataEraser.eraseAll(profile: profile, products: products, routines: routines, userId: userId)
+            try PersonalDataEraser.eraseAll(profile: profile, products: products, routines: routines, userId: userId,
+                                            journal: JournalStore.shared)
         } catch {
             errorMessage = "Your data on this phone could not be erased."
             return

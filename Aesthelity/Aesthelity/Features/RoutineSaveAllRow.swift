@@ -60,6 +60,7 @@ struct RoutineSaveAllRow: View {
                     routines: routines.routines,
                     products: products.products,
                     notifications: AccountBackup.localNotificationPreferences(),
+                    journal: JournalStore.shared.entriesForAccountCopy,
                     using: api
                 )
                 status.markSaved(for: api.identity.uid)

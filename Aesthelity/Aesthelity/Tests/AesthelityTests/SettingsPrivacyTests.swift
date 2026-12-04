@@ -392,6 +392,9 @@ struct SignOutDataTests {
             let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
                                          token: { "valid-token" }, transport: { request in
                 let path = request.url?.path ?? ""
+                if request.httpMethod == "GET", path.hasSuffix("/journal") {
+                    return reply(request, Data(#"{"contractVersion":1,"records":[]}"#.utf8))
+                }
                 if request.httpMethod == "GET" {
                     let records = analyses.map { #"{"id":"\#($0)","ownerUID":"alice"}"# }.joined(separator: ",")
                     return reply(request, Data(#"{"contractVersion":1,"records":[\#(records)]}"#.utf8))

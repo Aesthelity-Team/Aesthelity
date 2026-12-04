@@ -226,6 +226,16 @@ enum AccountDataValidation {
         guard value.schemaVersion == 1 else { throw APIClientError.invalidResponse }
     }
 
+    /// One month of the journal: every entry belongs to that month, once per day, and follows the entry rules.
+    static func journal(_ value: JournalMonthDocument) throws {
+        guard value.schemaVersion == 1,
+              JournalDay(key: value.month + "-01") != nil, value.month.count == 7,
+              !value.entries.isEmpty, value.entries.count <= 31,
+              Set(value.entries.map(\.day)).count == value.entries.count,
+              value.entries.allSatisfy({ $0.day.monthKey == value.month && $0.validationErrors.isEmpty })
+        else { throw APIClientError.invalidResponse }
+    }
+
     static func routines(_ value: RoutineStorageDocument) throws {
         guard value.schemaVersion == 1,
               Set(value.routines.map(\.id)).count == value.routines.count,

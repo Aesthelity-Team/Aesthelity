@@ -491,7 +491,8 @@ public struct SettingsView: View {
         let userId = authService.userId
         do {
             try PersonalDataEraser.eraseAll(profile: profileStore, products: productStore,
-                                            routines: RoutineStore.shared, userId: userId)
+                                            routines: RoutineStore.shared, userId: userId,
+                                            journal: JournalStore.shared)
             applyPreferences(NotificationPreferences())
             AccountBackupStatus().markErasedOnPhone(for: userId)
             erasePhoneResult = AccountCopyResult(
