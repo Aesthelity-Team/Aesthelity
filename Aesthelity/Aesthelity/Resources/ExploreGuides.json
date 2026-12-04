@@ -25,9 +25,9 @@
         "subtitle": "Less likely to pill over actives"
       }
     ],
-    "relatedProductTitles": [
-      "Vitamin C Serum",
-      "Daily UV Defense SPF 50"
+    "relatedProductIDs": [
+      "E621E1F8-C36C-495A-93FC-0C247A3E6E5F",
+      "F6A1B2C3-D4E5-4F5A-3B4C-5D6E7F8A9B0C"
     ]
   },
   {
@@ -56,9 +56,9 @@
         "subtitle": "Vitamin C in AM, Retinol in PM"
       }
     ],
-    "relatedProductTitles": [
-      "Vitamin C Serum",
-      "Niacinamide 10% + Zinc 1%"
+    "relatedProductIDs": [
+      "E621E1F8-C36C-495A-93FC-0C247A3E6E5F",
+      "C4D5E6F7-A8B9-4C5D-6E7F-8A9B0C1D2E3F"
     ]
   },
   {
@@ -87,9 +87,9 @@
         "subtitle": "Safe across both morning and evening routines"
       }
     ],
-    "relatedProductTitles": [
-      "Niacinamide 10% + Zinc 1%",
-      "Gentle Foaming Cleanser"
+    "relatedProductIDs": [
+      "C4D5E6F7-A8B9-4C5D-6E7F-8A9B0C1D2E3F",
+      "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D"
     ]
   },
   {
@@ -118,9 +118,9 @@
         "subtitle": "UV light degrades retinoid stability"
       }
     ],
-    "relatedProductTitles": [
-      "Barrier Balance Toner",
-      "Gentle Foaming Cleanser"
+    "relatedProductIDs": [
+      "C3D4E5F6-A1B2-4C5D-0E1F-2A3B4C5D6E7F",
+      "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D"
     ]
   },
   {
@@ -149,9 +149,9 @@
         "subtitle": "Shields newly applied antioxidants"
       }
     ],
-    "relatedProductTitles": [
-      "Vitamin C Serum",
-      "Daily UV Defense SPF 50"
+    "relatedProductIDs": [
+      "E621E1F8-C36C-495A-93FC-0C247A3E6E5F",
+      "F6A1B2C3-D4E5-4F5A-3B4C-5D6E7F8A9B0C"
     ]
   },
   {
@@ -180,9 +180,9 @@
         "subtitle": "Calms and restores skin barrier after acids"
       }
     ],
-    "relatedProductTitles": [
-      "Barrier Balance Toner",
-      "Hydrating Milk Toner"
+    "relatedProductIDs": [
+      "C3D4E5F6-A1B2-4C5D-0E1F-2A3B4C5D6E7F",
+      "E5F6A1B2-C3D4-4E5F-2A3B-4C5D6E7F8A9B"
     ]
   }
 ]

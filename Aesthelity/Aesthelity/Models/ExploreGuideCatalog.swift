@@ -17,6 +17,7 @@ struct ExploreGuideCatalog {
                   [guide.title, guide.category, guide.summary, guide.fullContent].allSatisfy {
                       !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                   } && Set(guide.keyTips.map(\.id)).count == guide.keyTips.count
+                    && Set(guide.relatedProductIDs).count == guide.relatedProductIDs.count
               }) else { throw CatalogError.invalidContent }
         guides = decoded
     }

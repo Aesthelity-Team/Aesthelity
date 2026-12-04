@@ -118,6 +118,7 @@ public struct GuideCardView: View {
             .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("explore-guide-\(guide.id.uuidString)")
     }
 }
 
@@ -230,6 +231,7 @@ public struct ExploreView: View {
         if let product = selectedProductDetail {
             ProductDetailView(
                 product: product,
+                backTitle: selectedArticleDetail != nil || selectedGuide != nil ? "Guide" : "Explore",
                 showsTabBar: showsTabBar,
                 fullScreenFrame: fullScreenFrame,
                 onBack: {
@@ -278,7 +280,7 @@ public struct ExploreView: View {
                     // Search Scope Pills
                     searchScopePills
                     
-                    if !isSearching {
+                    if !isSearching && selectedScope == .all {
                         // Quick Suggestions / Popular Topics
                         quickTopicsSection
                         
@@ -351,6 +353,8 @@ public struct ExploreView: View {
                         .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("explore-clear-search")
             }
         }
         .padding(.horizontal, 14)
@@ -389,11 +393,12 @@ public struct ExploreView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("explore-scope-\(scope.rawValue.lowercased())")
             }
             Spacer()
         }
     }
-    
+
     // MARK: - 4. Quick Suggestions / Popular Topics
     private var quickTopicsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -436,11 +441,7 @@ public struct ExploreView: View {
     // MARK: - 5. Featured Guide Card
     private var featuredGuideCard: some View {
         Button(action: {
-            if let spfGuide = guides.first(where: { $0.title.contains("SPF") }) {
-                openGuide(spfGuide)
-            } else if let first = guides.first {
-                openGuide(first)
-            }
+            if let guide = guides.first { openGuide(guide) }
         }) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -454,12 +455,12 @@ public struct ExploreView: View {
                         .foregroundStyle(mutedInk)
                 }
                 
-                Text("How to Layer SPF Over Serum Without Pilling")
+                Text(guides.first?.title ?? "")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(brandInk)
                     .lineSpacing(2)
                 
-                Text("Skin Intelligence · 3 min read")
+                Text(guides.first.map { "\($0.source) · \($0.readTime)" } ?? "")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(accentInk)
             }
@@ -494,7 +495,7 @@ public struct ExploreView: View {
         VStack(alignment: .leading, spacing: 20) {
             // Results Summary
             HStack {
-                Text("Results for \"\(trimmedQuery)\"")
+                Text(isSearching ? "Results for \"\(trimmedQuery)\"" : selectedScope.rawValue)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(brandInk)
                 
@@ -563,23 +564,7 @@ public struct ExploreView: View {
     // MARK: - Open Guide Helper
     private func openGuide(_ guide: GuideItem) {
         withAnimation(.easeInOut(duration: 0.2)) {
-            if guide.title.contains("SPF") {
-                selectedArticleDetail = .example
-            } else {
-                selectedArticleDetail = ArticleDetailItem(
-                    badge: guide.tag,
-                    title: guide.title,
-                    metadata: "\(guide.source) · \(guide.readTime)",
-                    introduction: guide.summary,
-                    tips: guide.keyTips.map { ArticleTipItem(title: $0.title, subtitle: $0.subtitle) },
-                    relatedProducts: guide.relatedProductTitles.map { title in
-                        ArticleProductItem(
-                            title: title,
-                            subtitle: ProductDatabase.shared.detail(forTitle: title).subtitle
-                        )
-                    }
-                )
-            }
+            selectedArticleDetail = guide.articleDetail()
         }
     }
     
@@ -685,6 +670,7 @@ public struct ExploreView: View {
                 .padding(.top, 24)
             
             Text("No results for \"\(trimmedQuery)\"")
+                .accessibilityIdentifier("explore-empty-results")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandInk)
             
@@ -720,212 +706,16 @@ public struct ExploreView: View {
         )
     }
     
-    // MARK: - 8. Guide Detail View (Pixel-perfect match to user screenshot)
+    // MARK: - Guide Detail View
     public func guideDetailView(for guide: GuideItem) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Top Navigation Bar (< Explore)
-                    guideBackButton
-                        .padding(.top, 16)
-                        .padding(.bottom, 16)
-                    
-                    // Main Peach Guide Card
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(guide.tag.uppercased())
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(mutedInk)
-                        
-                        Text(guide.title)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .lineSpacing(2)
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(peachCardColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.bottom, 16)
-                    
-                    // Metadata: Source · Read Time
-                    Text("\(guide.source) · \(guide.readTime)")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(accentInk)
-                        .padding(.bottom, 14)
-                    
-                    // Hairline Divider
-                    Rectangle()
-                        .fill(hairlineColor)
-                        .frame(height: 1)
-                        .padding(.bottom, 16)
-                    
-                    // Summary / Dilemma Text
-                    Text(guide.summary)
-                        .font(.system(size: 15))
-                        .foregroundStyle(brandInk)
-                        .lineSpacing(4)
-                        .padding(.bottom, 24)
-                    
-                    // Key Tips Section
-                    if !guide.keyTips.isEmpty {
-                        Text("Key Tips")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .padding(.bottom, 14)
-                        
-                        VStack(spacing: 12) {
-                            ForEach(guide.keyTips) { tip in
-                                keyTipCard(for: tip)
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                    
-                    // Related Products Section
-                    if !guide.relatedProductTitles.isEmpty {
-                        Text("Related Products")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .padding(.bottom, 14)
-                        
-                        VStack(spacing: 12) {
-                            ForEach(guide.relatedProductTitles, id: \.self) { productTitle in
-                                relatedProductCard(for: productTitle)
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                    
-                    // Clinical Guidance & Notes
-                    if !guide.fullContent.isEmpty {
-                        Text("Clinical Guidance")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .padding(.bottom, 12)
-                        
-                        Text(guide.fullContent)
-                            .font(.system(size: 14))
-                            .foregroundStyle(brandInk)
-                            .lineSpacing(5)
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(hairlineColor, lineWidth: 1)
-                            )
-                            .padding(.bottom, showsTabBar ? 24 : 36)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            
-            // Bottom Tab Bar
-            if showsTabBar {
-                exploreTabBar
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Constants.semanticSurfaceCanvas)
-    }
-    
-    // MARK: - Guide Back Button (< Explore)
-    private var guideBackButton: some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selectedGuide = nil
-                selectedArticleDetail = nil
-            }
-        }) {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                Text("Explore")
-                    .font(.system(size: 16, weight: .regular))
-            }
-            .foregroundStyle(mutedInk)
-        }
-        .buttonStyle(.plain)
-    }
-    
-    // MARK: - Key Tip Card (Matches Peach Square Icon & Lavender Border)
-    private func keyTipCard(for tip: GuideTip) -> some View {
-        HStack(spacing: 14) {
-            // Peach rounded rectangle icon
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(peachCardColor)
-                .frame(width: 44, height: 44)
-            
-            VStack(alignment: .leading, spacing: 3) {
-                Text(tip.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(brandInk)
-                
-                Text(tip.subtitle)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(accentInk)
-            }
-            
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(lilacBorder, lineWidth: 1.2)
+        ArticleDetailView(
+            article: guide.articleDetail(), showsTabBar: showsTabBar,
+            fullScreenFrame: fullScreenFrame,
+            onBack: { selectedGuide = nil }, onSelectTab: onSelectTab,
+            onSelectProduct: { selectedProductDetail = $0 }
         )
     }
-    
-    // MARK: - Related Product Card
-    private func relatedProductCard(for title: String) -> some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selectedProductDetail = ProductDatabase.shared.detail(forTitle: title)
-            }
-        }) {
-            HStack(spacing: 14) {
-                // Peach rounded rectangle icon
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(peachCardColor)
-                    .frame(width: 44, height: 44)
-                
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(brandInk)
-                    
-                    Text(ProductDatabase.shared.detail(forTitle: title).subtitle)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                        .lineLimit(1)
-                }
-                
-                Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(lilacBorder)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(lilacBorder, lineWidth: 1.2)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-    
+
     // MARK: - Bottom Tab Bar
     private var exploreTabBar: some View {
         VStack(spacing: 0) {

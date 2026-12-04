@@ -22,7 +22,7 @@ public struct GuideItem: Identifiable, Equatable, Codable {
     public var summary: String
     public var fullContent: String
     public var keyTips: [GuideTip]
-    public var relatedProductTitles: [String]
+    public var relatedProductIDs: [UUID]
     
     public init(
         id: UUID = UUID(),
@@ -34,7 +34,7 @@ public struct GuideItem: Identifiable, Equatable, Codable {
         summary: String = "",
         fullContent: String = "",
         keyTips: [GuideTip] = [],
-        relatedProductTitles: [String] = []
+        relatedProductIDs: [UUID] = []
     ) {
         self.id = id
         self.title = title
@@ -45,6 +45,23 @@ public struct GuideItem: Identifiable, Equatable, Codable {
         self.summary = summary
         self.fullContent = fullContent
         self.keyTips = keyTips
-        self.relatedProductTitles = relatedProductTitles
+        self.relatedProductIDs = relatedProductIDs
+    }
+}
+
+extension GuideItem {
+    /// Preserve the selected guide's identity and content, including guides whose title contains SPF.
+    func articleDetail(database: ProductDatabase = .shared) -> ArticleDetailItem {
+        ArticleDetailItem(
+            id: id, badge: tag, title: title,
+            metadata: "\(source) · \(readTime)", introduction: summary,
+            fullContent: fullContent,
+            tips: keyTips.map { ArticleTipItem(id: $0.id, title: $0.title, subtitle: $0.subtitle) },
+            relatedProducts: relatedProductIDs.map { id in
+                let product = database.product(for: id)
+                return ArticleProductItem(id: id, title: product?.title ?? "Product unavailable",
+                                          subtitle: product?.subtitle ?? "This product is no longer available.")
+            }
+        )
     }
 }

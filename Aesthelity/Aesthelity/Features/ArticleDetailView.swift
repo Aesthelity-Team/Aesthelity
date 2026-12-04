@@ -35,6 +35,12 @@ public struct ArticleProductItem: Identifiable, Equatable {
     }
 }
 
+extension ArticleProductItem {
+    func resolvedDetail(database: ProductDatabase = .shared) -> ProductDetailItem? {
+        database.product(for: id)
+    }
+}
+
 /// Comprehensive model for articles and guides in Aesthelity.
 public struct ArticleDetailItem: Identifiable, Equatable {
     public let id: UUID
@@ -42,6 +48,7 @@ public struct ArticleDetailItem: Identifiable, Equatable {
     public var title: String
     public var metadata: String
     public var introduction: String
+    public var fullContent: String
     public var tips: [ArticleTipItem]
     public var relatedProducts: [ArticleProductItem]
     
@@ -51,6 +58,7 @@ public struct ArticleDetailItem: Identifiable, Equatable {
         title: String,
         metadata: String,
         introduction: String,
+        fullContent: String = "",
         tips: [ArticleTipItem] = [],
         relatedProducts: [ArticleProductItem] = []
     ) {
@@ -59,6 +67,7 @@ public struct ArticleDetailItem: Identifiable, Equatable {
         self.title = title
         self.metadata = metadata
         self.introduction = introduction
+        self.fullContent = fullContent
         self.tips = tips
         self.relatedProducts = relatedProducts
     }
@@ -138,6 +147,7 @@ public struct ArticleDetailView: View {
         if let product = selectedProductDetail {
             ProductDetailView(
                 product: product,
+                backTitle: "Guide",
                 showsTabBar: showsTabBar,
                 fullScreenFrame: fullScreenFrame,
                 onBack: {
@@ -184,14 +194,28 @@ public struct ArticleDetailView: View {
                         .padding(.bottom, 24)
                     
                     // 4. Key Tips Section
-                    keyTipsSection
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 24)
+                    if !article.fullContent.isEmpty {
+                        Text(article.fullContent)
+                            .font(.body)
+                            .foregroundStyle(Constants.semanticInkBrand)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("explore-guide-content")
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 24)
+                    }
+
+                    if !article.tips.isEmpty {
+                        keyTipsSection
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 24)
+                    }
                     
                     // 5. Related Products Section
-                    relatedProductsSection
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, showsTabBar ? 24 : 36)
+                    if !article.relatedProducts.isEmpty {
+                        relatedProductsSection
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, showsTabBar ? 24 : 36)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -217,8 +241,9 @@ public struct ArticleDetailView: View {
             .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("explore-guide-back")
     }
-    
+
     // MARK: - 2. Guide Hero Card
     private var guideHeroCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -228,6 +253,7 @@ public struct ArticleDetailView: View {
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
             
             Text(article.title)
+                .accessibilityIdentifier("explore-guide-title")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
                 .lineSpacing(3)
@@ -330,8 +356,7 @@ public struct ArticleDetailView: View {
     
     private func relatedProductCardView(product: ArticleProductItem) -> some View {
         Button(action: {
-            let detail = ProductDatabase.shared.product(for: product.id)
-                ?? ProductDatabase.shared.detail(forTitle: product.title)
+            guard let detail = product.resolvedDetail() else { return }
             if let onSelectProduct = onSelectProduct {
                 onSelectProduct(detail)
             } else {
@@ -361,7 +386,7 @@ public struct ArticleDetailView: View {
                         .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                         .lineLimit(1)
                     
-                    Text(product.subtitle)
+                    Text(product.resolvedDetail() == nil ? "This product is no longer available." : product.subtitle)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         .lineLimit(1)
@@ -380,8 +405,10 @@ public struct ArticleDetailView: View {
             )
         }
         .buttonStyle(.plain)
+        .disabled(product.resolvedDetail() == nil)
+        .accessibilityIdentifier("explore-product-\(product.id.uuidString)")
     }
-    
+
     // MARK: - 6. Bottom Tab Bar
     private var articleTabBar: some View {
         VStack(spacing: 0) {
