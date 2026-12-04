@@ -50,11 +50,20 @@ struct ManualProductDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var library = LibraryStore.shared
     @ObservedObject private var auth = FirebaseAuthService.shared
+    @ObservedObject private var routineStore = RoutineStore.shared
     @State private var showsEdit = false
     @State private var confirmsDelete = false
     @State private var deleteError: String?
 
     private var product: ManualProduct? { store.products.first { $0.id == productID } }
+
+    private func deletionMessage(for product: ManualProduct) -> String {
+        let names = routineStore.routines(usingManualProduct: product.id).map(\.name)
+        let base = "This removes \(product.name) and its ingredient label from this phone. Any saved Library copy is kept."
+        guard !names.isEmpty else { return base }
+        return base + " It's also removed from \(names.count == 1 ? "this routine" : "these routines"): "
+            + names.formatted(.list(type: .and)) + "."
+    }
 
     var body: some View {
         NavigationStack {
@@ -105,10 +114,16 @@ struct ManualProductDetailView: View {
                 .sheet(isPresented: $showsEdit) { ManualProductEntryView(product: product) }
                 .confirmationDialog("Delete this manual product from this device?", isPresented: $confirmsDelete, titleVisibility: .visible) {
                     Button("Delete product", role: .destructive) {
-                        do { try store.delete(id: product.id); dismiss() }
+                        do {
+                            try routineStore.removeSteps(usingManualProduct: product.id)
+                            try store.delete(id: product.id)
+                            dismiss()
+                        }
                         catch { deleteError = "Could not delete this product. Please try again." }
                     }
                     Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text(deletionMessage(for: product))
                 }
             }
         }

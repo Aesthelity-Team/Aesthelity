@@ -812,8 +812,11 @@ public struct ScanView: View {
     // Photo Picker State
     @State private var selectedPickerItem: PhotosPickerItem?
     
+    /// Set when scan history is deleted in Settings; hides the sample scans for good.
+    @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
+
     // Sample Recent Scans
-    @State private var recentScans: [ScanHistoryItem] = [
+    @State private var sampleScans: [ScanHistoryItem] = [
         ScanHistoryItem(
             brand: "The Ordinary",
             productName: "Niacinamide 10% + Zinc 1%",
@@ -849,7 +852,11 @@ public struct ScanView: View {
         self.showsTabBar = showsTabBar
         self.onSelectTab = onSelectTab
     }
-    
+
+    private var recentScans: [ScanHistoryItem] {
+        scanHistoryCleared ? [] : sampleScans
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             ZStack {
@@ -1149,23 +1156,32 @@ public struct ScanView: View {
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 
                 Spacer()
-                
-                Button(action: {
-                    showScanResultSheet = true
-                }) {
-                    Text("View all")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+
+                if !recentScans.isEmpty {
+                    Button(action: {
+                        showScanResultSheet = true
+                    }) {
+                        Text("View all")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
-            
-            VStack(spacing: 10) {
-                ForEach(recentScans) { scan in
-                    RecentScanRowCard(item: scan) {
-                        selectedHistoryItem = scan
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            screenState = .saved
+
+            if recentScans.isEmpty {
+                Text("No scans. Your scan history was deleted.")
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+                    .accessibilityIdentifier("scan.history.empty")
+            } else {
+                VStack(spacing: 10) {
+                    ForEach(recentScans) { scan in
+                        RecentScanRowCard(item: scan) {
+                            selectedHistoryItem = scan
+                            withAnimation(.easeInOut(duration: 0.35)) {
+                                screenState = .saved
+                            }
                         }
                     }
                 }

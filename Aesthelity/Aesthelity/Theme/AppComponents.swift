@@ -618,6 +618,8 @@ public struct LabeledButton: View {
 
 struct AnalysisCoverageCard: View {
     let response: AnalysisResponsePayload
+    /// Product names by ID, so the card can say which product needs attention.
+    var productNames: [String: String] = [:]
 
     private var isComplete: Bool { !response.hasIncompleteAssessment }
     private var noRules: Bool { response.noRulesApply }
@@ -655,8 +657,23 @@ struct AnalysisCoverageCard: View {
             if !isComplete {
                 Text(AnalysisResponsePayload.incompleteTitle)
                     .font(.subheadline.weight(.semibold))
-                Text("Some information needed for the assessment was unavailable or could not be verified.")
-                    .font(.subheadline)
+                let hints = response.missingInformationHints(productNames: productNames)
+                if hints.isEmpty {
+                    Text("Some information needed for the assessment was unavailable or could not be verified.")
+                        .font(.subheadline)
+                } else {
+                    Text("To get a complete check:")
+                        .font(.subheadline)
+                    ForEach(hints, id: \.self) { hint in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Image(systemName: "arrow.right.circle")
+                                .accessibilityHidden(true)
+                            Text(hint).font(.subheadline)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("missing-info-hint")
+                    }
+                }
                 if let count = response.coverage?.unknownIngredientCount, count > 0 {
                     Text(count == 1 ? "1 unverified ingredient" : "\(count) unverified ingredients")
                         .font(.caption)

@@ -27,16 +27,22 @@ public struct EditRoutineView: View {
     // Sub-screens & sheets
     @State public var showReorderSheet: Bool = false
     @State public var showAddProductSheet: Bool = false
+    @State private var showScheduleSheet = false
     
     // Callbacks
     public var onBack: () -> Void
     /// Persist changes. Return `true` to dismiss; return `false` to keep the editor open and show an error.
     public var onSave: (RoutineRecord) -> Bool
-    
+    /// Deletes the routine (after the person confirms). Return `true` to dismiss. Nil hides the button.
+    public var onDelete: (() -> Bool)?
+    @State private var showDeleteConfirmation = false
+    @State private var showDeleteFailed = false
+
     public init(
         routine: RoutineRecord,
         onBack: @escaping () -> Void = {},
-        onSave: @escaping (RoutineRecord) -> Bool = { _ in true }
+        onSave: @escaping (RoutineRecord) -> Bool = { _ in true },
+        onDelete: (() -> Bool)? = nil
     ) {
         self._routine = State(wrappedValue: routine)
         self._routineName = State(wrappedValue: routine.name)
@@ -44,6 +50,7 @@ public struct EditRoutineView: View {
         self._steps = State(wrappedValue: routine.steps)
         self.onBack = onBack
         self.onSave = onSave
+        self.onDelete = onDelete
     }
     
     public var body: some View {
@@ -85,7 +92,10 @@ public struct EditRoutineView: View {
                     
                     // Period Selector
                     periodSelectorSection
-                    
+
+                    // Schedule (how often, which day, what time)
+                    scheduleRow
+
                     // Step Limit Banner (when steps >= 8 or triggered)
                     if showStepLimitWarning || steps.count >= 8 {
                         stepLimitWarningBanner
@@ -93,7 +103,7 @@ public struct EditRoutineView: View {
                     
                     // Steps List Section
                     stepsSection
-                    
+
                     if hasAttemptedSave && !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
                         Text(RoutineEditor.validationErrors(name: routineName, steps: steps).joined(separator: " "))
                             .foregroundStyle(.red)
@@ -101,11 +111,38 @@ public struct EditRoutineView: View {
                     }
                     // Save Button
                     saveButton
+
+                    // Reminders and alerts (Settings → Notifications)
+                    NotificationSettingsLink()
+
+                    if onDelete != nil {
+                        LabeledButton("Delete routine", variant: .destructive) {
+                            showDeleteConfirmation = true
+                        }
+                        .accessibilityIdentifier("routine-delete")
+                    }
                 }
                 .padding(20)
             }
         }
         .background(Color(hex: "#F7F3ED"))
+        .confirmationDialog("Delete \(routine.name)?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
+            Button("Delete routine", role: .destructive) {
+                if onDelete?() == true {
+                    dismiss()
+                } else {
+                    showDeleteFailed = true
+                }
+            }
+            Button("Keep routine", role: .cancel) {}
+        } message: {
+            Text("This removes the routine, its reminders and its saved analysis from this phone. A copy you saved to your account stays there until you save again or delete it.")
+        }
+        .alert("Couldn't delete routine", isPresented: $showDeleteFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("The routine is still here. Please try again.")
+        }
         .confirmationDialog(
             "Remove \(stepPendingRemoval?.title ?? "Product")?",
             isPresented: Binding(
@@ -135,6 +172,16 @@ public struct EditRoutineView: View {
                     steps = newSteps
                     showReorderSheet = false
                 }
+            )
+        }
+        .sheet(isPresented: $showScheduleSheet) {
+            RoutineScheduleView(
+                frequency: $routine.frequency,
+                reminderTime: $routine.reminderTime,
+                activeDays: $routine.activeDays,
+                monthDay: $routine.monthDay,
+                onBack: { showScheduleSheet = false },
+                onSave: { showScheduleSheet = false }
             )
         }
         .sheet(isPresented: $showAddProductSheet) {
@@ -319,12 +366,57 @@ public struct EditRoutineView: View {
         }
     }
 
+    // MARK: - Schedule Row
+    private var scheduleRow: some View {
+        Button(action: { showScheduleSheet = true }) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle()
+                        .fill(Color(hex: "#DFD8F5"))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "calendar")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color(hex: "#50578F"))
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Schedule")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#1A1628"))
+
+                    Text(RoutineRecord.scheduleRowSummary(frequency: routine.frequency, reminderTime: routine.reminderTime,
+                                                          monthDay: routine.monthDay))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color(hex: "#625478"))
+                }
+
+                Spacer()
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#625478"))
+            }
+            .padding(14)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("routine-edit-schedule")
+    }
+
     // MARK: - Save Button
     private var saveButton: some View {
         LabeledButton("Save changes", variant: .primary) {
             hasAttemptedSave = true
             guard RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty else { return }
             var updated = routine
+            // Reminders may have been changed from the notification settings sheet while
+            // editing, so keep the saved reminder choices rather than the copy taken on open.
+            if let saved = RoutineStore.shared.routines.first(where: { $0.id == routine.id }) {
+                updated.pushRemindersEnabled = saved.pushRemindersEnabled
+                updated.leadTime = saved.leadTime
+                updated.quietHoursEnabled = saved.quietHoursEnabled
+            }
             updated.name = routineName.trimmingCharacters(in: .whitespacesAndNewlines)
             updated.period = selectedPeriod
             updated.steps = RoutineEditor.numbered(steps)
@@ -340,4 +432,32 @@ public struct EditRoutineView: View {
         .padding(.top, 8)
     }
     
+}
+
+/// Link at the bottom of each routine editor that opens the notification settings
+/// (the same ones as Settings → Notifications) over the editor, so unsaved edits are kept.
+struct NotificationSettingsLink: View {
+    @State private var showingSettings = false
+
+    var body: some View {
+        Button(action: { showingSettings = true }) {
+            HStack(spacing: 6) {
+                Image(systemName: "bell")
+                Text("Notification settings")
+                    .underline()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Color(hex: "#50578F"))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("routine-notification-settings-link")
+        .sheet(isPresented: $showingSettings) {
+            NotificationSettingsSheet()
+        }
+    }
 }

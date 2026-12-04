@@ -264,17 +264,17 @@ struct ContentView: View {
             }
             return stepModel.pmSteps
         }
-        return routineStore.routines.first(where: { $0.period == selectedPeriod })?.steps ?? []
+        return routineStore.currentRoutine(for: selectedPeriod)?.steps ?? []
     }
 
     private var displayedAMStepCount: Int {
         if usesInjectedSteps { return stepModel.amSteps.count }
-        return routineStore.routines.first(where: { $0.period == .am })?.steps.count ?? 0
+        return routineStore.currentRoutine(for: .am)?.steps.count ?? 0
     }
 
     private var displayedPMStepCount: Int {
         if usesInjectedSteps { return stepModel.pmSteps.count }
-        return routineStore.routines.first(where: { $0.period == .pm })?.steps.count ?? 0
+        return routineStore.currentRoutine(for: .pm)?.steps.count ?? 0
     }
 
     private var selectedRoutineDisplayName: String {
@@ -286,7 +286,7 @@ struct ContentView: View {
 
     /// Saved routine for the currently selected AM/PM period, if any.
     var selectedPeriodRoutine: RoutineRecord? {
-        routineStore.routines.first(where: { $0.period == selectedPeriod })
+        routineStore.currentRoutine(for: selectedPeriod)
     }
 
     /// Production Home must not show a numeric compatibility score as a real assessment.
@@ -336,6 +336,11 @@ struct ContentView: View {
                                     routineEditorError = "Could not save your \(selectedPeriod.rawValue) routine changes. Please try again."
                                     return false
                                 }
+                            },
+                            onDelete: {
+                                guard (try? routineStore.delete(id: routine.id)) != nil else { return false }
+                                withAnimation(.easeInOut(duration: 0.2)) { showEditRoutineView = false }
+                                return true
                             }
                         )
                     } else if showCreateRoutineView || (showEditRoutineView && selectedPeriodRoutine == nil) {
@@ -863,7 +868,7 @@ struct ContentView: View {
             return
         }
 
-        guard var routine = routineStore.routines.first(where: { $0.period == selectedPeriod }),
+        guard var routine = routineStore.currentRoutine(for: selectedPeriod),
               let idx = routine.steps.firstIndex(where: { $0.id == step.id }) else {
             return
         }
