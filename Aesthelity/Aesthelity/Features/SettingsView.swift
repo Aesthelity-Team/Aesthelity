@@ -60,6 +60,10 @@ enum PrivacyInformation {
             body: "Your routines and the products in them are saved on this phone. A copy goes to your signed-in account only when you choose Save to account, and only you can open it. You can delete that copy at any time below."
         ),
         Topic(
+            title: "Journal",
+            body: "Your skin journal entries are stored on this phone. A private copy goes to your account when you choose to save to your account, including when you choose Save and sign out. Erasing this phone or deleting the account copy removes only the copy you select."
+        ),
+        Topic(
             title: "Reactions",
             body: "Reaction logging isn't available yet, so Aesthelity does not collect or store reaction data. Allergies and ingredients to avoid are kept only in your skin profile on this phone."
         ),
@@ -201,7 +205,7 @@ public struct SettingsView: View {
             Button("Erase", role: .destructive) { erasePhone() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes your skin profile, routines, products you added, saved analyses and reminder settings from this phone. You stay signed in. Anything saved to your account stays there and won't come back on its own; use Revert to last saved to bring it back. This can't be undone.")
+            Text("This removes your skin profile, routines, products you added, saved analyses, journal entries and reminder settings from this phone. You stay signed in. Anything saved to your account stays there and won't come back on its own; use Revert to last saved to bring it back. This can't be undone.")
         }
         .alert(item: $erasePhoneResult) { result in
             Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")))
@@ -221,7 +225,7 @@ public struct SettingsView: View {
             Button("Delete", role: .destructive) { deleteAccountCopy() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This removes your skin profile, routines, products, reminder settings and saved analyses from your account. Everything on this phone stays. This can't be undone.")
+            Text("This removes your skin profile, routines, products, reminder settings, saved analyses and journal entries from your account. Everything on this phone stays. This can't be undone.")
         }
         .alert(item: $accountCopyResult) { result in
             Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")))
@@ -462,7 +466,7 @@ public struct SettingsView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color(hex: "#DC3545"))
 
-                        Text("Remove your profile, routines, products and analyses from this phone without signing out")
+                        Text("Remove your profile, routines, products, analyses and journal entries from this phone without signing out")
                             .font(.system(size: 13, weight: .regular))
                             .foregroundStyle(Constants.semanticInkAccent)
                             .fixedSize(horizontal: false, vertical: true)
@@ -497,7 +501,7 @@ public struct SettingsView: View {
             AccountBackupStatus().markErasedOnPhone(for: userId)
             erasePhoneResult = AccountCopyResult(
                 title: "This phone is erased",
-                message: "Your profile, routines, products, analyses and reminder settings are gone from this phone. You're still signed in.")
+                message: "Your profile, routines, products, analyses, journal entries and reminder settings are gone from this phone. You're still signed in.")
         } catch {
             erasePhoneResult = AccountCopyResult(
                 title: "Couldn't erase everything",

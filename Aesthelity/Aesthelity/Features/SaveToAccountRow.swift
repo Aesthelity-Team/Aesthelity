@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings row: "Save" sends the profile and routines to the account together (the same action as the
+/// Settings row: "Save" sends a private copy of local data to the account (the same action as the
 /// sign-out dialog), and "Revert" puts this phone back to the last saved copy after a confirmation.
 struct SaveToAccountRow: View {
     @EnvironmentObject private var profile: SkinProfileStore
@@ -22,14 +22,14 @@ struct SaveToAccountRow: View {
 
     private var caption: String {
         if let message { return message }
-        if !canSave { return "Sign in to an account to save your profile and routines to it." }
-        return "Saves your profile, routines and their latest analyses to your account. Only you can open them."
+        if !canSave { return "Sign in to save a copy of your profile, routines and journal." }
+        return "Saves your profile, routines, their latest analyses and journal entries to your account. Only you can open this copy."
     }
 
     /// Always visible once signed in, so the time does not disappear when a message appears.
     private var lastSavedLine: String {
-        guard let lastSaved else { return "Not saved to your account yet." }
-        return "Last saved \(lastSaved.formatted(date: .abbreviated, time: .shortened))"
+        guard let lastSaved else { return "No record of a save from this phone." }
+        return "Last saved from this phone \(lastSaved.formatted(date: .abbreviated, time: .shortened))"
     }
 
     var body: some View {
@@ -96,8 +96,7 @@ struct SaveToAccountRow: View {
     }
 
     private var revertMessage: String {
-        let when = lastSaved.map { " (" + $0.formatted(date: .abbreviated, time: .shortened) + ")" } ?? ""
-        return "Your profile and routines on this phone will be replaced with the copy you last saved to your account\(when). Changes made since then will be lost."
+        "Your profile, routines and journal on this phone will be restored from your account copy. Local changes to those items that aren't in the account copy will be lost."
     }
 
     private func save() {

@@ -115,9 +115,9 @@ struct SettingsPrivacyTests {
         #expect(notifications >= 2)
     }
 
-    @Test func privacyInformationExplainsProfileRoutineReactionAndAnalysisData() {
+    @Test func privacyInformationExplainsProfileRoutineJournalReactionAndAnalysisData() {
         let titles = PrivacyInformation.topics.map(\.title)
-        #expect(titles == ["Profile", "Routines", "Reactions", "Analysis"])
+        #expect(titles == ["Profile", "Routines", "Journal", "Reactions", "Analysis"])
         #expect(PrivacyInformation.topics.allSatisfy { !$0.body.isEmpty })
     }
 }

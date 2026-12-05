@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One "Save all to account" button for Manage Routines. It saves the profile and every routine,
+/// One "Save all to account" button for Manage Routines. It saves a private copy including the profile, routines and journal,
 /// the same action as Settings and the sign-out dialog.
 struct RoutineSaveAllRow: View {
     @ObservedObject var routines: RoutineStore
@@ -18,7 +18,7 @@ struct RoutineSaveAllRow: View {
 
     private var caption: String {
         if let message { return message }
-        return canSave ? "Saves your profile and all your routines." : "Sign in to an account to save."
+        return canSave ? "Saves your profile, all your routines and journal entries." : "Sign in to an account to save."
     }
 
     var body: some View {
