@@ -13,8 +13,10 @@ import SwiftUI
 /// - ON state: Periwinkle background (#7C83BC) with smooth white thumb
 /// - OFF state: Soft lavender background (#DFD8F5) with smooth white thumb
 public struct AesthelityPillToggleStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     public init() {}
-    
+
     public func makeBody(configuration: Configuration) -> some View {
         Button(action: {
             configuration.isOn.toggle()
@@ -27,16 +29,21 @@ public struct AesthelityPillToggleStyle: ToggleStyle {
                             : Color(red: 0.88, green: 0.86, blue: 0.95)
                     )
                     .frame(width: 52, height: 30)
-                
+
                 Circle()
                     .fill(Color.white)
                     .frame(width: 24, height: 24)
                     .padding(.horizontal, 3)
                     .shadow(color: Color.black.opacity(0.12), radius: 2, x: 0, y: 1)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isOn)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel { _ in configuration.label }
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isOn)
     }
 }
 
@@ -726,6 +733,7 @@ public struct SettingsView: View {
 /// Every reminder and alert switch in one place. Shown inside Settings, and in a sheet
 /// opened from the bottom of each routine editor.
 struct NotificationSettingsSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var preferences: NotificationPreferences
     @ObservedObject private var routineStore = RoutineStore.shared
     @State private var routineBeingEdited: RoutineRecord?
@@ -835,7 +843,7 @@ struct NotificationSettingsSection: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(cardBorderColor, lineWidth: 1.2)
         )
-        .animation(.easeInOut(duration: 0.2), value: isOn.wrappedValue)
+        .animation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion), value: isOn.wrappedValue)
     }
     
     private func routineReminderRow(_ routine: RoutineRecord) -> some View {
@@ -970,7 +978,7 @@ struct NotificationSettingsSection: View {
             
             Spacer()
             
-            Toggle("", isOn: isOn)
+            Toggle(title, isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(AesthelityPillToggleStyle())
         }

@@ -70,6 +70,7 @@ public struct AppBadge: View {
             if let icon = icon {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
+                    .accessibilityHidden(true)
             }
             Text(text)
                 .font(AppTheme.Typography.captionBold)
@@ -79,6 +80,7 @@ public struct AppBadge: View {
         .padding(.vertical, 5)
         .background(style.backgroundColor)
         .clipShape(Capsule())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -177,26 +179,31 @@ public struct RoutineStepCard: View {
                             .foregroundStyle(AppTheme.Colors.primaryText)
                     }
                 }
-                
+                .accessibilityHidden(true)
+
                 // Content
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(AppTheme.Typography.headline)
                         .foregroundStyle(AppTheme.Colors.primaryText)
-                    
+
                     Text(productType)
                         .font(AppTheme.Typography.subheadline)
                         .foregroundStyle(AppTheme.Colors.secondaryText)
                 }
-                
+
                 Spacer()
-                
+
                 // Toggle Button
                 Button(action: onToggle) {
                     Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 24))
                         .foregroundStyle(isCompleted ? AppTheme.Colors.accent : AppTheme.Colors.secondaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("\(title) step")
+                .accessibilityValue(isCompleted ? "Completed" : "Not completed")
             }
         }
     }
@@ -291,6 +298,7 @@ public struct AnalysisFindingCard: View {
                         Image(systemName: "info.circle")
                             .font(.system(size: 12, weight: .semibold))
                             .padding(.top, 2)
+                            .accessibilityHidden(true)
                         Text(note)
                             .font(AppTheme.Typography.caption)
                     }

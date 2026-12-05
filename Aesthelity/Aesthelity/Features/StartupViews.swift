@@ -28,6 +28,7 @@ public enum StartupScreen: String, CaseIterable, Identifiable {
 public struct StartupFlowView: View {
     @State public var currentScreen: StartupScreen
     @EnvironmentObject private var profileStore: SkinProfileStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = SkinProfileDraft()
     @State private var loadedDraft = false
     @State private var attemptedSubmit = false
@@ -67,12 +68,12 @@ public struct StartupFlowView: View {
                     case .welcome:
                         OnboardingWelcomeView(
                             onGetStarted: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .concerns
                                 }
                             },
                             onSignIn: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .signInNormal
                                 }
                             },
@@ -90,14 +91,14 @@ public struct StartupFlowView: View {
                                     onCancel()
                                     return
                                 }
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             },
                             onContinue: submitProfile,
                             onSkip: skipProfile,
                             onSignIn: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .signInNormal
                                 }
                             }
@@ -110,7 +111,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -122,7 +123,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -134,7 +135,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -146,7 +147,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -205,7 +206,7 @@ public struct StartupFlowView: View {
             onFinish()
         } else {
             // Prompt user to create account AFTER questionnaire during getting started!
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                 currentScreen = .register
             }
         }
@@ -250,7 +251,7 @@ public struct StartupFlowView: View {
                 
                 ForEach(StartupScreen.allCases) { screen in
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             currentScreen = screen
                         }
                     }) {
@@ -306,6 +307,7 @@ public enum AuthMode: Equatable {
 }
 
 public struct AuthSignInView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State public var mode: AuthMode
     @State public var isRegistering: Bool
     @State public var username: String = ""
@@ -444,7 +446,7 @@ public struct AuthSignInView: View {
                 // Secondary Button (Back to sign in when failed)
                 if mode == .failed {
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             mode = .normal
                             authStatusMessage = nil
                         }
@@ -620,7 +622,7 @@ public struct AuthSignInView: View {
         isRetrying = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             isRetrying = false
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 mode = .normal
             }
         }
@@ -831,7 +833,7 @@ public struct AuthSignInView: View {
         // Leaving invalid mode must keep the user's typed email/password so they can correct it.
         if mode == .invalid {
             authStatusMessage = nil
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 mode = .normal
             }
         }
@@ -858,12 +860,12 @@ public struct AuthSignInView: View {
                     onSuccess()
                 case .invalidForm(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .invalid
                     }
                 case .failed(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .normal
                     }
                 }
@@ -880,12 +882,12 @@ public struct AuthSignInView: View {
                     onContinueWithoutAccount()
                 case .invalidForm(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .invalid
                     }
                 case .failed(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .normal
                     }
                 }
@@ -917,7 +919,7 @@ public struct AuthSignInView: View {
                 onSuccess()
             } catch {
                 authStatusMessage = error.localizedDescription
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     mode = .normal
                 }
             }
@@ -1029,7 +1031,7 @@ public struct AuthSignInView: View {
             }
             
             Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     isRegistering.toggle()
                     authStatusMessage = nil
                     if mode == .invalid || mode == .failed {

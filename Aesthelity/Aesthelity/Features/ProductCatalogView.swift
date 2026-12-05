@@ -11,6 +11,7 @@ import SwiftUI
 /// Searchable, categorized catalog screen displaying products, ingredient transparency,
 /// and direct routine addition.
 public struct ProductCatalogView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public let products: [DemoProduct]
     private let loadsLiveCatalog: Bool
     @StateObject private var liveCatalog = ProductCatalogStore()
@@ -157,7 +158,7 @@ public struct ProductCatalogView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: routineToastMessage)
+        .animation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion), value: routineToastMessage)
     }
 
     private var catalogContent: some View {

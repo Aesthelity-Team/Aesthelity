@@ -252,6 +252,7 @@ public struct RecentSaveCard: View {
 // MARK: - Main LibraryView
 
 public struct LibraryView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var library = LibraryStore.shared
     @ObservedObject private var libraryAuth = FirebaseAuthService.shared
     public var showsTabBar: Bool
@@ -388,7 +389,7 @@ public struct LibraryView: View {
                 showsTabBar: showsTabBar,
                 fullScreenFrame: fullScreenFrame,
                 onBack: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         selectedProductDetail = nil
                     }
                 },
@@ -397,7 +398,7 @@ public struct LibraryView: View {
         } else if showCatalogView {
             ProductCatalogView(
                 onBack: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         showCatalogView = false
                     }
                 },
@@ -506,7 +507,7 @@ public struct LibraryView: View {
     // MARK: - 1b. Catalog Banner Button
     private var catalogBannerButton: some View {
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 showCatalogView = true
             }
         }) {
@@ -554,7 +555,7 @@ public struct LibraryView: View {
             HStack(spacing: 8) {
                 ForEach(ProductCategory.allCases) { category in
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             selectedCategory = category
                         }
                     }) {
@@ -637,7 +638,7 @@ public struct LibraryView: View {
                     HStack(spacing: 12) {
                         ForEach(filteredProducts) { product in
                             Button(action: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                     selectedProductDetail = ProductDatabase.shared.detail(for: product)
                                 }
                             }) {
@@ -670,7 +671,7 @@ public struct LibraryView: View {
                 VStack(spacing: 10) {
                     ForEach(filteredRecentSaves) { save in
                         Button(action: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                 selectedProductDetail = ProductDatabase.shared.detail(for: save)
                             }
                         }) {

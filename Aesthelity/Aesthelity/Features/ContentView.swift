@@ -166,6 +166,7 @@ final class ContentViewStepModel: ObservableObject {
 // MARK: - Main ContentView / Home Screen
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // State
     @State var selectedPeriod: RoutinePeriod = .am
     @State var selectedTab: Int = 0
@@ -306,13 +307,13 @@ struct ContentView: View {
                 case 0:
                     if showIngredientClashDetail {
                         IngredientClashView(onBack: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                 showIngredientClashDetail = false
                             }
                         })
                     } else if showManageRoutinesView {
                         MyRoutinesView(onBack: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                 showManageRoutinesView = false
                             }
                         })
@@ -320,14 +321,14 @@ struct ContentView: View {
                         EditRoutineView(
                             routine: routine,
                             onBack: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                     showEditRoutineView = false
                                 }
                             },
                             onSave: { updatedRoutine in
                                 do {
                                     try routineStore.update(updatedRoutine)
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                         showEditRoutineView = false
                                         routineEditorError = nil
                                     }
@@ -339,7 +340,7 @@ struct ContentView: View {
                             },
                             onDelete: {
                                 guard (try? routineStore.delete(id: routine.id)) != nil else { return false }
-                                withAnimation(.easeInOut(duration: 0.2)) { showEditRoutineView = false }
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) { showEditRoutineView = false }
                                 return true
                             }
                         )
@@ -348,7 +349,7 @@ struct ContentView: View {
                             initialName: selectedPeriod == .am ? "Morning Routine" : "Evening Routine",
                             initialPeriod: selectedPeriod,
                             onCancel: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                     showCreateRoutineView = false
                                     showEditRoutineView = false
                                 }
@@ -356,7 +357,7 @@ struct ContentView: View {
                             onSaveRoutine: { newRoutine in
                                 do {
                                     try routineStore.save(newRoutine)
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                         showCreateRoutineView = false
                                         showEditRoutineView = false
                                         routineEditorError = nil
@@ -522,7 +523,7 @@ struct ContentView: View {
     // MARK: - Ingredient Clash Alert Banner
     private var ingredientClashAlertBanner: some View {
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 showIngredientClashDetail = true
             }
         }) {
@@ -556,7 +557,7 @@ struct ContentView: View {
     // MARK: - 2. Manage Routines Row
     private var manageRoutinesRow: some View {
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 showManageRoutinesView = true
             }
         }) {
@@ -585,7 +586,7 @@ struct ContentView: View {
     private var editRoutineCard: some View {
         let hasRoutine = selectedPeriodRoutine != nil
         return Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 routineEditorError = nil
                 if hasRoutine {
                     showCreateRoutineView = false
@@ -650,7 +651,7 @@ struct ContentView: View {
                 // AM / PM Toggle
                 HStack(spacing: 9) {
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             selectedPeriod = .am
                         }
                     }) {
@@ -665,7 +666,7 @@ struct ContentView: View {
                     .buttonStyle(.plain)
                     
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             selectedPeriod = .pm
                         }
                     }) {
@@ -713,7 +714,11 @@ struct ContentView: View {
                 Text(">> View analysis")
                     .font(.system(size: 11, weight: .medium))
                     .underline()
-                    .foregroundStyle(Constants.analysisLink)
+                    .foregroundStyle(Constants.semanticInkAccent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Constants.semanticSurfaceRaised)
+                    .clipShape(Capsule())
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
@@ -741,7 +746,7 @@ struct ContentView: View {
     private func stepRowView(for step: RoutineStepItem) -> some View {
         Button(action: {
             if step.hasClash {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     showIngredientClashDetail = true
                 }
             } else {
@@ -872,7 +877,7 @@ struct ContentView: View {
               let idx = routine.steps.firstIndex(where: { $0.id == step.id }) else {
             return
         }
-        withAnimation(.easeInOut(duration: 0.15)) {
+        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
             switch routine.steps[idx].state {
             case .complete:
                 routine.steps[idx].state = .incomplete
@@ -889,7 +894,7 @@ struct ContentView: View {
         if selectedPeriod == .am {
             if showClashDemo {
                 if let idx = amClashSteps.firstIndex(where: { $0.id == step.id }) {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                         switch amClashSteps[idx].state {
                         case .complete:
                             amClashSteps[idx].state = .incomplete
@@ -901,7 +906,7 @@ struct ContentView: View {
                     }
                 }
             } else if let idx = amSteps.firstIndex(where: { $0.id == step.id }) {
-                withAnimation(.easeInOut(duration: 0.15)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                     switch amSteps[idx].state {
                     case .complete:
                         amSteps[idx].state = .incomplete
@@ -913,7 +918,7 @@ struct ContentView: View {
                 }
             }
         } else if let idx = pmSteps.firstIndex(where: { $0.id == step.id }) {
-            withAnimation(.easeInOut(duration: 0.15)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                 switch pmSteps[idx].state {
                 case .complete:
                     pmSteps[idx].state = .incomplete
@@ -935,7 +940,7 @@ struct ContentView: View {
     private var demoClashBanner: some View {
         VStack(spacing: 8) {
             Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     showClashDemo.toggle()
                 }
             }) {

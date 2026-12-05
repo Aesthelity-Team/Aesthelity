@@ -92,15 +92,15 @@ public enum AppTheme {
         /// Primary Text: #1A1A1A
         public static let primaryText = Color(hex: "#1A1A1A")
         
-        /// Secondary Text: #808080
-        public static let secondaryText = Color(hex: "#808080")
+        /// Secondary Text: #595959 (darkened from legacy #808080 for WCAG AA contrast against white/#F5F5F5)
+        public static let secondaryText = Color(hex: "#595959")
         
-        /// Accent/Brand Color: #A3B18A
-        public static let accent = Color(hex: "#A3B18A")
-        
+        /// Accent/Brand Color: #4F6B42 (darkened from legacy #A3B18A for WCAG AA contrast against white/light surfaces)
+        public static let accent = Color(hex: "#4F6B42")
+
         /// Light tint of accent for backgrounds/chips
-        public static let accentLight = Color(hex: "#A3B18A").opacity(0.15)
-        
+        public static let accentLight = Color(hex: "#4F6B42").opacity(0.15)
+
         /// Border color for subtle dividers and cards
         public static let border = Color(hex: "#1A1A1A").opacity(0.08)
         
@@ -236,6 +236,14 @@ public enum AppTheme {
         public static let subtleX: CGFloat = 0
         public static let subtleY: CGFloat = 2
     }
+}
+
+// MARK: - Reduce Motion
+
+/// Returns `animation` unless Reduce Motion is enabled, in which case returns `nil`
+/// so the associated state change applies instantly instead of animating.
+public func reduceMotionAnimation(_ animation: Animation?, reduceMotion: Bool) -> Animation? {
+    reduceMotion ? nil : animation
 }
 
 // MARK: - Color Convenience Extensions

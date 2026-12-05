@@ -476,6 +476,7 @@ struct SkinCalendarView: View {
 
 struct SkinLogView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var store: JournalStore
     @ObservedObject var routines: RoutineStore
     
@@ -678,7 +679,7 @@ struct SkinLogView: View {
     
     private func pill(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.15)) { action() }
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) { action() }
         }) {
             Text(title)
                 .font(.system(size: 15, weight: .medium))
@@ -721,7 +722,7 @@ struct SkinLogView: View {
     private func productChip(_ product: JournalProduct) -> some View {
         let isSelected = selectedProducts.contains { $0.reference == product.reference }
         return Button(action: {
-            withAnimation(.easeInOut(duration: 0.15)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                 if isSelected {
                     selectedProducts.removeAll { $0.reference == product.reference }
                 } else if selectedProducts.count < JournalEntry.maximumProducts {

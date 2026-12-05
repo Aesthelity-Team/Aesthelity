@@ -12,6 +12,7 @@ import SwiftUI
 /// Dedicated screen displaying the product's relationships, AM/PM routine compatibility,
 /// ingredients, and ingredient guidance.
 public struct ProductDetailView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // State & Properties
     public var product: ProductDetailItem
     public var backTitle: String
@@ -364,7 +365,7 @@ public struct ProductDetailView: View {
                     isAvoided ? "Avoided" : "Avoid",
                     variant: isAvoided ? .destructive : .secondary
                 ) {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                         isAvoided.toggle()
                     }
                 }

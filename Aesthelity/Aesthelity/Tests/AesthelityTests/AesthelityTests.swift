@@ -7,6 +7,7 @@
 
 import Testing
 import SwiftUI
+import UIKit
 @testable import Aesthelity
 
 struct AesthelityTests {
@@ -2287,5 +2288,67 @@ struct AnalysisColorAndExplanationTests {
         let one = try finding("conflict", originalText: "Retinol, Glycolic Acid", ingredientIDs: ["retinol"], id: "1")
         let gap = try finding("unknown", originalText: "Mystery", id: "2")
         #expect(WhatToChange.flaggedIngredients(in: [one, gap]) == ["retinol", "Glycolic Acid"])
+    }
+}
+
+// MARK: - WCAG Contrast Regression Tests
+
+/// Guards against WCAG 2.1 AA contrast regressions (>= 4.5:1 for normal text)
+/// in our core semantic ink/surface color pairings.
+struct AppThemeContrastTests {
+
+    private func relativeLuminance(_ color: Color) -> Double {
+        let uiColor = UIColor(color)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        uiColor.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func linearize(_ channel: CGFloat) -> Double {
+            let c = Double(channel)
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+    }
+
+    private func contrastRatio(_ first: Color, _ second: Color) -> Double {
+        let l1 = relativeLuminance(first)
+        let l2 = relativeLuminance(second)
+        let lighter = max(l1, l2)
+        let darker = min(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    @Test func inkPrimaryOnSurfaceBaseMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Semantic.inkPrimary, AppTheme.Semantic.surfaceBase) >= 4.5)
+    }
+
+    @Test func inkPrimaryOnSurfaceRaisedMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Semantic.inkPrimary, AppTheme.Semantic.surfaceRaised) >= 4.5)
+    }
+
+    @Test func inkSecondaryOnSurfaceRaisedMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Semantic.inkSecondary, AppTheme.Semantic.surfaceRaised) >= 4.5)
+    }
+
+    @Test func inkBrandOnSurfaceRaisedMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Semantic.inkBrand, AppTheme.Semantic.surfaceRaised) >= 4.5)
+    }
+
+    @Test func inkInverseOnInkBrandMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Semantic.inkInverse, AppTheme.Semantic.inkBrand) >= 4.5)
+    }
+
+    @Test func inkInverseOnInkAccentMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Semantic.inkInverse, AppTheme.Semantic.inkAccent) >= 4.5)
+    }
+
+    @Test func legacyAccentOnPrimaryBackgroundMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Colors.accent, AppTheme.Colors.primaryBackground) >= 4.5)
+    }
+
+    @Test func legacySecondaryTextOnPrimaryBackgroundMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Colors.secondaryText, AppTheme.Colors.primaryBackground) >= 4.5)
+    }
+
+    @Test func legacySecondaryTextOnCardBackgroundMeetsNormalTextAA() {
+        #expect(contrastRatio(AppTheme.Colors.secondaryText, AppTheme.Colors.cardBackground) >= 4.5)
     }
 }

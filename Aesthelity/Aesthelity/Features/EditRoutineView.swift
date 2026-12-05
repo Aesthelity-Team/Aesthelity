@@ -10,6 +10,7 @@ import SwiftUI
 
 public struct EditRoutineView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     // Core Routine State
     @State public var routine: RoutineRecord
@@ -423,7 +424,7 @@ public struct EditRoutineView: View {
             if onSave(updated) {
                 dismiss()
             } else {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     showNetworkError = true
                 }
             }

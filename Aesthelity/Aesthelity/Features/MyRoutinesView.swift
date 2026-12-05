@@ -8,6 +8,7 @@
 import SwiftUI
 
 public struct MyRoutinesView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject public var repository: RoutineRepository = .shared
     
     // State
@@ -93,7 +94,7 @@ public struct MyRoutinesView: View {
     }
 
     private func showUndo(_ message: String, period: RoutinePeriod, previous: UUID?) {
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
             undoNotice = HomeRoutineChange(message: message, period: period, previousRoutineID: previous)
         }
     }
@@ -105,7 +106,7 @@ public struct MyRoutinesView: View {
         } else {
             try? repository.clearCurrent(for: change.period)
         }
-        withAnimation(.easeInOut(duration: 0.2)) { undoNotice = nil }
+        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) { undoNotice = nil }
     }
 
     public var body: some View {
@@ -223,7 +224,7 @@ public struct MyRoutinesView: View {
             
             // Demo toggle for Empty vs Populated
             Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     showEmptyStateDemo.toggle()
                 }
             }) {
@@ -371,7 +372,7 @@ public struct MyRoutinesView: View {
             // Hide after a few seconds unless a newer change replaced this one.
             try? await Task.sleep(for: .seconds(5))
             guard !Task.isCancelled, undoNotice?.id == notice.id else { return }
-            withAnimation(.easeInOut(duration: 0.2)) { undoNotice = nil }
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) { undoNotice = nil }
         }
     }
 

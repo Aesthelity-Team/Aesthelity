@@ -18,6 +18,7 @@ struct AesthelityApp: App {
     @StateObject private var syncService = FirestoreSyncService.shared
     @StateObject private var routineStore = RoutineStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reminderPreferences = NotificationPreferences()
     /// Bumped each time the app comes to the foreground, to top up every-other-day reminders.
     @State private var foregroundCount = 0
@@ -81,7 +82,7 @@ struct AesthelityApp: App {
             Group {
                 if hasCompletedStartup {
                     ContentView(onResetStartup: {
-                        withAnimation(.easeInOut(duration: 0.25)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                             hasCompletedStartup = false
                         }
                     })
@@ -89,7 +90,7 @@ struct AesthelityApp: App {
                     StartupFlowView(
                         initialScreen: .welcome,
                         onFinish: {
-                            withAnimation(.easeInOut(duration: 0.25)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                 hasCompletedStartup = true
                             }
                         }
