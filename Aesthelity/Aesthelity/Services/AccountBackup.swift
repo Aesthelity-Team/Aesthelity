@@ -63,20 +63,25 @@ enum AccountBackup {
     ) async -> Bool {
         guard !status.erasedOnPhone(for: api.identity.uid) else { return false }
         var restored = false
-        if profile.loadError == nil, profile.profile.setupStatus == .notStarted,
-           let saved = try? await api.load("profile", id: "skinProfile", as: SkinProfile.self),
-           (try? AccountDataValidation.profile(saved)) != nil,
-           (try? api.checkSession()) != nil,
-           profile.profile.setupStatus == .notStarted,
+        if profile.loadError == nil,
+           let saved = await fetchForRestore(
+               isEmpty: { profile.profile.setupStatus == .notStarted },
+               fetch: { try await api.load("profile", id: "skinProfile", as: SkinProfile.self) },
+               validate: AccountDataValidation.profile,
+               using: api
+           ),
            (try? profile.save(saved)) != nil {
             restored = true
         }
         // Only asked for when this phone has no routines: a phone already in use keeps its own
         // routines and reminder switches, so there's nothing to fetch.
-        if routines.loadError == nil, routines.routines.isEmpty,
-           let saved = try? await api.load("routines", id: "savedRoutines", as: RoutineStorageDocument.self),
-           (try? AccountDataValidation.routines(saved)) != nil,
-           (try? api.checkSession()) != nil {
+        if routines.loadError == nil,
+           let saved = await fetchForRestore(
+               isEmpty: { routines.routines.isEmpty },
+               fetch: { try await api.load("routines", id: "savedRoutines", as: RoutineStorageDocument.self) },
+               validate: AccountDataValidation.routines,
+               using: api
+           ) {
             if routines.routines.isEmpty, !saved.routines.isEmpty,
                (try? routines.saveAll(saved.routines)) != nil {
                 restored = true
@@ -91,21 +96,40 @@ enum AccountBackup {
             }
         }
         // Same rule for the journal: only a phone with no entries gets the saved ones.
-        if let journal, journal.loadError == nil, journal.entries.isEmpty,
-           let saved = try? await fetchJournal(using: api),
-           (try? api.checkSession()) != nil,
-           journal.entries.isEmpty,
+        if let journal, journal.loadError == nil,
+           let saved = await fetchForRestore(
+               isEmpty: { journal.entries.isEmpty },
+               fetch: { try await fetchJournal(using: api) },
+               validate: { _ in },
+               using: api
+           ),
            (try? journal.replaceAll(saved)) != nil {
             restored = true
         }
         return restored
     }
 
+    /// Fetches a saved value to restore onto an empty phone, but only when `isEmpty()` still holds
+    /// right before returning it — guarding against another save landing on this phone while the
+    /// fetch was in flight. Nil on any failure, or if local stopped being empty; this whole path is
+    /// best effort and a no-op restore is indistinguishable from one that failed.
+    private static func fetchForRestore<Value>(
+        isEmpty: () -> Bool,
+        fetch: () async throws -> Value?,
+        validate: (Value) throws -> Void,
+        using api: AccountDataAPI
+    ) async -> Value? {
+        guard isEmpty(), let saved = try? await fetch(), (try? validate(saved)) != nil,
+              (try? api.checkSession()) != nil, isEmpty() else { return nil }
+        return saved
+    }
+
     /// What the account has saved. A part is nil when nothing was saved for it.
     struct SavedCopy: Equatable {
         var profile: SkinProfile?
         var routines: RoutineStorageDocument?
-        /// Every saved journal entry, newest first. Nil when nothing was saved or it wasn't asked for.
+        /// Every saved journal entry, newest first. Nil when the journal wasn't asked for; an empty
+        /// array (as opposed to nil) means the account's journal was checked and has no entries.
         var journal: [JournalEntry]?
         var isEmpty: Bool { profile == nil && routines == nil && journal == nil }
     }
@@ -118,7 +142,10 @@ enum AccountBackup {
         let routines = try await loadIfSaved("routines", id: "savedRoutines", as: RoutineStorageDocument.self, using: api)
         if let routines { try AccountDataValidation.routines(routines) }
         var journal: [JournalEntry]?
-        if includeJournal { journal = try await fetchJournal(using: api) }
+        // An empty result still means the journal was checked, so it must stay distinguishable
+        // from "wasn't asked for" — otherwise reverting to an intentionally emptied account
+        // journal would leave whatever is on the phone untouched.
+        if includeJournal { journal = try await fetchJournal(using: api) ?? [] }
         try api.checkSession()
         return SavedCopy(profile: profile, routines: routines, journal: journal)
     }
@@ -152,7 +179,9 @@ enum AccountBackup {
     }
 
     /// Replaces what is on this phone with the saved copy, but only for the same signed-in session
-    /// that fetched it.
+    /// that fetched it. All-or-nothing: if any part fails partway through, whatever was already
+    /// applied is rolled back to what was on the phone before this call, so a failure never leaves
+    /// profile, journal and routines out of sync with each other.
     static func apply(
         _ copy: SavedCopy,
         profile: SkinProfileStore,
@@ -162,14 +191,24 @@ enum AccountBackup {
         currentIdentity: () -> AccountIdentity? = AccountIdentity.current
     ) throws {
         guard currentIdentity() == identity else { throw APIClientError.signInRequired }
-        if let saved = copy.profile { try profile.save(saved) }
-        if let saved = copy.journal { try journal?.replaceAll(saved) }
-        if let saved = copy.routines {
-            try routines.saveAll(saved.routines)
-            if let savedPreferences = saved.notificationPreferences {
-                NotificationPreferencesStore().save(savedPreferences, for: identity.uid)
-                NotificationCenter.default.post(name: .notificationPreferencesRestored, object: nil)
+        let previousProfile = profile.profile
+        let previousRoutines = routines.routines
+        let previousJournal = journal?.entries
+        do {
+            if let saved = copy.profile { try profile.save(saved) }
+            if let saved = copy.journal { try journal?.replaceAll(saved) }
+            if let saved = copy.routines {
+                try routines.saveAll(saved.routines)
+                if let savedPreferences = saved.notificationPreferences {
+                    NotificationPreferencesStore().save(savedPreferences, for: identity.uid)
+                    NotificationCenter.default.post(name: .notificationPreferencesRestored, object: nil)
+                }
             }
+        } catch {
+            try? profile.save(previousProfile)
+            try? routines.saveAll(previousRoutines)
+            if let previousJournal { try? journal?.replaceAll(previousJournal) }
+            throw error
         }
     }
 

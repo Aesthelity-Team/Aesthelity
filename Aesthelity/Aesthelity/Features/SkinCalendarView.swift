@@ -273,7 +273,10 @@ struct SkinCalendarView: View {
     
     // MARK: - 2. Calendar Card
     private var canGoForward: Bool { month.key < today.monthKey }
-    
+    /// Matches the earliest year `JournalDay` accepts, so the arrow never shifts past a month
+    /// that `JournalMonthGrid` can't represent.
+    private var canGoBack: Bool { month.key > "1900-01" }
+
     private var calendarCard: some View {
         VStack(spacing: 20) {
             // Month title with previous / next month arrows
@@ -282,7 +285,7 @@ struct SkinCalendarView: View {
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(inkPrimary)
                 Spacer()
-                monthArrow(systemImage: "chevron.left", label: "Previous month", enabled: true) {
+                monthArrow(systemImage: "chevron.left", label: "Previous month", enabled: canGoBack) {
                     month = month.shifted(by: -1)
                 }
                 monthArrow(systemImage: "chevron.right", label: "Next month", enabled: canGoForward) {

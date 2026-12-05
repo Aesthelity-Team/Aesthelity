@@ -127,8 +127,8 @@ struct JournalEntry: Identifiable, Equatable, Codable {
     var validationErrors: [String] {
         let entry = normalized()
         var errors: [String] = []
-        if entry.moods.isEmpty && entry.otherMood.isEmpty && entry.notes.isEmpty {
-            errors.append("Choose a skin mood or write a note before saving.")
+        if entry.moods.isEmpty && entry.otherMood.isEmpty && entry.notes.isEmpty && entry.products.isEmpty {
+            errors.append("Choose a skin mood, write a note, or add a product before saving.")
         }
         if entry.notes.count > Self.maximumNotesLength {
             errors.append("Notes can be at most \(Self.maximumNotesLength) characters.")
