@@ -994,7 +994,7 @@ struct ContentView: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Constants.semanticInkPrimary)
                 
-                Text("Sep 16 · Hydration improving · 3 entries this week")
+                Text("Track how your skin feels over time.")
                     .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(Constants.semanticInkSecondary)
                 

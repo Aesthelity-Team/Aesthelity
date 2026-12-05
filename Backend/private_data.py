@@ -9,7 +9,7 @@ class PrivateDataError(Exception):
         super().__init__(message)
 
 
-ALLOWED_PRIVATE_KINDS = frozenset({'profile', 'routines', 'analyses', 'products', 'library'})
+ALLOWED_PRIVATE_KINDS = frozenset({'profile', 'routines', 'analyses', 'products', 'library', 'journal'})
 FORBIDDEN_IDENTITY_KEYS = frozenset({'uid', 'userid', 'user_id', 'owneruid', 'owner_uid'})
 MAX_PRIVATE_DATA_BYTES = 100_000
 

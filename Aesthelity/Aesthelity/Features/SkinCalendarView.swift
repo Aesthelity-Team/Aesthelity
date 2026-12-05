@@ -3,6 +3,7 @@
 //  Aesthelity
 //
 //  Skin Calendar, Journal, and Daily Log Views for Aesthelity Skincare Routine Optimizer.
+//  The three screens read and write the real journal (`JournalStore`, #43).
 //
 
 import SwiftUI
@@ -21,130 +22,31 @@ public enum SkinMood: String, CaseIterable, Identifiable, Codable {
     public var displayName: String { rawValue }
 }
 
-// MARK: - Skin Log Entry Model
+// MARK: - Journal wording shared by the three screens
 
-public struct SkinLogEntry: Identifiable, Equatable, Codable {
-    public let id: UUID
-    public var dateString: String
-    public var title: String
-    public var subtitle: String
-    public var mood: SkinMood?
-    public var note: String
-    public var conditions: [String]
-    public var badgeText: String?
-    public var hasDot: Bool
-    public var isHighlighted: Bool
-    
-    public init(
-        id: UUID = UUID(),
-        dateString: String,
-        title: String,
-        subtitle: String,
-        mood: SkinMood? = nil,
-        note: String = "",
-        conditions: [String] = [],
-        badgeText: String? = nil,
-        hasDot: Bool = false,
-        isHighlighted: Bool = false
-    ) {
-        self.id = id
-        self.dateString = dateString
-        self.title = title
-        self.subtitle = subtitle
-        self.mood = mood
-        self.note = note
-        self.conditions = conditions
-        self.badgeText = badgeText
-        self.hasDot = hasDot
-        self.isHighlighted = isHighlighted
+extension JournalDay: Identifiable {
+    var id: String { key }
+}
+
+extension JournalDay {
+    /// "December 3"
+    var displayText: String {
+        guard let date = date() else { return key }
+        return date.formatted(.dateTime.month(.wide).day())
     }
 }
 
-// MARK: - Calendar Day Item Model
-
-public struct CalendarDayItem: Identifiable, Equatable {
-    public let id = UUID()
-    public let dayNumber: Int
-    public let isCurrentMonth: Bool
-    public let hasDot: Bool
-    public let isSelected: Bool
-    public let isSoftHighlighted: Bool
-    
-    public init(
-        dayNumber: Int,
-        isCurrentMonth: Bool = true,
-        hasDot: Bool = false,
-        isSelected: Bool = false,
-        isSoftHighlighted: Bool = false
-    ) {
-        self.dayNumber = dayNumber
-        self.isCurrentMonth = isCurrentMonth
-        self.hasDot = hasDot
-        self.isSelected = isSelected
-        self.isSoftHighlighted = isSoftHighlighted
+extension JournalEntry {
+    /// The moods in the order of the pills, then the person's own "Other" words.
+    var moodLabels: [String] {
+        SkinMood.allCases.filter { moods.contains($0) }.map(\.displayName)
+            + (otherMood.isEmpty ? [] : [otherMood])
     }
-}
 
-// MARK: - Skin Journal Store
-
-public class SkinJournalStore: ObservableObject {
-    public static let shared = SkinJournalStore()
-    
-    @Published public var entries: [SkinLogEntry] = []
-    @Published public var todayNote: String = "Low redness today. SPF layered well over serum."
-    @Published public var todayMoodText: String = "Glowy / Calm"
-    @Published public var todayConditions: [String] = ["Routine complete ✓"]
-    
-    public init() {
-        loadDefaultEntries()
-    }
-    
-    public func loadDefaultEntries() {
-        let entrySep13 = SkinLogEntry(
-            dateString: "September 13",
-            title: "Glow day",
-            subtitle: "Low redness · routine complete",
-            mood: .calm,
-            note: "Skin looked calm today. SPF layered well over vitamin C serum.",
-            conditions: ["Low redness", "Routine complete", "SPF applied"],
-            badgeText: "Good",
-            hasDot: false,
-            isHighlighted: true
-        )
-        
-        let entrySep9 = SkinLogEntry(
-            dateString: "September 9",
-            title: "Dryness note",
-            subtitle: "Cheeks felt tight after cleanser",
-            mood: .dry,
-            note: "Cheeks felt tight after cleanser. Layered extra barrier balm at night.",
-            conditions: ["Routine complete"],
-            badgeText: "Note",
-            hasDot: true,
-            isHighlighted: false
-        )
-        
-        let entrySep6 = SkinLogEntry(
-            dateString: "September 6",
-            title: "Breakout note",
-            subtitle: "Breakout near chin",
-            mood: .breakout,
-            note: "Breakout near chin after trying new sunscreen sample.",
-            conditions: ["Low redness"],
-            badgeText: "Note",
-            hasDot: false,
-            isHighlighted: false
-        )
-        
-        self.entries = [entrySep13, entrySep9, entrySep6]
-    }
-    
-    public func saveEntry(_ entry: SkinLogEntry) {
-        if let idx = entries.firstIndex(where: { $0.id == entry.id || $0.dateString == entry.dateString }) {
-            entries[idx] = entry
-        } else {
-            entries.insert(entry, at: 0)
-        }
+    /// One line for a list row: the moods, or the start of the note when no mood was chosen.
+    var summary: String {
+        if !moodLabels.isEmpty { return moodLabels.joined(separator: " · ") }
+        return notes.isEmpty ? "Logged" : notes
     }
 }
 
@@ -246,21 +148,21 @@ public struct CalendarTabBar: View {
     }
 }
 
-// MARK: - Skin Calendar View (Image 1)
+// MARK: - Skin Calendar View
 
-public struct SkinCalendarView: View {
+struct SkinCalendarView: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject public var store: SkinJournalStore
+    @ObservedObject var store: JournalStore
     
-    public var backTitle: String
-    public var showsTabBar: Bool
-    public var onBack: (() -> Void)?
-    public var onOpenLog: ((SkinLogEntry) -> Void)?
-    public var onOpenJournal: (() -> Void)?
-    public var onSelectTab: ((Int) -> Void)?
+    var backTitle: String
+    var showsTabBar: Bool
+    var onBack: (() -> Void)?
+    var onOpenJournal: (() -> Void)?
+    var onSelectTab: ((Int) -> Void)?
     
-    @State private var selectedDay: Int = 13
-    @State private var presentedLog: SkinLogEntry? = nil
+    @State private var month: JournalMonthGrid
+    @State private var selectedDay: JournalDay?
+    @State private var presentedDay: JournalDay? = nil
     
     // Theme Colors
     private let brandBrown = Color(hex: "#6F4E37")
@@ -272,35 +174,41 @@ public struct SkinCalendarView: View {
     private let lavenderIcon = Color(hex: "#E0DBF5")
     private let cardBorder = Color(hex: "#EAE5F4")
     
-    public init(
-        store: SkinJournalStore = .shared,
+    init(
+        store: JournalStore = .shared,
         backTitle: String = "Journal",
         showsTabBar: Bool = false,
         onBack: (() -> Void)? = nil,
-        onOpenLog: ((SkinLogEntry) -> Void)? = nil,
         onOpenJournal: (() -> Void)? = nil,
         onSelectTab: ((Int) -> Void)? = nil
     ) {
-        self.store = store
+        self._store = ObservedObject(wrappedValue: store)
         self.backTitle = backTitle
         self.showsTabBar = showsTabBar
         self.onBack = onBack
-        self.onOpenLog = onOpenLog
         self.onOpenJournal = onOpenJournal
         self.onSelectTab = onSelectTab
+        let today = JournalDay(Date())
+        self._month = State(initialValue: JournalMonthGrid(containing: today))
+        self._selectedDay = State(initialValue: today)
     }
     
-    public var body: some View {
+    private var today: JournalDay { JournalDay(Date()) }
+    
+    var body: some View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 24) {
-                    // 1. Navigation Header (< Journal)
                     headerSection
                     
-                    // 2. Calendar Card (September 2026 Grid)
+                    if let problem = store.loadError {
+                        Text(problem)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(inkSecondary)
+                    }
+                    
                     calendarCard
                     
-                    // 3. Recent Logs Section
                     recentLogsSection
                 }
                 .padding(.horizontal, 24)
@@ -308,24 +216,20 @@ public struct SkinCalendarView: View {
                 .padding(.bottom, showsTabBar ? 16 : 36)
             }
             
-            // Bottom Tab Bar matching Image 1
             if showsTabBar {
                 CalendarTabBar(selectedIndex: 4, onSelectTab: onSelectTab)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(surfaceBase)
-        .sheet(item: $presentedLog) { log in
+        .sheet(item: $presentedDay) { day in
             SkinLogView(
-                entry: log,
+                store: store,
+                day: day,
                 backTitle: "Calendar",
                 showsTabBar: showsTabBar,
                 onDismiss: {
-                    presentedLog = nil
-                },
-                onSave: { updatedLog in
-                    store.saveEntry(updatedLog)
-                    presentedLog = nil
+                    presentedDay = nil
                 },
                 onSelectTab: onSelectTab
             )
@@ -368,20 +272,31 @@ public struct SkinCalendarView: View {
     }
     
     // MARK: - 2. Calendar Card
+    private var canGoForward: Bool { month.key < today.monthKey }
+    /// Matches the earliest year `JournalDay` accepts, so the arrow never shifts past a month
+    /// that `JournalMonthGrid` can't represent.
+    private var canGoBack: Bool { month.key > "1900-01" }
+
     private var calendarCard: some View {
         VStack(spacing: 20) {
-            // Month Title
-            HStack {
-                Text("September 2026")
+            // Month title with previous / next month arrows
+            HStack(spacing: 8) {
+                Text(month.title)
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(inkPrimary)
                 Spacer()
+                monthArrow(systemImage: "chevron.left", label: "Previous month", enabled: canGoBack) {
+                    month = month.shifted(by: -1)
+                }
+                monthArrow(systemImage: "chevron.right", label: "Next month", enabled: canGoForward) {
+                    month = month.shifted(by: 1)
+                }
             }
             .padding(.horizontal, 6)
             
             // Weekday Headers: S M T W T F S
             HStack(spacing: 0) {
-                ForEach(["S", "M", "T", "W", "T", "F", "S"], id: \.self) { day in
+                ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, day in
                     Text(day)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(inkPrimary)
@@ -389,61 +304,14 @@ public struct SkinCalendarView: View {
                 }
             }
             
-            // Days Grid
+            // Days Grid, built from the real month
             VStack(spacing: 12) {
-                // Row 1: Aug 30, 31, Sep 1..5
-                HStack(spacing: 0) {
-                    dayCell(number: 30, isCurrentMonth: false)
-                    dayCell(number: 31, isCurrentMonth: false)
-                    dayCell(number: 1)
-                    dayCell(number: 2)
-                    dayCell(number: 3)
-                    dayCell(number: 4)
-                    dayCell(number: 5)
-                }
-                
-                // Row 2: 6..12 (9 has a dot)
-                HStack(spacing: 0) {
-                    dayCell(number: 6)
-                    dayCell(number: 7)
-                    dayCell(number: 8)
-                    dayCell(number: 9, hasDot: true)
-                    dayCell(number: 10)
-                    dayCell(number: 11)
-                    dayCell(number: 12)
-                }
-                
-                // Row 3: 13..19 (13 is selected, 16 is soft highlighted)
-                HStack(spacing: 0) {
-                    dayCell(number: 13, isSelected: selectedDay == 13)
-                    dayCell(number: 14)
-                    dayCell(number: 15)
-                    dayCell(number: 16, isSoftHighlighted: true)
-                    dayCell(number: 17)
-                    dayCell(number: 18)
-                    dayCell(number: 19)
-                }
-                
-                // Row 4: 20..26 (22 has a dot)
-                HStack(spacing: 0) {
-                    dayCell(number: 20)
-                    dayCell(number: 21)
-                    dayCell(number: 22, hasDot: true)
-                    dayCell(number: 23)
-                    dayCell(number: 24)
-                    dayCell(number: 25)
-                    dayCell(number: 26)
-                }
-                
-                // Row 5: 27..30, Oct 1..3
-                HStack(spacing: 0) {
-                    dayCell(number: 27)
-                    dayCell(number: 28)
-                    dayCell(number: 29)
-                    dayCell(number: 30)
-                    dayCell(number: 1, isCurrentMonth: false)
-                    dayCell(number: 2, isCurrentMonth: false)
-                    dayCell(number: 3, isCurrentMonth: false)
+                ForEach(Array(month.weeks.enumerated()), id: \.offset) { _, week in
+                    HStack(spacing: 0) {
+                        ForEach(Array(week.enumerated()), id: \.offset) { _, cell in
+                            dayCell(cell)
+                        }
+                    }
                 }
             }
         }
@@ -458,53 +326,32 @@ public struct SkinCalendarView: View {
         )
     }
     
-    private func dayCell(
-        number: Int,
-        isCurrentMonth: Bool = true,
-        hasDot: Bool = false,
-        isSelected: Bool = false,
-        isSoftHighlighted: Bool = false
-    ) -> some View {
-        Button(action: {
-            if isCurrentMonth {
-                selectedDay = number
-                if let entry = store.entries.first(where: { $0.dateString == "September \(number)" }) {
-                    if let onOpenLog = onOpenLog {
-                        onOpenLog(entry)
-                    } else {
-                        presentedLog = entry
-                    }
-                } else if number == 13 {
-                    let sep13 = store.entries.first(where: { $0.dateString.contains("13") }) ?? SkinLogEntry(
-                        dateString: "September 13",
-                        title: "September 13 Log",
-                        subtitle: "Track how your skin felt today.",
-                        mood: .calm,
-                        note: "Skin looked calm today. SPF layered well over vitamin C serum.",
-                        conditions: ["Low redness", "Routine complete", "SPF applied"],
-                        badgeText: "Good"
-                    )
-                    if let onOpenLog = onOpenLog {
-                        onOpenLog(sep13)
-                    } else {
-                        presentedLog = sep13
-                    }
-                } else {
-                    let newLog = SkinLogEntry(
-                        dateString: "September \(number)",
-                        title: "September \(number) Log",
-                        subtitle: "Track how your skin felt today.",
-                        mood: nil,
-                        note: "",
-                        conditions: ["Routine complete"]
-                    )
-                    if let onOpenLog = onOpenLog {
-                        onOpenLog(newLog)
-                    } else {
-                        presentedLog = newLog
-                    }
-                }
-            }
+    private func monthArrow(systemImage: String, label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(enabled ? inkSecondary : Color(hex: "#BDB8C7"))
+                .frame(width: 36, height: 36)
+                .background(enabled ? softHighlightCircle.opacity(0.6) : Color.clear)
+                .clipShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+    
+    private func dayCell(_ cell: JournalMonthGrid.Cell) -> some View {
+        let day = cell.day
+        let isFuture = day.map { $0 > today } ?? false
+        let isAvailable = day != nil && !isFuture
+        let isSelected = day != nil && day == selectedDay
+        let isToday = day != nil && day == today
+        let hasEntry = day.map { store.entry(on: $0) != nil } ?? false
+        
+        return Button(action: {
+            guard let day, isAvailable else { return }
+            selectedDay = day
+            presentedDay = day
         }) {
             VStack(spacing: 3) {
                 ZStack {
@@ -512,22 +359,22 @@ public struct SkinCalendarView: View {
                         Circle()
                             .fill(selectedCircleColor)
                             .frame(width: 40, height: 40)
-                    } else if isSoftHighlighted {
+                    } else if isToday {
                         Circle()
                             .fill(softHighlightCircle)
                             .frame(width: 40, height: 40)
                     }
                     
-                    Text("\(number)")
-                        .font(.system(size: 16, weight: isSelected ? .bold : (isSoftHighlighted ? .semibold : .regular)))
+                    Text("\(cell.number)")
+                        .font(.system(size: 16, weight: isSelected ? .bold : (isToday ? .semibold : .regular)))
                         .foregroundStyle(
-                            !isCurrentMonth ? Color(hex: "#BDB8C7") :
+                            !isAvailable ? Color(hex: "#BDB8C7") :
                                 (isSelected ? Color.white : inkPrimary)
                         )
                 }
                 .frame(width: 40, height: 40)
                 
-                if hasDot {
+                if hasEntry {
                     Circle()
                         .fill(brandBrown)
                         .frame(width: 4, height: 4)
@@ -539,6 +386,7 @@ public struct SkinCalendarView: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
+        .disabled(!isAvailable)
     }
     
     // MARK: - 3. Recent Logs Section
@@ -548,52 +396,29 @@ public struct SkinCalendarView: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandBrown)
             
-            VStack(spacing: 12) {
-                // Card 1: Glow day
-                logRowCard(
-                    title: "Glow day",
-                    subtitle: "Low redness · routine complete",
-                    badgeText: "Good",
-                    onTap: {
-                        let sep13 = store.entries.first(where: { $0.dateString.contains("13") }) ?? SkinLogEntry(
-                            dateString: "September 13",
-                            title: "September 13 Log",
-                            subtitle: "Track how your skin felt today.",
-                            mood: .calm,
-                            note: "Skin looked calm today. SPF layered well over vitamin C serum.",
-                            conditions: ["Low redness", "Routine complete", "SPF applied"],
-                            badgeText: "Good"
+            if store.entries.isEmpty {
+                Text("No logs yet. Tap a day on the calendar to add your first one.")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(inkSecondary)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(cardBorder, lineWidth: 1)
+                    )
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(store.entries.prefix(3)) { entry in
+                        logRowCard(
+                            title: entry.day.displayText,
+                            subtitle: entry.summary,
+                            badgeText: entry.moodLabels.first ?? "Note",
+                            onTap: { presentedDay = entry.day }
                         )
-                        if let onOpenLog = onOpenLog {
-                            onOpenLog(sep13)
-                        } else {
-                            presentedLog = sep13
-                        }
                     }
-                )
-                
-                // Card 2: Dryness note
-                logRowCard(
-                    title: "Dryness note",
-                    subtitle: "Cheeks felt tight after cleanser",
-                    badgeText: "Note",
-                    onTap: {
-                        let sep9 = store.entries.first(where: { $0.dateString.contains("9") }) ?? SkinLogEntry(
-                            dateString: "September 9",
-                            title: "Dryness note",
-                            subtitle: "Cheeks felt tight after cleanser",
-                            mood: .dry,
-                            note: "Cheeks felt tight after cleanser. Layered extra barrier balm at night.",
-                            conditions: ["Routine complete"],
-                            badgeText: "Note"
-                        )
-                        if let onOpenLog = onOpenLog {
-                            onOpenLog(sep9)
-                        } else {
-                            presentedLog = sep9
-                        }
-                    }
-                )
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -619,6 +444,7 @@ public struct SkinCalendarView: View {
                     Text(subtitle)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(inkSecondary)
+                        .lineLimit(1)
                 }
                 
                 Spacer()
@@ -626,6 +452,7 @@ public struct SkinCalendarView: View {
                 Text(badgeText)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(inkSecondary)
+                    .lineLimit(1)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
                     .background(softHighlightCircle)
@@ -645,23 +472,27 @@ public struct SkinCalendarView: View {
     }
 }
 
-// MARK: - Skin Log View (Images 2 & 3)
+// MARK: - Skin Log View (one day's log: add, edit, delete)
 
-public struct SkinLogView: View {
+struct SkinLogView: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var store: JournalStore
+    @ObservedObject var routines: RoutineStore
     
-    @State public var entry: SkinLogEntry
-    public var backTitle: String
-    public var showsTabBar: Bool
-    public var showsValidationButton: Bool
-    public var onDismiss: (() -> Void)?
-    public var onSave: ((SkinLogEntry) -> Void)?
-    public var onSelectTab: ((Int) -> Void)?
+    let day: JournalDay
+    var backTitle: String
+    var showsTabBar: Bool
+    var onDismiss: (() -> Void)?
+    var onSelectTab: ((Int) -> Void)?
     
-    @State private var selectedMood: SkinMood?
+    @State private var selectedMoods: Set<SkinMood>
+    @State private var otherSelected: Bool
+    @State private var otherText: String
     @State private var noteText: String
-    @State private var selectedConditions: Set<String>
+    @State private var selectedProducts: [JournalProduct]
+    @State private var errorMessage: String?
     @State private var showSavedAlert: Bool = false
+    @State private var showDeleteConfirm: Bool = false
     
     // Theme Colors
     private let brandBrown = Color(hex: "#6F4E37")
@@ -672,47 +503,63 @@ public struct SkinLogView: View {
     private let sageGreenText = Color(hex: "#2E4826")
     private let borderPurple = Color(hex: "#7C83BC")
     private let unselectedBorder = Color(hex: "#DFD8F5")
-    private let validationPeach = Color(hex: "#FDC89F")
+    private let errorRed = Color(hex: "#A33B3B")
     
-    public init(
-        entry: SkinLogEntry,
+    init(
+        store: JournalStore = .shared,
+        routines: RoutineStore = .shared,
+        day: JournalDay,
         backTitle: String = "Calendar",
         showsTabBar: Bool = false,
-        showsValidationButton: Bool = true,
         onDismiss: (() -> Void)? = nil,
-        onSave: ((SkinLogEntry) -> Void)? = nil,
         onSelectTab: ((Int) -> Void)? = nil
     ) {
-        self._entry = State(initialValue: entry)
+        self._store = ObservedObject(wrappedValue: store)
+        self._routines = ObservedObject(wrappedValue: routines)
+        self.day = day
         self.backTitle = backTitle
         self.showsTabBar = showsTabBar
-        self.showsValidationButton = showsValidationButton
         self.onDismiss = onDismiss
-        self.onSave = onSave
         self.onSelectTab = onSelectTab
-        self._selectedMood = State(initialValue: entry.mood ?? .calm)
-        self._noteText = State(initialValue: entry.note.isEmpty ? "Skin looked calm today. SPF layered well over vitamin C serum." : entry.note)
-        let initialConditions = entry.conditions.isEmpty ? ["Low redness", "Routine complete", "SPF applied"] : entry.conditions
-        self._selectedConditions = State(initialValue: Set(initialConditions))
+        let existing = store.entry(on: day)
+        self._selectedMoods = State(initialValue: existing?.moods ?? [])
+        self._otherSelected = State(initialValue: !(existing?.otherMood.isEmpty ?? true))
+        self._otherText = State(initialValue: existing?.otherMood ?? "")
+        self._noteText = State(initialValue: existing?.notes ?? "")
+        self._selectedProducts = State(initialValue: existing?.products ?? [])
     }
     
-    public var body: some View {
+    private var hasSavedEntry: Bool { store.entry(on: day) != nil }
+    
+    /// The products in the person's current routines, plus any already on this entry.
+    private var availableProducts: [JournalProduct] {
+        var seen = Set<RoutineProductReference>()
+        var result: [JournalProduct] = []
+        for routine in routines.currentRoutines {
+            for step in routine.steps {
+                if let product = step.product, seen.insert(product.reference).inserted {
+                    result.append(JournalProduct(reference: product.reference, name: product.name))
+                }
+            }
+        }
+        for product in selectedProducts where seen.insert(product.reference).inserted {
+            result.append(product)
+        }
+        return result
+    }
+    
+    var body: some View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 26) {
-                    // Header (< Calendar / < Journal)
                     headerSection
                     
-                    // 1. Skin Mood Section
                     skinMoodSection
                     
-                    // 2. Journal Note Section
+                    productsSection
+                    
                     journalNoteSection
                     
-                    // 3. Skin Conditions Section
-                    skinConditionsSection
-                    
-                    // 4. Action Buttons (Save skin log / Continue without mood / Validation)
                     actionButtonsSection
                 }
                 .padding(.horizontal, 24)
@@ -720,7 +567,6 @@ public struct SkinLogView: View {
                 .padding(.bottom, showsTabBar ? 16 : 36)
             }
             
-            // Bottom Tab Bar matching Image 2 & 3
             if showsTabBar {
                 CalendarTabBar(selectedIndex: 4, onSelectTab: onSelectTab)
             }
@@ -728,28 +574,30 @@ public struct SkinLogView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(surfaceBase)
         .alert("Log Saved", isPresented: $showSavedAlert) {
-            Button("OK") {
-                if let onDismiss = onDismiss {
-                    onDismiss()
-                } else {
-                    dismiss()
-                }
-            }
+            Button("OK") { close() }
         } message: {
-            Text("Your skin log for \(entry.dateString) has been updated.")
+            Text("Your skin log for \(day.displayText) has been saved.")
+        }
+        .confirmationDialog("Delete this entry?", isPresented: $showDeleteConfirm, titleVisibility: .visible) {
+            Button("Delete entry", role: .destructive) { deleteEntry() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your \(day.displayText) log will be removed from this phone. It leaves your account copy the next time you save.")
+        }
+    }
+    
+    private func close() {
+        if let onDismiss = onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
         }
     }
     
     // MARK: - Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button(action: {
-                if let onDismiss = onDismiss {
-                    onDismiss()
-                } else {
-                    dismiss()
-                }
-            }) {
+            Button(action: close) {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
@@ -761,11 +609,11 @@ public struct SkinLogView: View {
             .buttonStyle(.plain)
             
             VStack(alignment: .leading, spacing: 6) {
-                Text(entry.title.contains("Log") ? entry.title : "\(entry.dateString) Log")
+                Text("\(day.displayText) Log")
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(brandBrown)
                 
-                Text("Track how your skin felt today.")
+                Text(day == JournalDay(Date()) ? "Track how your skin felt today." : "Track how your skin felt on this day.")
                     .font(.system(size: 15, weight: .regular))
                     .foregroundStyle(inkSecondary)
             }
@@ -780,7 +628,6 @@ public struct SkinLogView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(brandBrown)
             
-            // Mood Pills Row 1 & Row 2
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     moodPill(.calm)
@@ -789,24 +636,51 @@ public struct SkinLogView: View {
                 }
                 HStack(spacing: 12) {
                     moodPill(.breakout)
+                    moodPill(.irritated)
                     moodPill(.glowy)
                 }
+                HStack(spacing: 12) {
+                    otherPill
+                }
+            }
+            
+            if otherSelected {
+                TextField("Describe how your skin felt", text: $otherText)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(inkAccent)
+                    .padding(14)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(borderPurple, lineWidth: 1.2)
+                    )
             }
         }
     }
     
     private func moodPill(_ mood: SkinMood) -> some View {
-        let isSelected = selectedMood == mood
-        return Button(action: {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                if selectedMood == mood {
-                    selectedMood = nil
-                } else {
-                    selectedMood = mood
-                }
+        let isSelected = selectedMoods.contains(mood)
+        return pill(mood.displayName, isSelected: isSelected) {
+            if isSelected {
+                selectedMoods.remove(mood)
+            } else {
+                selectedMoods.insert(mood)
             }
+        }
+    }
+    
+    private var otherPill: some View {
+        pill("Other", isSelected: otherSelected) {
+            otherSelected.toggle()
+        }
+    }
+    
+    private func pill(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: {
+            withAnimation(.easeInOut(duration: 0.15)) { action() }
         }) {
-            Text(mood.displayName)
+            Text(title)
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(isSelected ? Color.white : brandBrown)
                 .padding(.horizontal, 20)
@@ -819,14 +693,78 @@ public struct SkinLogView: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     
-    // MARK: - 2. Journal Note Section
-    private var journalNoteSection: some View {
+    // MARK: - 2. Products Section
+    private var productsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Journal note")
+            Text("Products used")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(brandBrown)
+            
+            if availableProducts.isEmpty {
+                Text("Add products to a current routine and they will show up here to check off.")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(inkSecondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10, alignment: .leading)],
+                          alignment: .leading, spacing: 10) {
+                    ForEach(availableProducts, id: \.reference) { product in
+                        productChip(product)
+                    }
+                }
+            }
+        }
+    }
+    
+    private func productChip(_ product: JournalProduct) -> some View {
+        let isSelected = selectedProducts.contains { $0.reference == product.reference }
+        return Button(action: {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                if isSelected {
+                    selectedProducts.removeAll { $0.reference == product.reference }
+                } else if selectedProducts.count < JournalEntry.maximumProducts {
+                    selectedProducts.append(product)
+                }
+            }
+        }) {
+            HStack(spacing: 6) {
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                Text(product.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .foregroundStyle(isSelected ? sageGreenText : inkSecondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(isSelected ? sageGreen : Color.white)
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(isSelected ? Color.clear : unselectedBorder, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+    
+    // MARK: - 3. Journal Note Section
+    private var journalNoteSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Journal note")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(brandBrown)
+                Spacer()
+                Text("\(noteText.count)/\(JournalEntry.maximumNotesLength)")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(noteText.count > JournalEntry.maximumNotesLength ? errorRed : inkSecondary)
+            }
             
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -846,51 +784,16 @@ public struct SkinLogView: View {
         }
     }
     
-    // MARK: - 3. Skin Conditions Section
-    private var skinConditionsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Skin conditions")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(brandBrown)
-            
-            HStack(spacing: 10) {
-                conditionChip("Low redness")
-                conditionChip("Routine complete")
-                conditionChip("SPF applied")
-            }
-        }
-    }
-    
-    private func conditionChip(_ text: String) -> some View {
-        let isSelected = selectedConditions.contains(text)
-        return Button(action: {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                if selectedConditions.contains(text) {
-                    selectedConditions.remove(text)
-                } else {
-                    selectedConditions.insert(text)
-                }
-            }
-        }) {
-            Text(text)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(isSelected ? sageGreenText : inkSecondary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(isSelected ? sageGreen : Color.white)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(isSelected ? Color.clear : unselectedBorder, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-    
-    // MARK: - 4. Action Buttons Section (Images 2 & 3)
+    // MARK: - 4. Action Buttons Section
     private var actionButtonsSection: some View {
         VStack(spacing: 14) {
-            // Save skin log (Primary Brown Capsule Button)
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(errorRed)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            
             Button(action: saveLogAction) {
                 Text("Save skin log")
                     .font(.system(size: 16, weight: .bold))
@@ -902,30 +805,11 @@ public struct SkinLogView: View {
             }
             .buttonStyle(.plain)
             
-            // Image 3: Peach button "Save without mood (validation)"
-            if showsValidationButton {
-                Button(action: {
-                    selectedMood = nil
-                    saveLogAction()
-                }) {
-                    Text("Save without mood (validation)")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(brandBrown)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 52)
-                        .background(validationPeach)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            } else {
-                // Image 2: Text link "Continue without mood"
-                Button(action: {
-                    selectedMood = nil
-                    saveLogAction()
-                }) {
-                    Text("Continue without mood")
+            if hasSavedEntry {
+                Button(action: { showDeleteConfirm = true }) {
+                    Text("Delete entry")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(inkAccent)
+                        .foregroundStyle(errorRed)
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.plain)
@@ -935,29 +819,64 @@ public struct SkinLogView: View {
     }
     
     private func saveLogAction() {
-        var updated = entry
-        updated.mood = selectedMood
-        updated.note = noteText
-        updated.conditions = Array(selectedConditions)
-        onSave?(updated)
-        showSavedAlert = true
+        let entry = JournalEntry(
+            day: day,
+            moods: selectedMoods,
+            otherMood: otherSelected ? otherText : "",
+            products: selectedProducts,
+            notes: noteText
+        )
+        do {
+            try store.save(entry)
+            errorMessage = nil
+            showSavedAlert = true
+        } catch {
+            errorMessage = Self.message(for: error)
+        }
+    }
+    
+    private func deleteEntry() {
+        do {
+            try store.delete(day: day)
+            close()
+        } catch {
+            errorMessage = "Could not delete this entry. Please try again."
+        }
+    }
+    
+    /// What the person is told when a save is refused.
+    static func message(for error: Error) -> String {
+        if let problem = error as? JournalStore.StoreError {
+            switch problem {
+            case .invalidEntry(let problems):
+                return problems.joined(separator: " ")
+            case .limitReached:
+                return "Your journal is full (\(JournalStore.maximumEntries) days). Delete an older entry to add a new day."
+            case .futureDay:
+                return "You can't log a day that hasn't happened yet."
+            case .unreadableExistingStore:
+                return "Your saved journal couldn't be read, so nothing can be saved right now."
+            default:
+                break
+            }
+        }
+        return "Could not save this entry. Please try again."
     }
 }
 
-// MARK: - Skin Journal View (Image 4)
+// MARK: - Skin Journal View (read-only list; tap an entry to open its log)
 
-public struct SkinJournalView: View {
+struct SkinJournalView: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject public var store: SkinJournalStore
+    @ObservedObject var store: JournalStore
     
-    public var backTitle: String
-    public var showsTabBar: Bool
-    public var onBack: (() -> Void)?
-    public var onOpenCalendar: (() -> Void)?
-    public var onSelectTab: ((Int) -> Void)?
+    var backTitle: String
+    var showsTabBar: Bool
+    var onBack: (() -> Void)?
+    var onOpenCalendar: (() -> Void)?
+    var onSelectTab: ((Int) -> Void)?
     
-    @State private var selectedMood: SkinMood = .calm
-    @State private var presentedLog: SkinLogEntry? = nil
+    @State private var presentedDay: JournalDay? = nil
     @State private var showCalendarView: Bool = false
     
     // Theme Colors
@@ -969,15 +888,15 @@ public struct SkinJournalView: View {
     private let cardBorder = Color(hex: "#EFEAF6")
     private let unselectedBorder = Color(hex: "#DFD8F5")
     
-    public init(
-        store: SkinJournalStore = .shared,
+    init(
+        store: JournalStore = .shared,
         backTitle: String = "Home",
         showsTabBar: Bool = false,
         onBack: (() -> Void)? = nil,
         onOpenCalendar: (() -> Void)? = nil,
         onSelectTab: ((Int) -> Void)? = nil
     ) {
-        self.store = store
+        self._store = ObservedObject(wrappedValue: store)
         self.backTitle = backTitle
         self.showsTabBar = showsTabBar
         self.onBack = onBack
@@ -985,20 +904,22 @@ public struct SkinJournalView: View {
         self.onSelectTab = onSelectTab
     }
     
-    public var body: some View {
+    private var today: JournalDay { JournalDay(Date()) }
+    
+    var body: some View {
         VStack(spacing: 0) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 26) {
-                    // Header (< Home / Calendar Shortcut)
                     headerSection
                     
-                    // Today Highlight Card (Pink Gradient)
+                    if let problem = store.loadError {
+                        Text(problem)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(inkSecondary)
+                    }
+                    
                     todayHighlightCard
                     
-                    // "How did your skin feel?" Section
-                    howSkinFeltSection
-                    
-                    // "Recent entries" Section
                     recentEntriesSection
                 }
                 .padding(.horizontal, 24)
@@ -1012,17 +933,14 @@ public struct SkinJournalView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(surfaceBase)
-        .sheet(item: $presentedLog) { log in
+        .sheet(item: $presentedDay) { day in
             SkinLogView(
-                entry: log,
+                store: store,
+                day: day,
                 backTitle: "Journal",
                 showsTabBar: showsTabBar,
                 onDismiss: {
-                    presentedLog = nil
-                },
-                onSave: { updated in
-                    store.saveEntry(updated)
-                    presentedLog = nil
+                    presentedDay = nil
                 },
                 onSelectTab: onSelectTab
             )
@@ -1104,8 +1022,8 @@ public struct SkinJournalView: View {
     
     // MARK: - Today Highlight Card (Pink/Peach Gradient)
     private var todayHighlightCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // Top Row: Today + Badge
+        let entry = store.entry(on: today)
+        return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Today")
                     .font(.system(size: 14, weight: .semibold))
@@ -1113,28 +1031,48 @@ public struct SkinJournalView: View {
                 
                 Spacer()
                 
-                Text(store.todayMoodText)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(brandBrown)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.35))
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule().stroke(Color.white.opacity(0.7), lineWidth: 1)
-                    )
+                if let entry, !entry.moodLabels.isEmpty {
+                    Text(entry.moodLabels.joined(separator: " / "))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(brandBrown)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 5)
+                        .background(Color.white.opacity(0.35))
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule().stroke(Color.white.opacity(0.7), lineWidth: 1)
+                        )
+                }
             }
             
-            // Middle: Note text
-            Text(store.todayNote)
+            Text(entry == nil
+                 ? "No entry yet. How does your skin feel today?"
+                 : (entry?.notes.isEmpty == false ? entry?.notes ?? "" : "No note added."))
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(brandBrown)
                 .lineSpacing(4)
             
-            // Bottom: Routine complete
-            Text("Routine complete ✓")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(brandBrown)
+            HStack {
+                if let entry, !entry.products.isEmpty {
+                    Text(entry.products.count == 1 ? "1 product used" : "\(entry.products.count) products used")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(brandBrown)
+                }
+                
+                Spacer()
+                
+                Button(action: { presentedDay = today }) {
+                    Text(entry == nil ? "Log today" : "Edit")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(brandBrown)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(Color.white.opacity(0.55))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1152,52 +1090,6 @@ public struct SkinJournalView: View {
         .shadow(color: Color.black.opacity(0.04), radius: 6, x: 0, y: 3)
     }
     
-    // MARK: - "How did your skin feel?" Section
-    private var howSkinFeltSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("How did your skin feel?")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(brandBrown)
-            
-            // Pills: Calm, Dry, Redness, Breakout, Irritated, Glowy
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    moodChip(.calm)
-                    moodChip(.dry)
-                    moodChip(.redness)
-                }
-                HStack(spacing: 12) {
-                    moodChip(.breakout)
-                    moodChip(.irritated)
-                    moodChip(.glowy)
-                }
-            }
-        }
-    }
-    
-    private func moodChip(_ mood: SkinMood) -> some View {
-        let isSelected = selectedMood == mood
-        return Button(action: {
-            withAnimation(.easeInOut(duration: 0.15)) {
-                selectedMood = mood
-                store.todayMoodText = mood.displayName
-            }
-        }) {
-            Text(mood.displayName)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isSelected ? Color.white : brandBrown)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-                .background(isSelected ? brandBrown : Color.white)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(isSelected ? Color.clear : unselectedBorder, lineWidth: 1.2)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-    
     // MARK: - "Recent entries" Section
     private var recentEntriesSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -1205,18 +1097,32 @@ public struct SkinJournalView: View {
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandBrown)
             
-            VStack(spacing: 12) {
-                ForEach(store.entries) { entry in
-                    entryRow(entry)
+            if store.entries.isEmpty {
+                Text("Your journal is empty. Log how your skin feels today, or pick a day on the calendar.")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(inkSecondary)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(cardBorder, lineWidth: 1)
+                    )
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(store.entries) { entry in
+                        entryRow(entry)
+                    }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     
-    private func entryRow(_ entry: SkinLogEntry) -> some View {
+    private func entryRow(_ entry: JournalEntry) -> some View {
         Button(action: {
-            presentedLog = entry
+            presentedDay = entry.day
         }) {
             HStack(spacing: 16) {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -1224,13 +1130,14 @@ public struct SkinJournalView: View {
                     .frame(width: 48, height: 48)
                 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.dateString)
+                    Text(entry.day.displayText)
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(brandBrown)
                     
-                    Text(entry.subtitle)
+                    Text(entry.summary)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(inkSecondary)
+                        .lineLimit(1)
                 }
                 
                 Spacer()
@@ -1255,44 +1162,19 @@ public struct SkinJournalView: View {
 
 // MARK: - Previews
 
-#Preview("Skin Calendar (Image 1)") {
-    SkinCalendarView(showsTabBar: true)
+@MainActor
+private func previewStore() -> JournalStore {
+    JournalStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("journal-preview.json"))
 }
 
-#Preview("September 13 Log - Standard (Image 2)") {
-    SkinLogView(
-        entry: SkinLogEntry(
-            dateString: "September 13",
-            title: "September 13 Log",
-            subtitle: "Track how your skin felt today.",
-            mood: .calm,
-            note: "Skin looked calm today. SPF layered well over vitamin C serum.",
-            conditions: ["Low redness", "Routine complete", "SPF applied"],
-            badgeText: "Good"
-        ),
-        backTitle: "Calendar",
-        showsTabBar: true,
-        showsValidationButton: false
-    )
+#Preview("Skin Calendar") {
+    SkinCalendarView(store: previewStore(), showsTabBar: true)
 }
 
-#Preview("September 13 Log - Validation (Image 3)") {
-    SkinLogView(
-        entry: SkinLogEntry(
-            dateString: "September 13",
-            title: "September 13 Log",
-            subtitle: "Track how your skin felt today.",
-            mood: .calm,
-            note: "Skin looked calm today. SPF layered well over vitamin C serum.",
-            conditions: ["Low redness", "Routine complete", "SPF applied"],
-            badgeText: "Good"
-        ),
-        backTitle: "Journal",
-        showsTabBar: true,
-        showsValidationButton: true
-    )
+#Preview("Skin Log - today") {
+    SkinLogView(store: previewStore(), day: JournalDay(Date()), backTitle: "Calendar", showsTabBar: true)
 }
 
-#Preview("Skin Journal (Image 4)") {
-    SkinJournalView()
+#Preview("Skin Journal") {
+    SkinJournalView(store: previewStore())
 }
