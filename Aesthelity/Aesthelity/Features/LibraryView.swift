@@ -227,6 +227,7 @@ public struct RecentSaveCard: View {
             HStack(spacing: 4) {
                 Image(systemName: "circle.dashed")
                     .font(.system(size: 13, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text(save.badgeText)
                     .font(.system(size: 13, weight: .semibold))
             }
@@ -496,6 +497,7 @@ public struct LibraryView: View {
             Text("Library")
                 .font(.system(size: 32, weight: .bold))
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11)) // #43281C
+                .accessibilityAddTraits(.isHeader)
             
             Text("Products organized by relationship.")
                 .font(.system(size: 15, weight: .regular))
@@ -520,7 +522,8 @@ public struct LibraryView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(Color(hex: "#50578F"))
                 }
-                
+                .accessibilityHidden(true)
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Product Catalog")
                         .font(.system(size: 15, weight: .semibold))
@@ -535,6 +538,7 @@ public struct LibraryView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color(hex: "#7C83BC"))
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -581,6 +585,7 @@ public struct LibraryView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedCategory == category ? .isSelected : [])
                     .accessibilityIdentifier("library.categoryChip.\(category.rawValue)")
                 }
             }
@@ -594,20 +599,24 @@ public struct LibraryView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.6))
-            
+                .accessibilityHidden(true)
+
             TextField("Search your products...", text: $searchText)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityIdentifier("library.searchField")
-            
+
             if !searchText.isEmpty {
                 Button(action: {
                     searchText = ""
                 }) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.6))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
                 .accessibilityIdentifier("library.clearSearch")
             }
         }
@@ -627,6 +636,7 @@ public struct LibraryView: View {
             Text("Want to try")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
+                .accessibilityAddTraits(.isHeader)
             
             if filteredProducts.isEmpty {
                 Text("No products match the selected filter.")
@@ -661,6 +671,7 @@ public struct LibraryView: View {
             Text("Recent saves")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
+                .accessibilityAddTraits(.isHeader)
             
             if filteredRecentSaves.isEmpty {
                 Text("No saved products match the selected filter.")
@@ -708,7 +719,8 @@ public struct LibraryView: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
@@ -749,18 +761,21 @@ public struct LibraryView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                     .frame(width: 24, height: 24)
-                
+                    .accessibilityHidden(true)
+
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
-                
+
                 if isSelected {
                     Capsule()
                         .fill(Color(red: 0.31, green: 0.34, blue: 0.56))
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -769,6 +784,7 @@ public struct LibraryView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

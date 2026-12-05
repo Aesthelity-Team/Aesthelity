@@ -219,6 +219,7 @@ public struct RoutineEmptyIllustration: View {
             Image(systemName: "shippingbox")
                 .font(.system(size: size * 0.42, weight: .light))
                 .foregroundStyle(Color(hex: "#1A1628").opacity(0.85))
+                .accessibilityHidden(true)
         }
     }
 }
@@ -274,17 +275,21 @@ public struct RoutineScheduleView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Builder")
                             .font(.system(size: 15, weight: .medium))
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                
+
                 Spacer()
-                
+
                 Text("Routine schedule")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color(hex: "#1A1628"))
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -483,18 +488,22 @@ public struct RoutineNotificationSettingsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Settings")
                             .font(.system(size: 15, weight: .medium))
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                
+
                 Spacer()
-                
+
                 Text(title)
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color(hex: "#1A1628"))
                     .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -534,6 +543,7 @@ public struct RoutineNotificationSettingsView: View {
                         Text("REMINDER TIMING")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color(hex: "#625478"))
+                            .accessibilityAddTraits(.isHeader)
                         
                         VStack(spacing: 8) {
                             ForEach(NotificationLeadTime.allCases) { time in
@@ -549,6 +559,7 @@ public struct RoutineNotificationSettingsView: View {
                                             Image(systemName: "checkmark")
                                                 .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(Color(hex: "#50578F"))
+                                                .accessibilityHidden(true)
                                         }
                                     }
                                     .padding(.horizontal, 16)
@@ -561,6 +572,7 @@ public struct RoutineNotificationSettingsView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityAddTraits(leadTime == time ? .isSelected : [])
                             }
                         }
                     }
@@ -641,6 +653,7 @@ public struct RoutineNotificationPreviewView: View {
                             .foregroundStyle(previewMode == 0 ? Color.white.opacity(0.8) : Color(hex: "#1A1628"))
                     }
                     .padding(20)
+                    .accessibilityLabel("Close")
                 }
                 
                 Spacer()
@@ -668,6 +681,7 @@ public struct RoutineNotificationPreviewView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(Color.white.opacity(0.7))
+                    .accessibilityHidden(true)
                 
                 VStack(spacing: 4) {
                     Text("Wednesday, October 11")
@@ -729,13 +743,15 @@ public struct RoutineNotificationPreviewView: View {
                         .fill(Color.white.opacity(0.2))
                         .frame(width: 50, height: 50)
                         .overlay(Image(systemName: "flashlight.off.fill").foregroundStyle(Color.white))
-                    
+                        .accessibilityHidden(true)
+
                     Spacer()
-                    
+
                     Circle()
                         .fill(Color.white.opacity(0.2))
                         .frame(width: 50, height: 50)
                         .overlay(Image(systemName: "camera.fill").foregroundStyle(Color.white))
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 40)
                 .padding(.bottom, 60)
@@ -759,7 +775,8 @@ public struct RoutineNotificationPreviewView: View {
                             .font(.system(size: 18))
                             .foregroundStyle(Color.white)
                     }
-                    
+                    .accessibilityHidden(true)
+
                     VStack(alignment: .leading, spacing: 3) {
                         Text("🫧 \(routineName) reminder! 🫧")
                             .font(.system(size: 15, weight: .bold))

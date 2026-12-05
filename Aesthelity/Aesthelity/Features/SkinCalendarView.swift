@@ -83,7 +83,8 @@ public struct CalendarTabBar: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Color.white)
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Color(hex: "#6F4E37"))
@@ -125,18 +126,21 @@ public struct CalendarTabBar: View {
                     .font(.system(size: 20))
                     .foregroundStyle(isSelected ? Color(hex: "#50578F") : Color(hex: "#6F4E37"))
                     .frame(width: 24, height: 24)
-                
+                    .accessibilityHidden(true)
+
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(isSelected ? Color(hex: "#50578F") : Color(hex: "#6F4E37"))
-                
+
                 if isSelected {
                     Capsule()
                         .fill(Color(hex: "#50578F"))
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -145,6 +149,7 @@ public struct CalendarTabBar: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -251,17 +256,21 @@ struct SkinCalendarView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text(backTitle)
                         .font(.system(size: 16, weight: .regular))
                 }
                 .foregroundStyle(inkSecondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Skin Calendar")
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(brandBrown)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Text("Track reactions, glow days, and routine consistency.")
                     .font(.system(size: 15, weight: .regular))
@@ -334,6 +343,8 @@ struct SkinCalendarView: View {
                 .frame(width: 36, height: 36)
                 .background(enabled ? softHighlightCircle.opacity(0.6) : Color.clear)
                 .clipShape(Circle())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -373,20 +384,26 @@ struct SkinCalendarView: View {
                         )
                 }
                 .frame(width: 40, height: 40)
-                
+
                 if hasEntry {
                     Circle()
                         .fill(brandBrown)
                         .frame(width: 4, height: 4)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: 4, height: 4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!isAvailable)
+        .accessibilityLabel(day.map { $0.displayText } ?? "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     
     // MARK: - 3. Recent Logs Section
@@ -395,6 +412,7 @@ struct SkinCalendarView: View {
             Text("Recent logs")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandBrown)
+                .accessibilityAddTraits(.isHeader)
             
             if store.entries.isEmpty {
                 Text("No logs yet. Tap a day on the calendar to add your first one.")
@@ -602,17 +620,21 @@ struct SkinLogView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text(backTitle)
                         .font(.system(size: 16, weight: .regular))
                 }
                 .foregroundStyle(inkSecondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(day.displayText) Log")
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(brandBrown)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Text(day == JournalDay(Date()) ? "Track how your skin felt today." : "Track how your skin felt on this day.")
                     .font(.system(size: 15, weight: .regular))
@@ -734,6 +756,7 @@ struct SkinLogView: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 11, weight: .bold))
+                        .accessibilityHidden(true)
                 }
                 Text(product.name)
                     .font(.system(size: 13, weight: .medium))
@@ -973,15 +996,18 @@ struct SkinJournalView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 15, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text(backTitle)
                             .font(.system(size: 16, weight: .regular))
                     }
                     .foregroundStyle(inkSecondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                
+
                 Spacer()
-                
+
                 // Calendar Shortcut Button
                 Button(action: {
                     if let onOpenCalendar = onOpenCalendar {
@@ -993,6 +1019,7 @@ struct SkinJournalView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "calendar")
                             .font(.system(size: 15, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Calendar")
                             .font(.system(size: 14, weight: .medium))
                     }
@@ -1004,6 +1031,8 @@ struct SkinJournalView: View {
                     .overlay(
                         Capsule().stroke(unselectedBorder, lineWidth: 1)
                     )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
@@ -1012,6 +1041,7 @@ struct SkinJournalView: View {
                 Text("Skin Journal")
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(brandBrown)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Text("Your recent skin notes and condition history.")
                     .font(.system(size: 15, weight: .regular))

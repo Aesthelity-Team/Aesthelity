@@ -107,10 +107,13 @@ public struct AddProductToRoutineView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Back")
                             .font(.system(size: 15, weight: .medium))
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 
                 Spacer()
@@ -118,6 +121,7 @@ public struct AddProductToRoutineView: View {
                 Text("Add to routine")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Color(hex: "#1A1628"))
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -135,15 +139,19 @@ public struct AddProductToRoutineView: View {
             HStack {
                 Image(systemName: "magnifyingglass")
                     .foregroundColor(Color(hex: "#625478"))
-                
+                    .accessibilityHidden(true)
+
                 TextField("Search products or brands...", text: $searchText)
                     .font(.system(size: 15))
-                
+
                 if !searchText.isEmpty {
                     Button(action: { searchText = "" }) {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundColor(Color(hex: "#625478"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 14)
@@ -163,24 +171,28 @@ public struct AddProductToRoutineView: View {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 18))
                         .foregroundStyle(Color(hex: "#D9534F"))
-                    
+                        .accessibilityHidden(true)
+
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Already in this routine")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Color(hex: "#842029"))
-                        
+
                         Text("\(conflict) is already part of \(currentRoutineName).")
                             .font(.system(size: 12))
                             .foregroundStyle(Color(hex: "#842029").opacity(0.9))
                     }
-                    
+
                     Spacer()
-                    
+
                     Button(action: { conflictProduct = nil }) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(Color(hex: "#842029"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Dismiss")
                 }
                 .padding(14)
                 .background(Color(hex: "#F8D7DA"))
@@ -235,6 +247,7 @@ public struct AddProductToRoutineView: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
     
     private func productCard(product: RoutineProductItem) -> some View {
@@ -354,14 +367,18 @@ public struct ChooseRoutineView: View {
                 Text("Choose routine")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Color(hex: "#1A1628"))
-                
+                    .accessibilityAddTraits(.isHeader)
+
                 Spacer()
-                
+
                 Button(action: onCancel) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 22))
                         .foregroundStyle(Color(hex: "#625478"))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Close")
             }
             
             Text("Where should \(productTitle) go?")
@@ -392,6 +409,7 @@ public struct ChooseRoutineView: View {
                             Image(systemName: "chevron.right")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Color(hex: "#625478"))
+                                .accessibilityHidden(true)
                         }
                         .padding(14)
                         .background(Color.white)
@@ -424,6 +442,7 @@ public struct RoutineUpdatedView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 15))
                     .foregroundStyle(Color(hex: "#2E5224"))
+                    .accessibilityHidden(true)
                 Text("Step added")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Color(hex: "#2E5224"))
@@ -452,11 +471,13 @@ public struct RoutineUpdatedView: View {
                         .font(.system(size: 40))
                         .foregroundStyle(Color.white)
                 }
-                
+                .accessibilityHidden(true)
+
                 VStack(spacing: 8) {
                     Text("Routine updated")
                         .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(Color(hex: "#1A1628"))
+                        .accessibilityAddTraits(.isHeader)
                     
                     Text("\(productTitle) is now step \(stepNumber) in \(routineName).")
                         .font(.system(size: 15))

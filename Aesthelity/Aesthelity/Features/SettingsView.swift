@@ -302,10 +302,13 @@ public struct SettingsView: View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text("Profile")
                     .font(.system(size: 16, weight: .medium))
             }
             .foregroundStyle(Constants.semanticInkBrand)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -316,6 +319,7 @@ public struct SettingsView: View {
             .font(.system(size: 34, weight: .bold))
             .foregroundStyle(Constants.semanticInkBrand)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
     
     // MARK: - 3. Skin Profile Section
@@ -620,6 +624,7 @@ public struct SettingsView: View {
                 Spacer()
                 Image(systemName: "rectangle.portrait.and.arrow.right")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text("Sign Out")
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()
@@ -662,7 +667,8 @@ public struct SettingsView: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Constants.semanticInkPrimary)
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Constants.semanticInkBrand)
@@ -705,18 +711,21 @@ public struct SettingsView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(selectedTab == tabIndex ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                     .frame(width: 24, height: 24)
-                
+                    .accessibilityHidden(true)
+
                 Text(title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(selectedTab == tabIndex ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                
+
                 if selectedTab == tabIndex {
                     Capsule()
                         .fill(Constants.semanticInkAccent)
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -725,6 +734,7 @@ public struct SettingsView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedTab == tabIndex ? .isSelected : [])
     }
 }
 
@@ -864,6 +874,7 @@ struct NotificationSettingsSection: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticInkAccent)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }

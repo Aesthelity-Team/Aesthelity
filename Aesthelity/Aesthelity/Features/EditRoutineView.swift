@@ -65,6 +65,7 @@ public struct EditRoutineView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(Color(hex: "#2E5224"))
+                        .accessibilityHidden(true)
                     Text(bannerText)
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Color(hex: "#2E5224"))
@@ -73,7 +74,10 @@ public struct EditRoutineView: View {
                         Image(systemName: "xmark")
                             .font(.system(size: 12))
                             .foregroundStyle(Color(hex: "#2E5224"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Dismiss")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -200,20 +204,24 @@ public struct EditRoutineView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Routines")
                         .font(.system(size: 15, weight: .medium))
                 }
                 .foregroundStyle(Color(hex: "#6F4E37"))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            
+
             Spacer()
             
             Text("Edit \(routineName)")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(hex: "#1A1628"))
-            
+                .accessibilityAddTraits(.isHeader)
+
             Spacer()
-            
+
             // Demo button to test error state
             Button(action: {
                 withAnimation { showNetworkError.toggle() }
@@ -221,7 +229,10 @@ public struct EditRoutineView: View {
                 Image(systemName: "wifi.exclamationmark")
                     .font(.system(size: 14))
                     .foregroundStyle(Color(hex: "#625478"))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Toggle network error demo")
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
@@ -234,7 +245,8 @@ public struct EditRoutineView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 20))
                 .foregroundStyle(Color(hex: "#D9534F"))
-            
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 2) {
                 Text("Couldn't save routine")
                     .font(.system(size: 15, weight: .bold))
@@ -268,6 +280,7 @@ public struct EditRoutineView: View {
             Text("ROUTINE NAME")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(Color(hex: "#625478"))
+                .accessibilityAddTraits(.isHeader)
             
             HStack {
                 TextField("Routine name", text: $routineName, prompt: Text("Routine name").foregroundStyle(Color(hex: "#625478")))
@@ -282,7 +295,10 @@ public struct EditRoutineView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(Color(hex: "#625478"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Clear routine name")
                 }
             }
             .padding(.horizontal, 16)
@@ -379,6 +395,7 @@ public struct EditRoutineView: View {
                         .font(.system(size: 16))
                         .foregroundStyle(Color(hex: "#50578F"))
                 }
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Schedule")
@@ -396,6 +413,7 @@ public struct EditRoutineView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#625478"))
+                    .accessibilityHidden(true)
             }
             .padding(14)
             .background(Color.white)
@@ -444,14 +462,17 @@ struct NotificationSettingsLink: View {
         Button(action: { showingSettings = true }) {
             HStack(spacing: 6) {
                 Image(systemName: "bell")
+                    .accessibilityHidden(true)
                 Text("Notification settings")
                     .underline()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
+                    .accessibilityHidden(true)
             }
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(Color(hex: "#50578F"))
             .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }

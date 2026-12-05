@@ -192,7 +192,10 @@ public struct ProductCatalogView: View {
                             .background(Color.white)
                             .clipShape(Circle())
                             .overlay(Circle().stroke(Color(hex: "#DFD8F5"), lineWidth: 1))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Back")
                     .accessibilityIdentifier("catalog.backButton")
                 }
 
@@ -200,6 +203,7 @@ public struct ProductCatalogView: View {
                     Text("Product Catalog")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(Color(hex: "#222538"))
+                        .accessibilityAddTraits(.isHeader)
                     Text("\(filteredProducts.count) formulas with ingredient guidance")
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(hex: "#7A7E99"))
@@ -236,6 +240,7 @@ public struct ProductCatalogView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16))
                 .foregroundStyle(Color(hex: "#7A7E99"))
+                .accessibilityHidden(true)
 
             TextField("Search by name, brand, or ingredient...", text: $searchText)
                 .font(.system(size: 14))
@@ -248,7 +253,10 @@ public struct ProductCatalogView: View {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
                         .foregroundStyle(Color(hex: "#7A7E99"))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Clear search")
                 .accessibilityIdentifier("catalog.clearSearchButton")
             }
         }
@@ -284,8 +292,11 @@ public struct ProductCatalogView: View {
                         .overlay(
                             Capsule().stroke(Color(hex: "#DFD8F5"), lineWidth: selectedCategory == nil ? 0 : 1)
                         )
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedCategory == nil ? .isSelected : [])
                 .accessibilityIdentifier("catalog.filter.all")
 
                 ForEach(DemoProductCategory.allCases, id: \.self) { category in
@@ -313,8 +324,11 @@ public struct ProductCatalogView: View {
                             .overlay(
                                 Capsule().stroke(Color(hex: "#DFD8F5"), lineWidth: isSelected ? 0 : 1)
                             )
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .accessibilityIdentifier("catalog.filter.\(category.rawValue)")
                 }
             }
@@ -394,6 +408,8 @@ public struct ProductCatalogView: View {
                             .padding(.vertical, 5)
                             .background(Color(hex: "#DFD8F5").opacity(0.8))
                             .clipShape(Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("catalog.addToRoutine.\(product.id)")
@@ -445,6 +461,7 @@ public struct ProductCatalogView: View {
                 .font(.system(size: 20))
                 .foregroundStyle(color)
         }
+        .accessibilityHidden(true)
     }
 
     private func ingredientStatusBadge(for product: DemoProduct) -> some View {
@@ -455,6 +472,7 @@ public struct ProductCatalogView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(Color(hex: "#4E937A"))
+                        .accessibilityHidden(true)
                     Text("\(product.ingredients.count) ingredients")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color(hex: "#4E937A"))
@@ -464,6 +482,7 @@ public struct ProductCatalogView: View {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(Color(hex: "#E09F67"))
+                        .accessibilityHidden(true)
                     Text("Partial ingredients")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color(hex: "#E09F67"))
@@ -473,6 +492,7 @@ public struct ProductCatalogView: View {
                     Image(systemName: "questionmark.circle.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(Color(hex: "#C05646"))
+                        .accessibilityHidden(true)
                     Text("Ingredients unavailable")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color(hex: "#C05646"))
@@ -495,11 +515,13 @@ public struct ProductCatalogView: View {
                     .font(.system(size: 32))
                     .foregroundStyle(Color(hex: "#50578F"))
             }
+            .accessibilityHidden(true)
 
             VStack(spacing: 6) {
                 Text("No matching products")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Color(hex: "#222538"))
+                    .accessibilityAddTraits(.isHeader)
 
                 if !searchText.isEmpty {
                     Text("No products match \"\(searchText)\". Try searching by another active ingredient or brand.")
@@ -549,6 +571,7 @@ public struct ProductCatalogView: View {
                 Text("Add to Routine")
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(Color(hex: "#222538"))
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(product.name)
                     .font(.system(size: 14, weight: .medium))
@@ -566,6 +589,7 @@ public struct ProductCatalogView: View {
                         Image(systemName: "sun.max.fill")
                             .foregroundStyle(Color(hex: "#E09F67"))
                             .frame(width: 28)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Morning Routine (AM)")
                                 .font(.system(size: 15, weight: .semibold))
@@ -578,6 +602,7 @@ public struct ProductCatalogView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color(hex: "#8E92BC"))
+                            .accessibilityHidden(true)
                     }
                     .padding(16)
                     .background(Color.white)
@@ -598,6 +623,7 @@ public struct ProductCatalogView: View {
                         Image(systemName: "moon.stars.fill")
                             .foregroundStyle(Color(hex: "#50578F"))
                             .frame(width: 28)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Evening Routine (PM)")
                                 .font(.system(size: 15, weight: .semibold))
@@ -610,6 +636,7 @@ public struct ProductCatalogView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color(hex: "#8E92BC"))
+                            .accessibilityHidden(true)
                     }
                     .padding(16)
                     .background(Color.white)

@@ -50,16 +50,20 @@ public struct IngredientClashView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Home")
                         .font(.system(size: 16, weight: .medium))
                 }
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            
+
             Text("Ingredient clash")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                .accessibilityAddTraits(.isHeader)
             
             Spacer()
         }
@@ -93,9 +97,10 @@ public struct IngredientClashView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(AppTheme.Semantic.inkBrand)
+                            .accessibilityHidden(true)
                     }
                 }
-                
+
                 Text("Vitamin C Serum · Retinol Night Cream — both in AM Glow")
                     .font(.system(size: 13, weight: .regular))
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
@@ -121,6 +126,7 @@ public struct IngredientClashView: View {
                 Text("Normal timing (reference)")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -156,6 +162,7 @@ public struct IngredientClashView: View {
                 Text("Cleanser + moisturizer")
                     .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -192,9 +199,11 @@ public struct IngredientClashView: View {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(Color(hex: "#6D122B"))
                         .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
                     Text("Clash Resolution Guide")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 
                 Text("How to safely separate Vitamin C & Retinoids:")

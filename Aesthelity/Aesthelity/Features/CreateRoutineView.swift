@@ -359,17 +359,21 @@ public struct CreateRoutineView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Routines")
                         .font(.system(size: 15, weight: .medium))
                 }
                 .foregroundStyle(Color(hex: "#6F4E37"))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            
+
             Spacer()
-            
+
             Text("New routine")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(hex: "#1A1628"))
+                .accessibilityAddTraits(.isHeader)
             
             Spacer()
             
@@ -390,7 +394,8 @@ public struct CreateRoutineView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 18))
                 .foregroundStyle(Color(hex: "#D9534F"))
-            
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text("Couldn't save")
                     .font(.system(size: 15, weight: .bold))
@@ -413,7 +418,10 @@ public struct CreateRoutineView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#842029"))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Dismiss")
         }
         .padding(14)
         .background(Color(hex: "#F8D7DA"))
@@ -430,6 +438,7 @@ public struct CreateRoutineView: View {
             Text("ROUTINE NAME")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(Color(hex: "#625478"))
+                .accessibilityAddTraits(.isHeader)
             
             HStack {
                 TextField("e.g. Morning Glow", text: $observedViewModel.routineName, prompt: Text("e.g. Morning Glow").foregroundStyle(Color(hex: "#625478")))
@@ -449,7 +458,10 @@ public struct CreateRoutineView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(Color(hex: "#625478"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Clear routine name")
                 }
             }
             .padding(.horizontal, 16)
@@ -660,14 +672,18 @@ public struct CreateRoutineView: View {
                 Text("Add custom step")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Color(hex: "#1A1628"))
-                
+                    .accessibilityAddTraits(.isHeader)
+
                 Spacer()
-                
+
                 Button(action: { showCustomStepSheet = false }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 22))
                         .foregroundStyle(Color(hex: "#625478"))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Close")
             }
             
             VStack(alignment: .leading, spacing: 6) {
@@ -754,7 +770,8 @@ public struct CreateRoutineView: View {
                             .font(.system(size: 16))
                             .foregroundStyle(Color(hex: "#50578F"))
                     }
-                    
+                    .accessibilityHidden(true)
+
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Schedule")
                             .font(.system(size: 15, weight: .semibold))
@@ -771,6 +788,7 @@ public struct CreateRoutineView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color(hex: "#625478"))
+                        .accessibilityHidden(true)
                 }
                 .padding(14)
                 .background(Color.white)
@@ -779,7 +797,7 @@ public struct CreateRoutineView: View {
             .buttonStyle(.plain)
         }
     }
-    
+
     // MARK: - Save Button
     private var saveButton: some View {
         LabeledButton("Save routine", variant: .primary) {

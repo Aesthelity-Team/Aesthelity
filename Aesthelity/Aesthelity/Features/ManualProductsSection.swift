@@ -9,6 +9,7 @@ struct ManualProductsSection: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Your manual products").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { showsEntry = true } label: {
                     Label("Add product", systemImage: "plus")

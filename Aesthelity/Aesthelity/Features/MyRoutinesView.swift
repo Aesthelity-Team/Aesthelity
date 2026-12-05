@@ -208,17 +208,21 @@ public struct MyRoutinesView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Home")
                         .font(.system(size: 15, weight: .medium))
                 }
                 .foregroundStyle(Color(hex: "#6F4E37"))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            
+
             Spacer()
-            
+
             Text("My routines")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color(hex: "#1A1628"))
+                .accessibilityAddTraits(.isHeader)
             
             Spacer()
             
@@ -393,7 +397,7 @@ public struct MyRoutinesView: View {
                 Image(systemName: isCurrent ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 24))
                     .foregroundStyle(Color(hex: isCurrent ? "#2E5224" : "#B5ABC8"))
-                    .frame(width: 32, height: 44)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -455,7 +459,7 @@ public struct MyRoutinesView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#625478"))
-                    .frame(width: 28, height: 44)
+                    .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityHidden(true)

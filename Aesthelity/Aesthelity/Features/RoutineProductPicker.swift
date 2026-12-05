@@ -128,6 +128,7 @@ struct RoutineStepsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("STEPS · \(steps.count)").font(.headline)
+                .accessibilityAddTraits(.isHeader)
             if steps.isEmpty { Text("Add your first product to build this routine.") }
             ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                 stepRow(index: index, step: step)

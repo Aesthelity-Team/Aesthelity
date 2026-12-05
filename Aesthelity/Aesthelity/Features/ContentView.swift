@@ -438,6 +438,7 @@ struct ContentView: View {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color(hex: "#842029"))
+                            .accessibilityHidden(true)
                         Text(routineEditorError)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Color(hex: "#842029"))
@@ -659,12 +660,13 @@ struct ContentView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selectedPeriod == .am ? Constants.semanticInkInverse : Constants.semanticInkPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 40)
+                            .frame(height: 44)
                             .background(selectedPeriod == .am ? Constants.semanticInkBrand : Constants.semanticSurfaceBase)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    
+                    .accessibilityAddTraits(selectedPeriod == .am ? .isSelected : [])
+
                     Button(action: {
                         withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             selectedPeriod = .pm
@@ -674,11 +676,12 @@ struct ContentView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selectedPeriod == .pm ? Constants.semanticInkInverse : Constants.semanticInkPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 40)
+                            .frame(height: 44)
                             .background(selectedPeriod == .pm ? Constants.semanticInkBrand : Constants.semanticSurfaceBase)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedPeriod == .pm ? .isSelected : [])
                 }
                 .frame(height: 44)
             }
@@ -719,7 +722,9 @@ struct ContentView: View {
                     .padding(.vertical, 6)
                     .background(Constants.semanticSurfaceRaised)
                     .clipShape(Capsule())
+                    .frame(minHeight: 44, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -773,6 +778,7 @@ struct ContentView: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.white)
+                            .accessibilityHidden(true)
                     } else if step.state == .active {
                         Circle()
                             .fill(Constants.semanticSurfaceRaised)
@@ -952,6 +958,7 @@ struct ContentView: View {
                     Image(systemName: showClashDemo ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(Color(hex: "#6F4E37"))
+                        .accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
@@ -971,11 +978,13 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
                         .font(.system(size: 13, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Preview Startup Screens (Welcome · Invalid · Network Error)")
                         .font(.system(size: 12, weight: .semibold))
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .semibold))
+                        .accessibilityHidden(true)
                 }
                 .foregroundStyle(Color(hex: "#50578F"))
                 .padding(.horizontal, 14)
@@ -993,7 +1002,8 @@ struct ContentView: View {
             Text("Skin Journal")
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Constants.semanticInkPrimary)
-            
+                .accessibilityAddTraits(.isHeader)
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Skin Journal")
                     .font(.system(size: 17, weight: .semibold))
@@ -1023,6 +1033,7 @@ struct ContentView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "calendar")
                                 .font(.system(size: 13, weight: .medium))
+                                .accessibilityHidden(true)
                             Text("Calendar")
                                 .font(.system(size: 13, weight: .medium))
                         }
@@ -1067,18 +1078,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 0 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Home")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selectedTab == 0 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 0 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1087,6 +1101,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 0 ? .isSelected : [])
                 .accessibilityIdentifier("tab.home")
                 
                 // Tab 1: Library
@@ -1101,18 +1116,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 1 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Library")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selectedTab == 1 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 1 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1121,6 +1139,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 1 ? .isSelected : [])
                 .accessibilityIdentifier("tab.library")
                 
                 // Tab 2: Scan (Center Elevated Button)
@@ -1141,7 +1160,8 @@ struct ContentView: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Constants.semanticInkPrimary)
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Constants.semanticInkBrand)
@@ -1151,6 +1171,7 @@ struct ContentView: View {
                     .padding(.bottom, 4)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 2 ? .isSelected : [])
                 .accessibilityIdentifier("tab.scan")
                 
                 // Tab 3: Explore
@@ -1165,18 +1186,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 3 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Explore")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selectedTab == 3 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 3 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1185,6 +1209,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 3 ? .isSelected : [])
                 .accessibilityIdentifier("tab.explore")
                 
                 // Tab 4: Profile
@@ -1199,18 +1224,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 4 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Profile")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(selectedTab == 4 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 4 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1219,6 +1247,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 4 ? .isSelected : [])
                 .accessibilityIdentifier("profile-tab")
             }
             .frame(height: 72)

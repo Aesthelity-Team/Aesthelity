@@ -400,10 +400,13 @@ public struct AuthSignInView: View {
                     Button(action: onSwitchToSetup) {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.left")
+                                .accessibilityHidden(true)
                             Text("Back")
                         }
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color(hex: "#1A1628"))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     
@@ -656,8 +659,11 @@ public struct AuthSignInView: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.system(size: 16))
                                     .foregroundStyle(Color(hex: "#A096AF"))
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Clear username")
                         }
                     }
                     .padding(.horizontal, 14)
@@ -699,8 +705,11 @@ public struct AuthSignInView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
                                 .foregroundStyle(Color(hex: "#A096AF"))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear email")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -752,8 +761,11 @@ public struct AuthSignInView: View {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
                                 .foregroundStyle(Color(hex: "#A096AF"))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear password")
                     }
                 }
                 .padding(.horizontal, 14)

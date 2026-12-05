@@ -78,6 +78,7 @@ public struct ProductArchHeroView: View {
                 .stroke(Color(red: 0.49, green: 0.51, blue: 0.74), lineWidth: 9) // Periwinkle frame
         )
         .shadow(color: Color.black.opacity(0.10), radius: 12, x: 0, y: 6)
+        .accessibilityHidden(true)
     }
     
     // Procedural Cosmetic Bottle View

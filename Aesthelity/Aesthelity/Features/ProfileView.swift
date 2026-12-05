@@ -128,6 +128,7 @@ public struct ProfileView: View {
             Text("Profile")
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(Constants.semanticInkBrand)
+                .accessibilityAddTraits(.isHeader)
             
             Spacer()
             
@@ -178,6 +179,7 @@ public struct ProfileView: View {
             .frame(width: 112, height: 112)
             .clipShape(Circle())
             .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 4)
+            .accessibilityHidden(true)
             
             // Name & Skin Type Subtitle
             VStack(spacing: 5) {
@@ -361,7 +363,8 @@ public struct ProfileView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Constants.semanticInkInverse)
                 }
-                
+                .accessibilityHidden(true)
+
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(title)
@@ -388,6 +391,7 @@ public struct ProfileView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Constants.semanticLineHairline)
+                    .accessibilityHidden(true)
             }
             .padding(16)
             .frame(maxWidth: .infinity)
@@ -474,6 +478,7 @@ public struct ProfileView: View {
                         .font(.system(size: 15))
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -490,6 +495,7 @@ public struct ProfileView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticLineHairline)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
@@ -507,6 +513,7 @@ public struct ProfileView: View {
                 Spacer()
                 Image(systemName: "rectangle.portrait.and.arrow.right")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text("Sign Out")
                     .font(.system(size: 15, weight: .semibold))
                 Spacer()

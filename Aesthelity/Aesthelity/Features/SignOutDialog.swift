@@ -71,6 +71,7 @@ private struct SignOutSheet: View {
             Text("Sign out?")
                 .font(AppTheme.Typography.title)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                .accessibilityAddTraits(.isHeader)
             Text("To keep your skin details private, signing out removes them from this phone.")
                 .font(AppTheme.Typography.body)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
