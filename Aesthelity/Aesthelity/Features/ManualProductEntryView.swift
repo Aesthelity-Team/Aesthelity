@@ -4,7 +4,7 @@ import FirebaseAuth
 struct ManualProductEntryView: View {
     @EnvironmentObject private var store: ManualProductStore
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: ManualProductDraft
+    @State private var draft = ManualProductDraft()
     @State private var attemptedSubmission = false
     @State private var preparedProduct: ManualProduct?
     @State private var coverage: String?
@@ -17,24 +17,14 @@ struct ManualProductEntryView: View {
     private let api = BackendAnalysisAPI()
     private let original: ManualProduct?
     @State private var productID: UUID
-    /// True when the ingredients came from a scanned label.
-    private let startedFromScan: Bool
-    /// Called once the product has been saved, just before this screen closes.
-    private let onSaved: (() -> Void)?
 
-    /// `product` opens an existing product for editing. `prefill` starts a new product with values already
-    /// filled in, as when ingredients were scanned from a label.
-    init(product: ManualProduct? = nil, prefill: ManualProductDraft = ManualProductDraft(), onSaved: (() -> Void)? = nil) {
+    init(product: ManualProduct? = nil) {
         original = product
         _productID = State(initialValue: product?.id ?? UUID())
-        startedFromScan = product == nil && prefill != ManualProductDraft()
-        self.onSaved = onSaved
         if let product {
             _draft = State(initialValue: ManualProductDraft(name: product.name, brand: product.brand ?? "",
                 category: product.category, rawIngredientList: product.rawIngredientList,
                 listAttestedComplete: product.listAttestedComplete))
-        } else {
-            _draft = State(initialValue: prefill)
         }
     }
 
@@ -45,14 +35,6 @@ struct ManualProductEntryView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if startedFromScan {
-                    Section {
-                        Text("These ingredients were read from your label photo. Check them against the label, fix anything the camera misread, and add the product name.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("manual-from-scan-note")
-                    }
-                }
                 Section("Product") {
                     TextField("Product name", text: $draft.name)
                         .accessibilityIdentifier("manual-name")
@@ -318,7 +300,6 @@ struct ManualProductEntryView: View {
                 if library.canModify && library.contains(result.product.libraryDetail) {
                     await library.replaceSaved(result.product.libraryDetail)
                 }
-                onSaved?()
                 dismiss()
             }
         }
