@@ -342,7 +342,7 @@ public struct ExploreView: View {
             Text(suppliedCatalogProducts != nil || productCatalog.products != nil
                  ? "Product catalog" : "Bundled fictional product catalog")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
                 .accessibilityIdentifier("explore-products-source")
             if let message = productCatalog.message {
                 Text(message).font(.footnote)
@@ -352,6 +352,7 @@ public struct ExploreView: View {
                 Button(productCatalog.message == nil ? "Refresh products" : "Retry product catalog") {
                     Task { await refreshProducts(force: true) }
                 }
+                .padding(.top, 6)
                 .disabled(productCatalog.isLoading)
                 .accessibilityIdentifier("explore-products-refresh")
             }
@@ -362,7 +363,7 @@ public struct ExploreView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Articles from the American Academy of Dermatology. Full articles open online.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
             if guideStore.isLoading {
                 ProgressView("Updating AAD articles…")
                     .accessibilityIdentifier("explore-articles-loading")
