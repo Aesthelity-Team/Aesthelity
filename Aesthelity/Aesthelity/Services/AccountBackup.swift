@@ -1,5 +1,13 @@
 import Foundation
 
+/// One month of the skin journal as it is saved to the account: `users/{uid}/journal/{YYYY-MM}`.
+/// A month holds at most 31 entries, which keeps each saved document well under the server's size limit.
+struct JournalMonthDocument: Codable, Equatable {
+    var schemaVersion = 1
+    var month: String
+    var entries: [JournalEntry]
+}
+
 /// Saves everything personal to the signed-in account in one go.
 /// Used by the sign-out dialog; `AccountDataView` shares the routine-building step.
 @MainActor
@@ -49,25 +57,31 @@ enum AccountBackup {
     static func restoreIfLocalIsEmpty(
         profile: SkinProfileStore,
         routines: RoutineStore,
+        journal: JournalStore? = nil,
         using api: AccountDataAPI,
         status: AccountBackupStatus = AccountBackupStatus()
     ) async -> Bool {
         guard !status.erasedOnPhone(for: api.identity.uid) else { return false }
         var restored = false
-        if profile.loadError == nil, profile.profile.setupStatus == .notStarted,
-           let saved = try? await api.load("profile", id: "skinProfile", as: SkinProfile.self),
-           (try? AccountDataValidation.profile(saved)) != nil,
-           (try? api.checkSession()) != nil,
-           profile.profile.setupStatus == .notStarted,
+        if profile.loadError == nil,
+           let saved = await fetchForRestore(
+               isEmpty: { profile.profile.setupStatus == .notStarted },
+               fetch: { try await api.load("profile", id: "skinProfile", as: SkinProfile.self) },
+               validate: AccountDataValidation.profile,
+               using: api
+           ),
            (try? profile.save(saved)) != nil {
             restored = true
         }
         // Only asked for when this phone has no routines: a phone already in use keeps its own
         // routines and reminder switches, so there's nothing to fetch.
-        if routines.loadError == nil, routines.routines.isEmpty,
-           let saved = try? await api.load("routines", id: "savedRoutines", as: RoutineStorageDocument.self),
-           (try? AccountDataValidation.routines(saved)) != nil,
-           (try? api.checkSession()) != nil {
+        if routines.loadError == nil,
+           let saved = await fetchForRestore(
+               isEmpty: { routines.routines.isEmpty },
+               fetch: { try await api.load("routines", id: "savedRoutines", as: RoutineStorageDocument.self) },
+               validate: AccountDataValidation.routines,
+               using: api
+           ) {
             if routines.routines.isEmpty, !saved.routines.isEmpty,
                (try? routines.saveAll(saved.routines)) != nil {
                 restored = true
@@ -81,44 +95,120 @@ enum AccountBackup {
                 restored = true
             }
         }
+        // Same rule for the journal: only a phone with no entries gets the saved ones.
+        if let journal, journal.loadError == nil,
+           let saved = await fetchForRestore(
+               isEmpty: { journal.entries.isEmpty },
+               fetch: { try await fetchJournal(using: api) },
+               validate: { _ in },
+               using: api
+           ),
+           (try? journal.replaceAll(saved)) != nil {
+            restored = true
+        }
         return restored
+    }
+
+    /// Fetches a saved value to restore onto an empty phone, but only when `isEmpty()` still holds
+    /// right before returning it — guarding against another save landing on this phone while the
+    /// fetch was in flight. Nil on any failure, or if local stopped being empty; this whole path is
+    /// best effort and a no-op restore is indistinguishable from one that failed.
+    private static func fetchForRestore<Value>(
+        isEmpty: () -> Bool,
+        fetch: () async throws -> Value?,
+        validate: (Value) throws -> Void,
+        using api: AccountDataAPI
+    ) async -> Value? {
+        guard isEmpty(), let saved = try? await fetch(), (try? validate(saved)) != nil,
+              (try? api.checkSession()) != nil, isEmpty() else { return nil }
+        return saved
     }
 
     /// What the account has saved. A part is nil when nothing was saved for it.
     struct SavedCopy: Equatable {
         var profile: SkinProfile?
         var routines: RoutineStorageDocument?
-        var isEmpty: Bool { profile == nil && routines == nil }
+        /// Every saved journal entry, newest first. Nil when the journal wasn't asked for; an empty
+        /// array (as opposed to nil) means the account's journal was checked and has no entries.
+        var journal: [JournalEntry]?
+        var isEmpty: Bool { profile == nil && routines == nil && journal == nil }
     }
 
     /// Reads the saved profile and routines. "Nothing saved yet" is not an error;
     /// any other failure (offline, signed out) throws so nothing is replaced by mistake.
-    static func fetchSavedCopy(using api: AccountDataAPI) async throws -> SavedCopy {
+    static func fetchSavedCopy(using api: AccountDataAPI, includeJournal: Bool = false) async throws -> SavedCopy {
         let profile = try await loadIfSaved("profile", id: "skinProfile", as: SkinProfile.self, using: api)
         if let profile { try AccountDataValidation.profile(profile) }
         let routines = try await loadIfSaved("routines", id: "savedRoutines", as: RoutineStorageDocument.self, using: api)
         if let routines { try AccountDataValidation.routines(routines) }
+        var journal: [JournalEntry]?
+        // An empty result still means the journal was checked, so it must stay distinguishable
+        // from "wasn't asked for" — otherwise reverting to an intentionally emptied account
+        // journal would leave whatever is on the phone untouched.
+        if includeJournal { journal = try await fetchJournal(using: api) ?? [] }
         try api.checkSession()
-        return SavedCopy(profile: profile, routines: routines)
+        return SavedCopy(profile: profile, routines: routines, journal: journal)
+    }
+
+    /// The saved journal, every month together and newest first. Nil when no month is saved.
+    /// A saved month that doesn't pass the checks throws, so a damaged copy never replaces the phone's journal.
+    static func fetchJournal(using api: AccountDataAPI) async throws -> [JournalEntry]? {
+        let months: [String]
+        do {
+            months = try await api.listIDs("journal")
+        } catch APIClientError.notFound {
+            return nil
+        }
+        if months.isEmpty { return nil }
+        var entries: [JournalEntry] = []
+        for month in months.sorted(by: >) {
+            let document = try await api.load("journal", id: month, as: JournalMonthDocument.self)
+            try AccountDataValidation.journal(document)
+            guard document.month == month else { throw APIClientError.invalidResponse }
+            entries += document.entries
+        }
+        guard entries.count <= JournalStore.maximumEntries else { throw APIClientError.invalidResponse }
+        return entries.sorted { $0.day > $1.day }
+    }
+
+    /// The journal grouped into the monthly documents saved to the account, newest month first.
+    static func journalDocuments(_ entries: [JournalEntry]) -> [JournalMonthDocument] {
+        Dictionary(grouping: entries.map { $0.normalized() }, by: { $0.day.monthKey })
+            .map { JournalMonthDocument(month: $0.key, entries: $0.value.sorted { $0.day > $1.day }) }
+            .sorted { $0.month > $1.month }
     }
 
     /// Replaces what is on this phone with the saved copy, but only for the same signed-in session
-    /// that fetched it.
+    /// that fetched it. All-or-nothing: if any part fails partway through, whatever was already
+    /// applied is rolled back to what was on the phone before this call, so a failure never leaves
+    /// profile, journal and routines out of sync with each other.
     static func apply(
         _ copy: SavedCopy,
         profile: SkinProfileStore,
         routines: RoutineStore,
+        journal: JournalStore? = nil,
         expecting identity: AccountIdentity,
         currentIdentity: () -> AccountIdentity? = AccountIdentity.current
     ) throws {
         guard currentIdentity() == identity else { throw APIClientError.signInRequired }
-        if let saved = copy.profile { try profile.save(saved) }
-        if let saved = copy.routines {
-            try routines.saveAll(saved.routines)
-            if let savedPreferences = saved.notificationPreferences {
-                NotificationPreferencesStore().save(savedPreferences, for: identity.uid)
-                NotificationCenter.default.post(name: .notificationPreferencesRestored, object: nil)
+        let previousProfile = profile.profile
+        let previousRoutines = routines.routines
+        let previousJournal = journal?.entries
+        do {
+            if let saved = copy.profile { try profile.save(saved) }
+            if let saved = copy.journal { try journal?.replaceAll(saved) }
+            if let saved = copy.routines {
+                try routines.saveAll(saved.routines)
+                if let savedPreferences = saved.notificationPreferences {
+                    NotificationPreferencesStore().save(savedPreferences, for: identity.uid)
+                    NotificationCenter.default.post(name: .notificationPreferencesRestored, object: nil)
+                }
             }
+        } catch {
+            try? profile.save(previousProfile)
+            try? routines.saveAll(previousRoutines)
+            if let previousJournal { try? journal?.replaceAll(previousJournal) }
+            throw error
         }
     }
 
@@ -141,9 +231,13 @@ enum AccountBackup {
         products: [ManualProduct],
         notifications: NotificationPreferences? = nil,
         analyses: [SavedPersonalAnalysis] = RoutineStore.shared.analyses.all(),
+        journal: [JournalEntry]? = nil,
         using api: AccountDataAPI
     ) async throws {
         try AccountDataValidation.profile(profile)
+        // Nil leaves the account's journal alone; an array (even an empty one) makes it match the phone.
+        let journalMonths = journal.map(journalDocuments)
+        for month in journalMonths ?? [] { try AccountDataValidation.journal(month) }
         let document = routinesDocument(routines: routines, products: products, notifications: notifications)
         try AccountDataValidation.routines(document)
         try await api.save(profile, kind: "profile", id: "skinProfile")
@@ -152,13 +246,19 @@ enum AccountBackup {
         for analysis in analyses where routineIDs.contains(analysis.routineID) {
             try await api.save(analysis, kind: "analyses", id: analysis.routineID.uuidString)
         }
+        for month in journalMonths ?? [] {
+            try await api.save(month, kind: "journal", id: month.month)
+        }
         try api.checkSession()
         // Housekeeping only: a failure here never turns a successful save into an error.
         await pruneAnalyses(keepingRoutineIDs: routines.map(\.id), using: api)
+        if let journalMonths {
+            await pruneJournal(keepingMonths: journalMonths.map(\.month), using: api)
+        }
     }
 
-    /// Deletes everything saved to the account: each saved analysis, the routines (with their
-    /// product details and reminder settings) and the skin profile. Nothing on this phone changes.
+    /// Deletes everything saved to the account: each saved analysis and journal month, the routines
+    /// (with their product details and reminder settings) and the skin profile. Nothing on this phone changes.
     /// Something already gone is fine. Any other failure throws; running it again finishes the job.
     static func deleteSavedCopy(using api: AccountDataAPI, status: AccountBackupStatus = AccountBackupStatus()) async throws {
         // The server lists at most 100 at a time, so keep going until none are left.
@@ -172,6 +272,16 @@ enum AccountBackup {
             if ids.isEmpty { break }
             for id in ids { try await deleteIfSaved("analyses", id: id, using: api) }
         }
+        for _ in 0..<50 {
+            let months: [String]
+            do {
+                months = try await api.listIDs("journal")
+            } catch APIClientError.notFound {
+                months = []
+            }
+            if months.isEmpty { break }
+            for month in months { try await deleteIfSaved("journal", id: month, using: api) }
+        }
         try await deleteIfSaved("routines", id: "savedRoutines", using: api)
         try await deleteIfSaved("profile", id: "skinProfile", using: api)
         try api.checkSession()
@@ -184,6 +294,14 @@ enum AccountBackup {
             try await api.delete(kind, id: id)
         } catch APIClientError.notFound {
             // Already gone.
+        }
+    }
+
+    /// Deletes saved journal months that no longer have entries on this phone.
+    static func pruneJournal(keepingMonths months: [String], using api: AccountDataAPI) async {
+        guard let saved = try? await api.listIDs("journal") else { return }
+        for id in saved where !months.contains(id) {
+            try? await api.delete("journal", id: id)
         }
     }
 

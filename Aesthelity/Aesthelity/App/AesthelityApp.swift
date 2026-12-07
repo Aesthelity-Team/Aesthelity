@@ -107,7 +107,8 @@ struct AesthelityApp: App {
                 // Signing in on a phone with nothing saved brings back the account's profile and routines.
                 guard !isRunningInTestEnvironment, authService.isAuthenticated, !authService.isAnonymous,
                       let api = try? AccountDataAPI.configured() else { return }
-                await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: RoutineStore.shared, using: api)
+                await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: RoutineStore.shared,
+                                                    journal: JournalStore.shared, using: api)
             }
             .task(id: ReminderInputs(routines: routineStore.routines, preferences: reminderPreferences,
                                      foregroundCount: foregroundCount)) {

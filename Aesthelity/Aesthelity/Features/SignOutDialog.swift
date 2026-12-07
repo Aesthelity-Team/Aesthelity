@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The sign-out choices, shared by Settings and Profile.
 ///
-/// - Save to account & sign out: saves the profile and routines, and signs out only if that worked.
+/// - Save to account & sign out: saves a private copy including the journal, and signs out only if that worked.
 /// - Sign out & erase this phone: signs out and removes the personal data kept on this phone.
 struct SignOutDialog: ViewModifier {
     @Binding var isPresented: Bool
@@ -24,6 +24,7 @@ private struct SignOutSheet: View {
     @EnvironmentObject private var profile: SkinProfileStore
     @EnvironmentObject private var products: ManualProductStore
     @ObservedObject private var routines: RoutineStore = .shared
+    @ObservedObject private var journal: JournalStore = .shared
     @ObservedObject private var auth = FirebaseAuthService.shared
     @State private var saving = false
     @State private var errorMessage: String?
@@ -86,6 +87,7 @@ private struct SignOutSheet: View {
             summaryRow("person.crop.circle", profile.profile.isComplete ? "Your skin profile" : "Your skin profile (not finished)")
             summaryRow("list.bullet.rectangle", countText(routines.routines.count, one: "routine", many: "routines"))
             summaryRow("drop", countText(products.products.count, one: "product you added", many: "products you added"))
+            summaryRow("book", countText(journal.entries.count, one: "journal entry", many: "journal entries"))
             Divider().overlay(AppTheme.Semantic.lineHairline)
             savedStatusRow
         }
@@ -102,9 +104,9 @@ private struct SignOutSheet: View {
         if !canSaveToAccount {
             summaryRow("exclamationmark.triangle", "Saving to your account isn't available right now, so these will be lost when you sign out.")
         } else if let lastSaved {
-            summaryRow("checkmark.icloud", "Last saved to your account \(lastSaved.formatted(.relative(presentation: .named))). Save again to include recent changes.")
+            summaryRow("checkmark.icloud", "Last saved from this phone \(lastSaved.formatted(.relative(presentation: .named))). Save again to include recent changes.")
         } else {
-            summaryRow("icloud.slash", "Not saved to your account yet.")
+            summaryRow("icloud.slash", "No record of a save from this phone.")
         }
     }
 
@@ -190,6 +192,7 @@ private struct SignOutSheet: View {
                     routines: routines.routines,
                     products: products.products,
                     notifications: AccountBackup.localNotificationPreferences(),
+                    journal: JournalStore.shared.entriesForAccountCopy,
                     using: api
                 )
                 try Task.checkCancellation()
@@ -208,7 +211,8 @@ private struct SignOutSheet: View {
         errorMessage = nil
         let userId = auth.userId
         do {
-            try PersonalDataEraser.eraseAll(profile: profile, products: products, routines: routines, userId: userId)
+            try PersonalDataEraser.eraseAll(profile: profile, products: products, routines: routines, userId: userId,
+                                            journal: JournalStore.shared)
         } catch {
             errorMessage = "Your data on this phone could not be erased."
             return
