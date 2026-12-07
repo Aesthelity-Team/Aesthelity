@@ -2,6 +2,8 @@
 
 Tracking: [#46: Offline resilience and handoff](https://github.com/Aesthelity-Team/Aesthelity/issues/46). The QA46 simulator build used `c05c5496028a6abd7412a97d519ca7293f000cc4`. On December 7, 2026 (UTC), the handoff checkout, its `origin/main` reference and the remote `refs/heads/main` all resolved to that commit.
 
+**Start here:** The local smoke test below needs Xcode and a simulator, not an account or backend. For the full screen inventory, 16 captures and the remaining iPhone checks, see the [screen-by-screen QA matrix](QA46_SCREEN_MATRIX.md). The simulator stayed connected; authenticated recovery has no result yet.
+
 ## 1. Run the app locally
 
 1. Check out a current copy of the repository on macOS. In Xcode, install a supported iOS Simulator runtime if needed.
