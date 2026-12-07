@@ -124,4 +124,76 @@ struct ScanReviewTests {
 
         #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Titanium Dioxide", "Water", "Sodium Hyaluronate", "Glycerin"])
     }
+
+    // MARK: - Headings on their own lines (through the real extraction path)
+
+    /// Builds a scan from raw label text only, so the ingredient section comes from the real extractor.
+    private func scanned(_ label: String) -> LabelScanOutput {
+        LabelScanOutput(
+            rawText: label,
+            recognizedLines: label.components(separatedBy: "\n"),
+            averageConfidence: 0.9,
+            source: .photoLibrary
+        )
+    }
+
+    @Test func headingsOnTheirOwnLinesKeepEachSectionSeparate() {
+        let scan = scanned("""
+        Active Ingredients:
+        Zinc Oxide 10%
+        Titanium Dioxide 5%
+        Inactive Ingredients:
+        Water, Sodium
+        Hyaluronate, Glycerin
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Titanium Dioxide", "Water", "Sodium Hyaluronate", "Glycerin"])
+    }
+
+    @Test func headingsWithoutColonsKeepEachSectionSeparate() {
+        let scan = scanned("""
+        Active Ingredients
+        Zinc Oxide 10%
+        Titanium Dioxide 5%
+        Inactive Ingredients
+        Water, Sodium
+        Hyaluronate, Glycerin
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Titanium Dioxide", "Water", "Sodium Hyaluronate", "Glycerin"])
+    }
+
+    @Test func otherIngredientsAndMayContainHeadingsOnTheirOwnLinesStartNewSections() {
+        let scan = scanned("""
+        Active Ingredients:
+        Zinc Oxide 10%
+        Titanium Dioxide 5%
+        Other Ingredients:
+        Water, Sodium
+        Hyaluronate
+        May Contain:
+        CI 77891
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Titanium Dioxide", "Water", "Sodium Hyaluronate", "CI 77891"])
+    }
+
+    @Test func aLabelWithOnlyHeadingsStillHasNoIngredients() {
+        let scan = scanned("""
+        Active Ingredients:
+        Inactive Ingredients:
+        """)
+
+        #expect(scan.parsedIngredientCandidates.isEmpty)
+        #expect(!scan.hasIdentifiedIngredients)
+    }
+
+    @Test func aHeadingFollowedByOnlyDirectionsStillHasNoIngredients() {
+        let scan = scanned("""
+        Active Ingredients:
+        Directions: Apply daily.
+        """)
+
+        #expect(!scan.hasIdentifiedIngredients)
+    }
 }

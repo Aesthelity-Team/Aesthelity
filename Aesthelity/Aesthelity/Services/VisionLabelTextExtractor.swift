@@ -221,7 +221,9 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
             let (cleanRemainder, hitTrailing) = splitAtInlineTrailingSection(remainder)
             let kept: String
             if let subHeading = normalizedSubHeading(from: heading) {
-                kept = cleanRemainder.isEmpty ? "" : "\(subHeading) \(cleanRemainder)"
+                // Keep the heading even when nothing follows it on the line ("Inactive Ingredients:" on its
+                // own line), so later steps can still tell where one section ends and the next begins.
+                kept = cleanRemainder.isEmpty ? subHeading : "\(subHeading) \(cleanRemainder)"
             } else {
                 kept = cleanRemainder
             }
