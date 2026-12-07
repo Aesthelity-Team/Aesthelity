@@ -23,6 +23,7 @@ public struct GuideItem: Identifiable, Equatable, Codable {
     public var fullContent: String
     public var keyTips: [GuideTip]
     public var relatedProductIDs: [UUID]
+    public var articleURL: URL?
     
     public init(
         id: UUID = UUID(),
@@ -34,7 +35,8 @@ public struct GuideItem: Identifiable, Equatable, Codable {
         summary: String = "",
         fullContent: String = "",
         keyTips: [GuideTip] = [],
-        relatedProductIDs: [UUID] = []
+        relatedProductIDs: [UUID] = [],
+        articleURL: URL? = nil
     ) {
         self.id = id
         self.title = title
@@ -46,6 +48,7 @@ public struct GuideItem: Identifiable, Equatable, Codable {
         self.fullContent = fullContent
         self.keyTips = keyTips
         self.relatedProductIDs = relatedProductIDs
+        self.articleURL = articleURL
     }
 }
 
