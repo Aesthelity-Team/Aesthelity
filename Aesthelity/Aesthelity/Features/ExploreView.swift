@@ -72,34 +72,22 @@ public struct GuideCardView: View {
                     Text(guide.title)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     
                     Text(guide.category)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Text(guide.summary)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-
-                    Text("\(guide.readTime) · \(guide.source)")
+                    Text(guide.source)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label("Read more on AAD", systemImage: "arrow.up.right.square")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
                 }
-                
+
                 Spacer()
-                
-                // Dark coffee Read capsule button
-                Text("Read")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Color(red: 0.40, green: 0.28, blue: 0.20))
-                    .clipShape(Capsule())
-                    .shadow(color: Color.black.opacity(0.15), radius: 3, x: 0, y: 2)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
@@ -119,6 +107,8 @@ public struct GuideCardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("explore-guide-\(guide.id.uuidString)")
+        .accessibilityValue(guide.articleURL?.absoluteString ?? "")
+        .accessibilityHint("Opens the original article on aad.org. Internet connection required.")
     }
 }
 
@@ -138,7 +128,11 @@ public struct ExploreView: View {
     @State public var selectedProductDetail: ProductDetailItem?
     
     // Guide & Ingredient Collections
-    @State public var guides: [GuideItem]
+    @StateObject private var guideStore = ExploreGuideStore(
+        cacheURL: ProductCatalogStore.usesBundledCatalogForTests ? nil : ExploreGuideStore.defaultCacheURL
+    )
+    @State private var externalGuide: GuideItem?
+    public var guides: [GuideItem] { guideStore.guides }
     @State public var ingredients: [IngredientItem]
     
     // Color Palette Constants
@@ -171,8 +165,6 @@ public struct ExploreView: View {
         self._selectedProductDetail = State(initialValue: selectedProductDetail)
         self.onSelectTab = onSelectTab
         
-        // Seed default comprehensive guides including SPF over serum
-        self._guides = State(initialValue: Self.defaultGuides)
         self._ingredients = State(initialValue: Self.defaultIngredients)
     }
     
@@ -280,15 +272,12 @@ public struct ExploreView: View {
                     // Search Scope Pills
                     searchScopePills
                     
+                    articleRefreshStatus
+
                     if !isSearching && selectedScope == .all {
                         // Quick Suggestions / Popular Topics
                         quickTopicsSection
                         
-                        if guideLoadFailed {
-                            Text("Guides are unavailable. Please try reopening the app.")
-                                .accessibilityIdentifier("explore-guides-unavailable")
-                        }
-
                         // Featured Guide Card
                         if !guides.isEmpty { featuredGuideCard }
                         
@@ -312,8 +301,36 @@ public struct ExploreView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Constants.semanticSurfaceCanvas)
+        .task {
+            if !ProductCatalogStore.usesBundledCatalogForTests { await guideStore.refresh() }
+        }
+        .refreshable { await guideStore.refresh(force: true) }
+        .sheet(item: $externalGuide) { guide in
+            if let url = guide.articleURL {
+                ExploreArticleBrowser(url: url, onDismiss: { externalGuide = nil })
+                    .ignoresSafeArea()
+            }
+        }
     }
-    
+
+    private var articleRefreshStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Articles from the American Academy of Dermatology. Full articles open online.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            if guideStore.isLoading {
+                ProgressView("Updating AAD articles…")
+                    .accessibilityIdentifier("explore-articles-loading")
+            }
+            if let message = guideStore.message {
+                Text(message).font(.footnote)
+                    .accessibilityIdentifier("explore-articles-message")
+                Button("Retry article refresh") { Task { await guideStore.refresh(force: true) } }
+                    .accessibilityIdentifier("explore-articles-retry")
+            }
+        }
+    }
+
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -445,7 +462,7 @@ public struct ExploreView: View {
         }) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("FEATURED GUIDE")
+                    Text("FEATURED ARTICLE")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(mutedInk)
@@ -460,9 +477,12 @@ public struct ExploreView: View {
                     .foregroundStyle(brandInk)
                     .lineSpacing(2)
                 
-                Text(guides.first.map { "\($0.source) · \($0.readTime)" } ?? "")
+                Text(guides.first?.source ?? "")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(accentInk)
+                Label("Read more on AAD", systemImage: "arrow.up.right.square")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(brandInk)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -476,7 +496,7 @@ public struct ExploreView: View {
     // MARK: - 6. Guide Cards List
     private var guideCardsList: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Research Guides")
+            Text("AAD Articles")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandInk)
             
@@ -564,7 +584,10 @@ public struct ExploreView: View {
     // MARK: - Open Guide Helper
     private func openGuide(_ guide: GuideItem) {
         withAnimation(.easeInOut(duration: 0.2)) {
-            selectedArticleDetail = guide.articleDetail()
+            if let url = guide.articleURL,
+               AADArticleImporter.articleURL(url.absoluteString) == url {
+                externalGuide = guide
+            }
         }
     }
     
@@ -810,11 +833,6 @@ extension ExploreView {
 
     public static var defaultGuides: [GuideItem] {
         (try? guideCatalog.get().guides) ?? []
-    }
-
-    private var guideLoadFailed: Bool {
-        if case .failure = Self.guideCatalog { return true }
-        return false
     }
 
     public static let defaultIngredients: [IngredientItem] = [

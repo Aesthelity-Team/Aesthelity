@@ -1,86 +1,98 @@
-# EX-01–EX-02: Explore search and product links (#44)
+# EX-01–EX-02: AAD article cards and on-device import (#44)
 
-Branch: `ex01-explore`. Scope: issue [#44](https://github.com/Aesthelity-Team/Aesthelity/issues/44).
-Expanded recommendations, additional topics, and personalization remain under [#50](https://github.com/Aesthelity-Team/Aesthelity/issues/50).
+Branch: `ex01-explore`. Issue: [#44](https://github.com/Aesthelity-Team/Aesthelity/issues/44).
 
-## Implemented
+## Current product decision
 
-- Six existing guides live in `Aesthelity/Aesthelity/Resources/ExploreGuides.json`.
-  Their wording, source labels, and related product choices are preserved from main.
-- Guide and tip UUIDs are persistent. Keep them when editing existing records.
-- The loader rejects invalid JSON, an empty catalog, duplicate guide/tip/link IDs,
-  and blank title, category, summary, or full content.
-- Search runs locally against title, category, summary, source, tag, body, and tips.
-  Matching ignores case and surrounding whitespace. No search API or new backend is required.
-- Guide cards show titles, categories, and summaries. Scope pills work without a query.
-  An unmatched query shows the existing clear-search empty state.
-- All guide entry points render the selected guide's actual title, summary, full content,
-  and tips. SPF titles no longer open an unrelated hard-coded example.
-- Related links store the existing product registry's UUIDs, resolve strictly by ID,
-  and retain the original product selection. A missing ID produces a disabled unavailable
-  card, never a title-based guess or generated product.
-- Returning from product detail goes back to the selected guide; returning from the guide
-  preserves the Explore query and scope.
-- The featured card displays the first bundled guide's real title and metadata.
+The team selected [AAD's Basic skin care listing](https://www.aad.org/public/everyday-care/skin-care-basics/care).
+Explore displays article titles, the publisher, the category, and **Read more on AAD**.
+Tapping a card opens that exact article in Apple's in-app Safari browser.
 
-## Editing the bundle
+This replaces the old sample guide bodies and guide-specific product recommendations.
+Product and ingredient search remain available independently. The imported cards do not
+imply AAD endorses products in Aesthelity.
 
-Each guide has `id`, `title`, `readTime`, `source`, `category`, `tag`, `summary`,
-`fullContent`, `keyTips` (each with a unique UUID/title/subtitle), and `relatedProductIDs`.
-Link IDs currently refer to the established UUIDs in `ProductDatabase`, not display titles
-or the backend's separate string `catalogId`. Tests verify all shipped links resolve.
+## How it works without a backend
 
-Add a new guide with a new UUID, or edit an existing guide without replacing its UUID.
-Add only product IDs that resolve in the shared registry. Run the Explore tests after edits.
-A failed bundle load displays an unavailable message rather than sample replacement guides.
+1. The iPhone immediately loads its last successful article catalog, or the bundled fallback.
+2. On opening Explore, `ExploreGuideStore` refreshes a catalog older than 24 hours.
+3. `AADArticleImporter` downloads the public listing with `URLSession`. SwiftSoup 2.14.5,
+   pinned in the Xcode project's Swift Package references, parses the HTML locally.
+4. The selector `main .card-deck a.card-title[href]` extracts article titles and URLs only.
+   Navigation, ads, descriptions, images, article bodies, and website scripts are not imported.
+5. Validated results replace the displayed list and are saved atomically on the phone.
+6. Search runs locally over title, category, and publisher. Opening a full article needs internet.
 
-## Verification
+There is no Python process, JavaScript execution, server job, backend endpoint, API key,
+or authentication requirement. The importer never sends account or routine information.
 
-Verified on December 4, 2026 with Xcode's iPhone 18 Pro simulator (iOS 27.0):
-**462 tests passed, 0 failures** (460 unit tests and both Explore UI journeys).
-The focused catalog/search stage passed three tests; the navigation/link stage passed
-all eight Explore unit tests. The final run included the full unit target to check
-the shared article model against existing behavior.
+## Refresh, caching, and failure behavior
+
+- Pull down to refresh manually. A failed request also shows a Retry action.
+- Automatic successful refreshes are limited to once per 24 hours. Automatic failed requests
+  have a one-minute cooldown so switching tabs does not produce a request loop.
+- Cache: the app's caches directory, `ExploreAAD/articles-v1.json`. This is public metadata,
+  independent of sign-in. If the OS removes it, the bundled list remains available.
+- The fallback contains the 12 title/link records observed in the chosen AAD listing on
+  December 7, 2026. It contains no article descriptions, images, bodies, or product links.
+- Empty/changed page markup, network failures, invalid responses, and invalid catalogs
+  preserve the last good cards. A cache-write failure keeps the new list for the current
+  session and explains that it could not be saved.
+- A catalog includes a schema version and fetch date. Corrupt, future-dated, or incompatible
+  cache data falls back to the bundled catalog.
+- Stable UUIDs derive from canonical article URLs using SHA-256. Title changes, fragments,
+  and tracking query parameters do not produce duplicate entries.
+- Links must be HTTPS, on `www.aad.org`, and directly below the selected listing path.
+  Credentials, custom ports, unrelated domains, and non-article links are rejected.
+- Downloads have timeouts and a 2 MiB limit; imported catalogs are capped at 100 articles.
+- If AAD changes its HTML structure or article paths, update the parser and tests in an app release.
+  AAD's external website and full articles are not available offline.
+
+## Tests and review
+
+Verified December 7, 2026 on the iPhone 17 simulator (iOS 27.0): 493 unit checks passed,
+and both Explore UI journeys passed. The regular suite intentionally skips the opt-in live
+test; a separate eight-test importer run enabled it and successfully fetched AAD's real listing.
+The successful UI test retains a screenshot attachment of the AAD title/link search result.
 
 
-Focused unit coverage lives in `ExploreGuideTests`; UI acceptance coverage lives in
-`ExploreUITests`. The UI journeys use guest mode and do not require a backend.
+`ExploreGuideTests` covers title extraction, entity decoding, relative URLs, stable identities,
+duplicate and unrelated links, unsafe URLs, changed markup, response validation, bundled data,
+and local search. `ExploreGuideStoreTests` covers persistence, freshness, offline behavior,
+invalid results, corrupt caches, cancellation, failed writes, and overlapping refresh requests.
 
-Run from the repository root, choosing an installed simulator:
+`ExploreUITests` uses bundled data and disables automatic network refresh for repeatability.
+It verifies title/publisher/Read more presentation, the exact original article URL,
+in-app browser presentation, search preservation after dismissal, and empty-search recovery.
+The test does not require the external article's body to finish loading.
+
+Run the unit target and Explore UI journeys from the repository root with an installed simulator:
 
 ```sh
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
   -project Aesthelity/Aesthelity.xcodeproj -scheme Aesthelity \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   -only-testing:AesthelityTests \
   -only-testing:AesthelityUITests/ExploreUITests \
   -parallel-testing-enabled NO
 ```
 
-For manual review:
-1. Enter as a guest, open Explore, and confirm cards include category and summary.
-2. Select Guides with a blank query; search by title, category, or body text.
-3. Search for Vitamin C & Sun Protection. Open it and confirm its own full content.
-4. Open Daily UV Defense SPF 50 from Related Products. Return to the guide, then Explore.
-   The query and scope should remain.
-5. Search for a nonexistent topic and clear it to recover the guide list.
+A live importer test is opt-in. Prefix the command with `TEST_RUNNER_AAD_LIVE_IMPORT=1`
+(which forwards `AAD_LIVE_IMPORT=1` into the test host), and select
+`-only-testing:AesthelityTests/ExploreGuideTests`. The live test then runs alongside the
+deterministic importer tests. Regular runs skip the live test and use a small synthetic
+HTML fixture matching the listing's structure, so they do not depend on AAD being online.
 
-## Team decisions before content approval
+Manual checks:
+1. Open Explore normally while online; confirm AAD titles appear and refresh completes.
+2. Search for Face washing 101, tap Read more, and confirm the original aad.org page.
+3. Dismiss the browser; the search should remain.
+4. Relaunch offline. Saved titles should still be searchable; retry should preserve them.
+5. Restore connectivity and pull to refresh.
 
-The engineering flow can be tested now. This work does not establish editorial approval.
-The following decisions require the content/design owners, including the co-owner of #44,
-rather than silently substituting new advice or product recommendations:
+## Remaining team review
 
-1. **Content and sources:** Who approves the six existing guides? Their source labels
-   (for example, “Research Hub” and “Skin Intelligence”) are not source citations.
-   Provide approved wording and traceable references, or explicitly decide these are
-   demonstration content and how that should be presented.
-2. **Product selection:** Should Explore link to the existing seeded product records,
-   the explicitly fictional demo catalog, or verified live catalog products?
-   This branch preserves the existing choices. If live catalog products are selected,
-   agree the canonical IDs and unavailable/offline behavior before migrating the links.
-3. **Design/content split:** Confirm Liza's guide/card copy and layout review, and keep
-   new recommendation behavior under #50 to avoid duplicate implementation.
-
-Do not treat #44 as content-approved or close it solely because code tests pass.
-No new clinical claims, external references, or product endorsements were authored here.
+Review the AAD card presentation with Liza and confirm the selected listing's complete scope
+(including its child/baby and age-specific articles). The implementation imports the complete
+listing the team provided; it does not invent topic filtering or clinical recommendations.
+Expanded topics and personalization remain under [#50](https://github.com/Aesthelity-Team/Aesthelity/issues/50).

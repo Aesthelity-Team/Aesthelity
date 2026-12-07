@@ -1,6 +1,7 @@
 import XCTest
 
-/// Offline acceptance coverage for EX-01/EX-02. Uses the same guest entry flow as the demo suite.
+/// Deterministic bundled-card acceptance coverage for EX-01/EX-02.
+/// Only the native Read more browser presentation is checked; external page content is not asserted.
 final class ExploreUITests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -29,37 +30,32 @@ final class ExploreUITests: XCTestCase {
         XCTAssertTrue(element.isHittable, "Expected a reachable element: \(element)")
     }
 
-    @MainActor func testGuideSearchOpensExactGuideProductAndReturnsToResults() {
+    @MainActor func testAADCardOpensOriginalArticleAndPreservesSearchOnReturn() {
         let app = openExplore()
         app.buttons["explore-scope-guides"].tap()
         let search = app.textFields["explore-search"]
         search.tap()
-        search.typeText("Vitamin C & Sun Protection\n")
-        let guide = app.buttons["explore-guide-EBA31D3A-EDE8-4F52-9BF1-3FE41F3D4F79"]
+        search.typeText("face washing\n")
+        let guide = app.buttons["explore-guide-C7335046-E459-5E81-93A3-05E702C590C0"]
         reveal(guide, in: app)
+        XCTAssertTrue(guide.label.contains("Face washing 101"))
+        XCTAssertTrue(guide.label.contains("American Academy of Dermatology"))
+        XCTAssertTrue(guide.label.contains("Read more on AAD"))
+        XCTAssertEqual(guide.value as? String,
+                       "https://www.aad.org/public/everyday-care/skin-care-basics/care/face-washing-101")
         guide.tap()
-        let title = app.staticTexts["explore-guide-title"]
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        XCTAssertEqual(title.label, "Vitamin C & Sun Protection")
-        let content = app.staticTexts["explore-guide-content"]
-        XCTAssertTrue(content.exists)
-        XCTAssertTrue(content.label.contains("L-ascorbic acid"))
-
-        let product = app.buttons["explore-product-F6A1B2C3-D4E5-4F5A-3B4C-5D6E7F8A9B0C"]
-        reveal(product, in: app)
-        product.tap()
-        XCTAssertTrue(app.staticTexts["Daily UV Defense SPF 50"].waitForExistence(timeout: 5))
-        let backToGuide = app.buttons["Guide"]
-        reveal(backToGuide, in: app, upwards: true)
-        backToGuide.tap()
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        reveal(app.buttons["explore-guide-back"], in: app, upwards: true)
-        app.buttons["explore-guide-back"].tap()
+        // Check native browser presentation, without depending on the external page's load time.
+        let close = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR identifier == %@", "Close", "Done")
+        ).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        close.tap()
         XCTAssertTrue(search.waitForExistence(timeout: 5))
-        XCTAssertEqual(search.value as? String, "Vitamin C & Sun Protection")
+        XCTAssertEqual(search.value as? String, "face washing")
+        XCTAssertTrue(guide.exists)
 
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Explore guide search results"
+        screenshot.name = "AAD title and original article link"
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }
@@ -68,7 +64,7 @@ final class ExploreUITests: XCTestCase {
         let app = openExplore()
         app.buttons["explore-scope-guides"].tap()
         let search = app.textFields["explore-search"]
-        let guide = app.buttons["explore-guide-2E7E6107-9AF0-431B-8214-DB07992408DF"]
+        let guide = app.buttons["explore-guide-E55A749F-259B-5FB7-F40E-814895AC0F26"]
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("no-such-topic-987\n")
