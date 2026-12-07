@@ -110,6 +110,22 @@ struct AccountDataAPI {
         return try Self(baseURL: ProtectedAPIConfiguration.baseURL(), identity: identity)
     }
 
+    func libraryRecords() async throws -> [LibraryRecord] {
+        try checkSession()
+        let response = try await client.get(["api", "v1", "users", identity.uid, "library"], as: LibraryListResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1,
+              response.records.allSatisfy({ $0.ownerUID == identity.uid }) else { throw APIClientError.invalidResponse }
+        return response.records
+    }
+
+    func removeLibraryProduct(_ id: String) async throws {
+        try checkSession()
+        let response = try await client.delete(path("library", id), as: LibraryDeleteResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1, !response.saved else { throw APIClientError.invalidResponse }
+    }
+
     func checkSession() throws {
         try Task.checkCancellation()
         guard currentIdentity() == identity else { throw APIClientError.signInRequired }
@@ -224,6 +240,16 @@ struct AccountDataAPI {
 enum AccountDataValidation {
     static func profile(_ value: SkinProfile) throws {
         guard value.schemaVersion == 1 else { throw APIClientError.invalidResponse }
+    }
+
+    /// One month of the journal: every entry belongs to that month, once per day, and follows the entry rules.
+    static func journal(_ value: JournalMonthDocument) throws {
+        guard value.schemaVersion == 1,
+              JournalDay(key: value.month + "-01") != nil, value.month.count == 7,
+              !value.entries.isEmpty, value.entries.count <= 31,
+              Set(value.entries.map(\.day)).count == value.entries.count,
+              value.entries.allSatisfy({ $0.day.monthKey == value.month && $0.validationErrors.isEmpty })
+        else { throw APIClientError.invalidResponse }
     }
 
     static func routines(_ value: RoutineStorageDocument) throws {

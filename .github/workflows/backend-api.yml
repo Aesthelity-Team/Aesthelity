@@ -37,4 +37,5 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python -m unittest discover -s tests/backend -p 'test_auth*.py' -v
       - run: python -m unittest discover -s tests/backend -p 'test_private_data.py' -v
+      - run: python -m unittest discover -s tests/backend -p 'test_library.py' -v
       - run: python -m unittest discover -s tests/backend -p 'test_demo_catalog.py' -v

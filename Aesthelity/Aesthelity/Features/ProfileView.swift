@@ -272,7 +272,7 @@ public struct ProfileView: View {
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Constants.semanticInkPrimary)
                     
-                    Text("Sep 16 · Hydration improving · 3 entries this week")
+                    Text("Track how your skin feels over time.")
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(red: 0.28, green: 0.36, blue: 0.42))
                 }

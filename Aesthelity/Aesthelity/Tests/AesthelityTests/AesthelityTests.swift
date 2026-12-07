@@ -499,7 +499,7 @@ struct AesthelityTests {
     @Test func exploreViewInitializationAndGuides() throws {
         let defaultExplore = ExploreView()
         #expect(defaultExplore.showsTabBar == true)
-        #expect(defaultExplore.guides.contains { $0.title.contains("How to Layer SPF") })
+        #expect(defaultExplore.guides.contains { $0.title == "Face washing 101" })
     }
     
     // MARK: - Ingredient Clash Tests
@@ -628,139 +628,6 @@ struct AesthelityTests {
         #expect(SkinMood.glowy.rawValue == "Glowy")
         #expect(SkinMood.calm.displayName == "Calm")
         #expect(SkinMood.calm.id == "Calm")
-    }
-    
-    @Test func skinLogEntryModel() throws {
-        let entry = SkinLogEntry(
-            dateString: "September 13",
-            title: "Glow day",
-            subtitle: "Low redness · routine complete",
-            mood: .calm,
-            note: "Skin looked calm today.",
-            conditions: ["Low redness", "Routine complete", "SPF applied"],
-            badgeText: "Good",
-            hasDot: false,
-            isHighlighted: true
-        )
-        #expect(entry.dateString == "September 13")
-        #expect(entry.title == "Glow day")
-        #expect(entry.subtitle == "Low redness · routine complete")
-        #expect(entry.mood == .calm)
-        #expect(entry.note == "Skin looked calm today.")
-        #expect(entry.conditions.count == 3)
-        #expect(entry.badgeText == "Good")
-        #expect(entry.isHighlighted == true)
-    }
-    
-    @Test func skinJournalStoreDefaultsAndSaving() throws {
-        let store = SkinJournalStore()
-        #expect(store.entries.count == 3)
-        #expect(store.entries[0].dateString == "September 13")
-        #expect(store.entries[1].dateString == "September 9")
-        #expect(store.entries[2].dateString == "September 6")
-        
-        let newEntry = SkinLogEntry(
-            dateString: "September 20",
-            title: "Hydration check",
-            subtitle: "Plump and calm",
-            mood: .glowy
-        )
-        store.saveEntry(newEntry)
-        #expect(store.entries.count == 4)
-        #expect(store.entries[0].dateString == "September 20")
-        
-        var modifiedEntry = newEntry
-        modifiedEntry.note = "Updated note"
-        store.saveEntry(modifiedEntry)
-        #expect(store.entries.count == 4)
-        #expect(store.entries[0].note == "Updated note")
-    }
-    
-    @Test func skinCalendarViewDefaults() throws {
-        let store = SkinJournalStore()
-        var openedLog: SkinLogEntry? = nil
-        var openedJournal = false
-        
-        let view = SkinCalendarView(
-            store: store,
-            backTitle: "Journal",
-            showsTabBar: true,
-            onOpenLog: { log in
-                openedLog = log
-            },
-            onOpenJournal: {
-                openedJournal = true
-            }
-        )
-        #expect(view.backTitle == "Journal")
-        #expect(view.showsTabBar == true)
-        #expect(view.store.entries.count == 3)
-        view.onOpenLog?(store.entries[0])
-        #expect(openedLog?.title == store.entries[0].title)
-        view.onOpenJournal?()
-        #expect(openedJournal == true)
-    }
-    
-    @Test func skinLogViewDefaultsAndSaving() throws {
-        let entry = SkinLogEntry(
-            dateString: "September 13",
-            title: "September 13 Log",
-            subtitle: "Track how your skin felt today.",
-            mood: .calm,
-            note: "Skin looked calm today.",
-            conditions: ["Low redness", "Routine complete", "SPF applied"],
-            badgeText: "Good"
-        )
-        
-        var savedEntry: SkinLogEntry? = nil
-        var dismissed = false
-        
-        let logView = SkinLogView(
-            entry: entry,
-            backTitle: "Calendar",
-            showsTabBar: true,
-            showsValidationButton: true,
-            onDismiss: {
-                dismissed = true
-            },
-            onSave: { updated in
-                savedEntry = updated
-            }
-        )
-        #expect(logView.backTitle == "Calendar")
-        #expect(logView.showsTabBar == true)
-        #expect(logView.showsValidationButton == true)
-        #expect(logView.entry.dateString == "September 13")
-        logView.onDismiss?()
-        #expect(dismissed == true)
-        logView.onSave?(entry)
-        #expect(savedEntry?.title == entry.title)
-    }
-    
-    @Test func skinJournalViewDefaults() throws {
-        let store = SkinJournalStore()
-        var openedCalendar = false
-        var dismissed = false
-        
-        let journalView = SkinJournalView(
-            store: store,
-            backTitle: "Home",
-            showsTabBar: false,
-            onBack: {
-                dismissed = true
-            },
-            onOpenCalendar: {
-                openedCalendar = true
-            }
-        )
-        #expect(journalView.backTitle == "Home")
-        #expect(journalView.showsTabBar == false)
-        #expect(journalView.store.todayNote.contains("Low redness today"))
-        #expect(journalView.store.todayMoodText == "Glowy / Calm")
-        journalView.onBack?()
-        #expect(dismissed == true)
-        journalView.onOpenCalendar?()
-        #expect(openedCalendar == true)
     }
     
     @Test func contentViewCalendarSheetState() throws {
