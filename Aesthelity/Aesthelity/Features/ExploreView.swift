@@ -3,44 +3,16 @@
 //  Aesthelity
 //
 //  Explore Screen for Aesthelity Skincare Routine Optimizer with Search,
-//  Ingredient Intelligence, and Guide Details.
+//  Catalog Products, and AAD Article Links.
 //
 
 import SwiftUI
-
-// MARK: - Ingredient Item Model
-
-public struct IngredientItem: Identifiable, Equatable {
-    public let id: UUID
-    public var name: String
-    public var category: String
-    public var benefit: String
-    public var routineNote: String
-    public var safetyLevel: String
-    
-    public init(
-        id: UUID = UUID(),
-        name: String,
-        category: String,
-        benefit: String,
-        routineNote: String,
-        safetyLevel: String = "Harmonious"
-    ) {
-        self.id = id
-        self.name = name
-        self.category = category
-        self.benefit = benefit
-        self.routineNote = routineNote
-        self.safetyLevel = safetyLevel
-    }
-}
 
 // MARK: - Explore Search Scope
 
 public enum ExploreSearchScope: String, CaseIterable, Identifiable {
     case all = "All"
     case guides = "Guides"
-    case ingredients = "Ingredients"
     case products = "Products"
     
     public var id: String { rawValue }
@@ -127,7 +99,7 @@ public struct ExploreView: View {
     @State public var selectedGuide: GuideItem?
     @State public var selectedProductDetail: ProductDetailItem?
     
-    // Guide & Ingredient Collections
+    // Guide and Catalog Sources
     @StateObject private var guideStore = ExploreGuideStore(
         cacheURL: ProductCatalogStore.usesBundledCatalogForTests ? nil : ExploreGuideStore.defaultCacheURL
     )
@@ -137,7 +109,6 @@ public struct ExploreView: View {
 
     @State private var externalGuide: GuideItem?
     public var guides: [GuideItem] { guideStore.guides }
-    @State public var ingredients: [IngredientItem]
     
     // Color Palette Constants
     private let brandInk = Color(red: 0.26, green: 0.16, blue: 0.11)
@@ -172,7 +143,6 @@ public struct ExploreView: View {
         self.suppliedCatalogProducts = catalogProducts
         self.loadsLiveCatalog = catalogProducts == nil && !ProductCatalogStore.usesBundledCatalogForTests
         
-        self._ingredients = State(initialValue: Self.defaultIngredients)
     }
     
     // MARK: - Search Filtering Logic
@@ -189,17 +159,6 @@ public struct ExploreView: View {
         ExploreGuideCatalog.search(guides, query: searchText)
     }
     
-    public var filteredIngredients: [IngredientItem] {
-        guard isSearching else { return ingredients }
-        let query = trimmedQuery.lowercased()
-        return ingredients.filter { ing in
-            ing.name.localizedCaseInsensitiveContains(query) ||
-            ing.category.localizedCaseInsensitiveContains(query) ||
-            ing.benefit.localizedCaseInsensitiveContains(query) ||
-            ing.routineNote.localizedCaseInsensitiveContains(query)
-        }
-    }
-    
     public var filteredProducts: [ProductDetailItem] {
         ProductCatalogSearch.details(availableCatalogProducts, query: searchText)
     }
@@ -213,11 +172,9 @@ public struct ExploreView: View {
     public var totalResultsCount: Int {
         switch selectedScope {
         case .all:
-            return filteredGuides.count + filteredIngredients.count + filteredProducts.count
+            return filteredGuides.count + filteredProducts.count
         case .guides:
             return filteredGuides.count
-        case .ingredients:
-            return filteredIngredients.count
         case .products:
             return filteredProducts.count
         }
@@ -398,7 +355,7 @@ public struct ExploreView: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             
-            TextField("Search guides, ingredients, and products", text: $searchText)
+            TextField("Search guides and products", text: $searchText)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .autocorrectionDisabled()
@@ -604,19 +561,6 @@ public struct ExploreView: View {
                     }
                 }
                 
-                // Section: Ingredients & Actives
-                if (selectedScope == .all || selectedScope == .ingredients) && !filteredIngredients.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Ingredients & Actives (\(filteredIngredients.count))")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(brandInk)
-                        
-                        ForEach(filteredIngredients) { ing in
-                            ingredientCard(for: ing)
-                        }
-                    }
-                }
-                
                 // Section: Products
                 if (selectedScope == .all || selectedScope == .products) && !filteredProducts.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
@@ -642,50 +586,6 @@ public struct ExploreView: View {
                 externalGuide = guide
             }
         }
-    }
-    
-    // MARK: - Ingredient Card
-    private func ingredientCard(for ing: IngredientItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(ing.name)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(brandInk)
-                
-                Spacer()
-                
-                Text(ing.category)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(accentInk)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(red: 0.88, green: 0.86, blue: 0.95))
-                    .clipShape(Capsule())
-            }
-            
-            Text(ing.benefit)
-                .font(.system(size: 13))
-                .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                .lineLimit(2)
-            
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: "#A3B18A"))
-                
-                Text(ing.routineNote)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(mutedInk)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(lilacBorder, lineWidth: 1.2)
-        )
     }
     
     // MARK: - Product Search Card
@@ -893,57 +793,7 @@ extension ExploreView {
         (try? guideCatalog.get().guides) ?? []
     }
 
-    public static let defaultIngredients: [IngredientItem] = [
-        IngredientItem(
-            name: "Zinc Oxide (Mineral SPF)",
-            category: "Sun Protection",
-            benefit: "Physical blocker that reflects UVA/UVB rays without chemical heat absorption.",
-            routineNote: "Final morning step; pat gently over absorbed serums.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Vitamin C (L-Ascorbic Acid)",
-            category: "Antioxidant",
-            benefit: "Neutralizes ambient free radicals, boosts collagen synthesis, and brightens tone.",
-            routineNote: "Best in AM before SPF; avoid combining directly with Retinol.",
-            safetyLevel: "Routine Caution"
-        ),
-        IngredientItem(
-            name: "Niacinamide (Vitamin B3)",
-            category: "Barrier Support",
-            benefit: "Regulates sebum flow, refines pore structure, and reinforces ceramide synthesis.",
-            routineNote: "Compatible with both AM and PM routines; pairs well with Hyaluronic Acid.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Retinol (Vitamin A)",
-            category: "Cellular Renewal",
-            benefit: "Accelerates epidermal cell turnover and stimulates deep collagen production.",
-            routineNote: "PM only; buffer with ceramides and avoid AHA/BHA in same step.",
-            safetyLevel: "Routine Caution"
-        ),
-        IngredientItem(
-            name: "Ceramides (NP, AP, EOP)",
-            category: "Moisture Barrier",
-            benefit: "Forms the protective intercellular lipid cement to prevent trans-epidermal moisture loss.",
-            routineNote: "Universal compatibility across all AM/PM routine steps.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Hyaluronic Acid",
-            category: "Hydration Booster",
-            benefit: "Multi-molecular weight humectant drawing moisture deep into the dermis.",
-            routineNote: "Apply to damp skin before sealants or moisturizers.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Salicylic Acid (BHA)",
-            category: "Pore Clearing",
-            benefit: "Lipid-soluble beta hydroxy acid clearing congestion within follicular walls.",
-            routineNote: "Use 2-3 nights per week; separate from retinol and potent Vitamin C.",
-            safetyLevel: "Routine Caution"
-        )
-    ]
+
 }
 
 // MARK: - Previews

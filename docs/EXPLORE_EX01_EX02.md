@@ -9,8 +9,8 @@ Explore displays article titles, the publisher, the category, and **Read more on
 Tapping a card opens that exact article in Apple's in-app Safari browser.
 
 This replaces the old sample guide bodies and guide-specific product recommendations.
-The search bar searches AAD guides, catalog products, and ingredient entries together in
-All scope. Individual scope pills narrow the results. AAD article cards do not imply
+The search bar shows AAD guides and catalog products together in All scope. The Guides
+and Products pills narrow the results; there is no separate ingredient search or result section. AAD article cards do not imply
 AAD endorses products in Aesthelity.
 
 ## How it works without a backend
@@ -60,7 +60,7 @@ catalog screen and routine picker, instead of searching the older sample registr
 - `ProductCatalogSearch` supplies matching to both Explore and `ProductCatalogView`.
   Queries match product names, brands, raw/display categories, subtypes, ingredient names,
   and SPF labels, ignoring surrounding whitespace and using localized matching.
-- All scope can display guide, ingredient, and product sections for one query. Products
+- All scope displays only guide and product sections for one query. Products
   scope also browses the available catalog with a blank query.
 - Results open the exact catalog product with its original catalog ID, ingredients,
   completeness, provenance, and routine snapshot. Returning preserves the query and scope.

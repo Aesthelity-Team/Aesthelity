@@ -48,11 +48,12 @@ struct ExploreProductSearchTests {
     }
 
     @Test func combinedSearchReturnsGuideAndProductResultsFromOneQuery() {
+        #expect(ExploreSearchScope.allCases == [.all, .guides, .products])
         let view = ExploreView(searchText: "skin care", catalogProducts: [cleanser])
         #expect(!view.filteredGuides.isEmpty)
         #expect(view.filteredProducts.compactMap(\.catalogId) == [cleanser.id])
         #expect(view.totalResultsCount
-                == view.filteredGuides.count + view.filteredIngredients.count + view.filteredProducts.count)
+                == view.filteredGuides.count + view.filteredProducts.count)
     }
 
     @Test func authoritativeEmptyCatalogDoesNotResurrectSampleProducts() {

@@ -99,6 +99,7 @@ final class ExploreUITests: XCTestCase {
 
     @MainActor func testAllScopeShowsGuideAndCatalogResultsTogether() {
         let app = openExplore()
+        XCTAssertFalse(app.buttons["explore-scope-ingredients"].exists)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
         screenshot.name = "Explore compact featured article spacing"
         screenshot.lifetime = .keepAlways
