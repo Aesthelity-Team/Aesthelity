@@ -77,7 +77,7 @@ public struct GuideCardView: View {
                     
                     Text(guide.category)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
                     Text(guide.source)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
