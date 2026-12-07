@@ -239,13 +239,18 @@ public struct ExploreView: View {
 
                     if !isSearching && selectedScope == .all {
                         VStack(alignment: .leading, spacing: 8) {
-                            productCatalogStatus
+                            if productCatalog.isLoading || productCatalog.message != nil {
+                                productCatalogStatus
+                            }
                             quickTopicsSection
                             if !guides.isEmpty { featuredGuideCard }
                         }
                         guideCardsList
                     } else {
-                        if selectedScope == .all || selectedScope == .products { productCatalogStatus }
+                        if (selectedScope == .all || selectedScope == .products)
+                            && (productCatalog.isLoading || productCatalog.message != nil) {
+                            productCatalogStatus
+                        }
                         searchResultsSection
                     }
                 }
@@ -296,23 +301,11 @@ public struct ExploreView: View {
                 ProgressView("Loading products…")
                     .accessibilityIdentifier("explore-products-loading")
             }
-            Text(suppliedCatalogProducts != nil || productCatalog.products != nil
-                 ? "Product catalog" : "Bundled fictional product catalog")
-                .font(.footnote)
-                .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
-                .accessibilityIdentifier("explore-products-source")
             if let message = productCatalog.message {
                 Text(message).font(.footnote)
                     .accessibilityIdentifier("explore-products-message")
             }
-            if loadsLiveCatalog {
-                Button(productCatalog.message == nil ? "Refresh products" : "Retry product catalog") {
-                    Task { await refreshProducts(force: true) }
-                }
-                .padding(.top, 6)
-                .disabled(productCatalog.isLoading)
-                .accessibilityIdentifier("explore-products-refresh")
-            }
+
         }
     }
 

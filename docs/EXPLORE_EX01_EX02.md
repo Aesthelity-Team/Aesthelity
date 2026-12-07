@@ -65,7 +65,8 @@ catalog screen and routine picker, instead of searching the older sample registr
 - Results open the exact catalog product with its original catalog ID, ingredients,
   completeness, provenance, and routine snapshot. Returning preserves the query and scope.
 - Articles and products load concurrently so a slow AAD response does not block the catalog.
-  Pull-to-refresh updates both; product refresh/retry controls are also available.
+  Pull-to-refresh updates both; the separate catalog label and refresh button are hidden.
+  Loading/error feedback is retained.
 - Before a live catalog is available, Explore uses the explicitly labeled bundled fictional
   catalog. A successful live result replaces that fallback completely, including an empty
   catalog. Failed refreshes retain the last loaded products.

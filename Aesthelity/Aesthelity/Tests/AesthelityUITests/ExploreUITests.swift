@@ -111,7 +111,8 @@ final class ExploreUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["explore-guides-heading"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["explore-products-heading"].exists)
         XCTAssertTrue(app.buttons["explore-product-cleanser_gel"].exists)
-        XCTAssertTrue(app.staticTexts["explore-products-source"].label.contains("Bundled fictional"))
+        XCTAssertFalse(app.staticTexts["explore-products-source"].exists)
+        XCTAssertFalse(app.buttons["explore-products-refresh"].exists)
     }
 
 }
