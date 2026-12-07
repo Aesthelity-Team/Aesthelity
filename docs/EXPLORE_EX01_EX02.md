@@ -34,8 +34,10 @@ or authentication requirement. The importer never sends account or routine infor
   have a one-minute cooldown so switching tabs does not produce a request loop.
 - Cache: the app's caches directory, `ExploreAAD/articles-v1.json`. This is public metadata,
   independent of sign-in. If the OS removes it, the bundled list remains available.
-- The fallback contains the 12 title/link records observed in the chosen AAD listing on
-  December 7, 2026. It contains no article descriptions, images, bodies, or product links.
+- The fallback contains 12 title/link records. Three baby/child-focused entries are replaced
+  with verified AAD articles about dry skin, oily skin, and choosing a moisturizer. The same
+  selection applies to refreshed and cached catalogs. Other articles retain their order and IDs.
+  It contains no article descriptions, images, bodies, or product links.
 - Empty/changed page markup, network failures, invalid responses, and invalid catalogs
   preserve the last good cards. A cache-write failure keeps the new list for the current
   session and explains that it could not be saved.
@@ -43,8 +45,9 @@ or authentication requirement. The importer never sends account or routine infor
   cache data falls back to the bundled catalog.
 - Stable UUIDs derive from canonical article URLs using SHA-256. Title changes, fragments,
   and tracking query parameters do not produce duplicate entries.
-- Links must be HTTPS, on `www.aad.org`, and directly below the selected listing path.
-  Credentials, custom ports, unrelated domains, and non-article links are rejected.
+- Links must be HTTPS, on `www.aad.org`, and directly below the selected listing path,
+  or match one of the three explicitly selected replacement URLs. Credentials, custom ports,
+  unrelated domains, and non-article links are rejected.
 - Downloads have timeouts and a 2 MiB limit; imported catalogs are capped at 100 articles.
 - If AAD changes its HTML structure or article paths, update the parser and tests in an app release.
   AAD's external website and full articles are not available offline.
@@ -128,7 +131,7 @@ Manual checks:
 
 ## Remaining team review
 
-Review the AAD card presentation with Liza and confirm the selected listing's complete scope
-(including its child/baby and age-specific articles). The implementation imports the complete
-listing the team provided; it does not invent topic filtering or clinical recommendations.
+Review the AAD card presentation with Liza. Baby/child-focused articles are excluded per
+the requested content adjustment; their slots use the three selected AAD skin-care articles.
+The remaining listing content is unchanged.
 Expanded topics and personalization remain under [#50](https://github.com/Aesthelity-Team/Aesthelity/issues/50).

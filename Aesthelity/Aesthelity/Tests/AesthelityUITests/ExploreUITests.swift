@@ -99,9 +99,13 @@ final class ExploreUITests: XCTestCase {
 
     @MainActor func testAllScopeShowsGuideAndCatalogResultsTogether() {
         let app = openExplore()
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Explore compact featured article spacing"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         let search = app.textFields["explore-search"]
         search.tap()
-        // Matches an AAD title ("bathe") and the bundled catalog's brand ("Aesthelity").
+        // Matches "the right moisturizer" and the bundled catalog's brand ("Aesthelity").
         search.typeText("the\n")
         XCTAssertTrue(app.staticTexts["explore-guides-heading"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["explore-products-heading"].exists)

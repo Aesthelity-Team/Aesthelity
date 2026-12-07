@@ -10,6 +10,36 @@ struct AADArticleImporter {
     static let category = "Basic skin care"
     static let maximumBytes = 2 * 1_024 * 1_024
 
+
+    // Exact replacements for the listing's three baby/child-focused entries.
+    private static let replacements: [(title: String, path: String)] = [
+        ("Dermatologists' top tips for relieving dry skin",
+         "/public/everyday-care/skin-care-basics/dry/dermatologists-tips-relieve-dry-skin"),
+        ("How to control oily skin", "/public/everyday-care/skin-care-basics/dry/oily-skin"),
+        ("How to pick the right moisturizer for your skin",
+         "/public/everyday-care/skin-care-basics/dry/pick-moisturizer")
+    ]
+
+    static func isChildFocused(_ guide: GuideItem) -> Bool {
+        let text = guide.title + " " + (guide.articleURL?.lastPathComponent.replacingOccurrences(of: "-", with: " ") ?? "")
+        return text.range(of: #"\b(baby|babies|newborns?|infants?|toddlers?|child|children|kids?)\b"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Apply to imports and caches, preserving every unaffected article's order and identity.
+    static func applicableArticles(_ guides: [GuideItem]) -> [GuideItem] {
+        var seen = Set(guides.filter { !isChildFocused($0) }.compactMap(\.articleURL))
+        var remaining = replacements.makeIterator()
+        return guides.compactMap { guide in
+            guard isChildFocused(guide) else { return guide }
+            while let replacement = remaining.next() {
+                let url = URL(string: "https://www.aad.org" + replacement.path)!
+                if seen.insert(url).inserted { return article(title: replacement.title, url: url) }
+            }
+            return nil
+        }
+    }
+
     enum ImportError: Error {
         case invalidResponse
         case invalidPage
@@ -17,7 +47,7 @@ struct AADArticleImporter {
         case noArticles
     }
 
-    /// Only direct article links below the team-selected listing are accepted.
+    /// Accept direct articles below the selected listing and the three explicit replacement URLs.
     /// Tracking queries and fragments do not change the article's identity.
     static func articleURL(_ raw: String) -> URL? {
         guard let url = URL(string: raw, relativeTo: listingURL)?.absoluteURL,
@@ -26,13 +56,15 @@ struct AADArticleImporter {
               components.host?.lowercased() == "www.aad.org",
               components.user == nil, components.password == nil, components.port == nil else { return nil }
         let prefix = listingURL.path + "/"
-        guard components.path.hasPrefix(prefix) else { return nil }
-        let slug = String(components.path.dropFirst(prefix.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
-        guard !slug.isEmpty, slug.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        if !replacements.contains(where: { $0.path == components.path }) {
+            guard components.path.hasPrefix(prefix) else { return nil }
+            let slug = String(components.path.dropFirst(prefix.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+            guard !slug.isEmpty, slug.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+            components.path = prefix + slug
+        }
         components.scheme = "https"
         components.host = "www.aad.org"
-        components.path = prefix + slug
         components.query = nil
         components.fragment = nil
         return components.url
@@ -69,7 +101,7 @@ struct AADArticleImporter {
             guard articles.count <= 100 else { throw ImportError.invalidPage }
         }
         guard !articles.isEmpty else { throw ImportError.noArticles }
-        return articles
+        return applicableArticles(articles)
     }
 
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)

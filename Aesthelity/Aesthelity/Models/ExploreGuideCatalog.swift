@@ -25,7 +25,7 @@ struct ExploreGuideCatalog {
                     && guide.summary.isEmpty && guide.fullContent.isEmpty
                     && guide.keyTips.isEmpty && guide.relatedProductIDs.isEmpty
               }) else { throw CatalogError.invalidContent }
-        guides = decoded
+        guides = AADArticleImporter.applicableArticles(decoded)
     }
 
     static func load(bundle: Bundle = .main) throws -> ExploreGuideCatalog {

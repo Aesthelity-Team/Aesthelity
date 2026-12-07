@@ -279,19 +279,16 @@ public struct ExploreView: View {
                     searchScopePills
                     
                     if selectedScope == .all || selectedScope == .guides { articleRefreshStatus }
-                    if selectedScope == .all || selectedScope == .products { productCatalogStatus }
 
                     if !isSearching && selectedScope == .all {
-                        // Quick Suggestions / Popular Topics
-                        quickTopicsSection
-                        
-                        // Featured Guide Card
-                        if !guides.isEmpty { featuredGuideCard }
-                        
-                        // Guide Cards List
+                        VStack(alignment: .leading, spacing: 8) {
+                            productCatalogStatus
+                            quickTopicsSection
+                            if !guides.isEmpty { featuredGuideCard }
+                        }
                         guideCardsList
                     } else {
-                        // Search Results Section
+                        if selectedScope == .all || selectedScope == .products { productCatalogStatus }
                         searchResultsSection
                     }
                 }

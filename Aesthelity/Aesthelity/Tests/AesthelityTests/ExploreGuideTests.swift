@@ -115,6 +115,45 @@ struct ExploreGuideTests {
         #expect(try await importer.fetch().count == 2)
     }
 
+    @Test func babyAndChildArticlesAreReplacedInFreshImportsAndCachedCatalogs() throws {
+        let childTitles = [
+            ("How to bathe your newborn", "newborn-bath"),
+            ("How to care for your baby's skin", "baby-skin"),
+            ("How often do children need a bath?", "children-baths")
+        ]
+        let links = childTitles.map { title, slug in
+            "<a class='card-title' href='\(AADArticleImporter.listingURL.absoluteString)/\(slug)'>\(title)</a>"
+        }.joined()
+        let html = Self.listing.replacingOccurrences(of: "</div></main>", with: links + "</div></main>")
+        let parsed = try AADArticleImporter.parse(Data(html.utf8))
+        #expect(parsed.prefix(2).map(\.title) == ["Cleanse & care", "Another article"])
+        #expect(!parsed.contains(where: AADArticleImporter.isChildFocused))
+        #expect(parsed.suffix(3).map(\.title) == [
+            "Dermatologists' top tips for relieving dry skin",
+            "How to control oily skin",
+            "How to pick the right moisturizer for your skin"
+        ])
+        let oldCachedGuides = childTitles.map { title, slug in
+            AADArticleImporter.article(title: title,
+                url: URL(string: AADArticleImporter.listingURL.absoluteString + "/" + slug)!)
+        }
+        let decoded = try ExploreGuideCatalog(data: JSONEncoder().encode(oldCachedGuides)).guides
+        #expect(decoded == Array(parsed.suffix(3)))
+        #expect(AADArticleImporter.applicableArticles(decoded) == decoded)
+    }
+
+    @Test func replacementsUseExactVerifiedURLsWithoutExpandingTheAllowedSection() throws {
+        let bundled = try ExploreGuideCatalog.load().guides
+        #expect(!bundled.contains(where: AADArticleImporter.isChildFocused))
+        #expect(bundled.count == 12)
+        #expect(bundled.filter { $0.articleURL?.path.contains("/dry/") == true }.count == 3)
+        #expect(AADArticleImporter.articleURL(
+            "https://www.aad.org/public/everyday-care/skin-care-basics/dry/unselected-article") == nil)
+        for guide in bundled {
+            #expect(AADArticleImporter.articleURL(try #require(guide.articleURL).absoluteString) == guide.articleURL)
+        }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["AAD_LIVE_IMPORT"] == "1"))
     func liveAADListingImportsOnTheDevice() async throws {
         let guides = try await AADArticleImporter().fetch()
