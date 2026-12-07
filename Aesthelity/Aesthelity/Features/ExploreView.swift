@@ -223,47 +223,53 @@ public struct ExploreView: View {
     // MARK: - Main Explore View
     
     private var mainExploreView: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
-                    // Header Section
-                    headerSection
+        GeometryReader { viewport in
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        // Header Section
+                        headerSection
                     
-                    // Search Bar
-                    searchBar
+                        // Search Bar
+                        searchBar
                     
-                    // Search Scope Pills
-                    searchScopePills
+                        // Search Scope Pills
+                        searchScopePills
                     
-                    if selectedScope == .all || selectedScope == .guides { articleRefreshStatus }
+                        if selectedScope == .all || selectedScope == .guides { articleRefreshStatus }
 
-                    if !isSearching && selectedScope == .all {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if productCatalog.isLoading || productCatalog.message != nil {
+                        if !isSearching && selectedScope == .all {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if productCatalog.isLoading || productCatalog.message != nil {
+                                    productCatalogStatus
+                                }
+                                quickTopicsSection
+                                if !guides.isEmpty { featuredGuideCard }
+                            }
+                            guideCardsList
+                        } else {
+                            if (selectedScope == .all || selectedScope == .products)
+                                && (productCatalog.isLoading || productCatalog.message != nil) {
                                 productCatalogStatus
                             }
-                            quickTopicsSection
-                            if !guides.isEmpty { featuredGuideCard }
+                            searchResultsSection
                         }
-                        guideCardsList
-                    } else {
-                        if (selectedScope == .all || selectedScope == .products)
-                            && (productCatalog.isLoading || productCatalog.message != nil) {
-                            productCatalogStatus
-                        }
-                        searchResultsSection
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 20)
+                    .padding(.bottom, showsTabBar ? 24 : 36)
+                    .frame(width: viewport.size.width, alignment: .leading)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, showsTabBar ? 24 : 36)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .accessibilityIdentifier("explore-scroll")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             
-            // Bottom Tab Bar
-            if showsTabBar {
-                exploreTabBar
+                // Bottom Tab Bar
+                if showsTabBar {
+                    exploreTabBar
+                }
             }
+            .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Constants.semanticSurfaceCanvas)
@@ -419,33 +425,32 @@ public struct ExploreView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(mutedInk)
             
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(quickTopics, id: \.self) { topic in
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                searchText = topic
-                            }
-                        }) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "sparkle")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(accentInk)
-                                Text(topic)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(brandInk)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Color.white)
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(hairlineColor, lineWidth: 1)
-                            )
+            ExploreTopicLayout(spacing: 8) {
+                ForEach(quickTopics, id: \.self) { topic in
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            searchText = topic
                         }
-                        .buttonStyle(.plain)
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkle")
+                                .font(.system(size: 10))
+                                .foregroundStyle(accentInk)
+                            Text(topic)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(brandInk)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.white)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(hairlineColor, lineWidth: 1)
+                        )
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("explore-topic-\(topic)")
                 }
             }
         }
@@ -797,4 +802,47 @@ extension ExploreView {
 
 #Preview("Explore Screen - Article Detail (SPF Over Serum)") {
     ExploreView(selectedArticleDetail: .example)
+}
+
+
+/// Wrap topic chips inside Explore's viewport; no horizontal scroll container is needed.
+private struct ExploreTopicLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = max(0, proposal.width ?? subviews.reduce(CGFloat.zero) {
+            $0 + $1.sizeThatFits(.unspecified).width + spacing
+        })
+        return CGSize(width: width, height: arrangement(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = arrangement(subviews, width: bounds.width)
+        for (index, subview) in subviews.enumerated() {
+            let item = layout.items[index]
+            subview.place(at: CGPoint(x: bounds.minX + item.origin.x, y: bounds.minY + item.origin.y),
+                          anchor: .topLeading,
+                          proposal: ProposedViewSize(width: item.size.width, height: item.size.height))
+        }
+    }
+
+    private func arrangement(_ subviews: Subviews, width: CGFloat) -> (items: [CGRect], height: CGFloat) {
+        var items: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let naturalWidth = min(subview.sizeThatFits(.unspecified).width, width)
+            let size = subview.sizeThatFits(ProposedViewSize(width: naturalWidth, height: nil))
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            items.append(CGRect(x: x, y: y, width: size.width, height: size.height))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return (items, y + rowHeight)
+    }
 }

@@ -115,4 +115,29 @@ final class ExploreUITests: XCTestCase {
         XCTAssertFalse(app.buttons["explore-products-refresh"].exists)
     }
 
+    @MainActor func testExploreScrollsVerticallyWithoutHorizontalContentDrift() {
+        let app = openExplore()
+        let page = app.scrollViews["explore-scroll"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        let search = app.textFields["explore-search"]
+        let originalX = search.frame.minX
+        for topic in ["SPF", "Vitamin C", "Niacinamide", "Retinol", "Ceramides", "Cleanser"] {
+            let chip = app.buttons["explore-topic-\(topic)"]
+            XCTAssertTrue(chip.exists)
+            XCTAssertGreaterThanOrEqual(chip.frame.minX, page.frame.minX - 1)
+            XCTAssertLessThanOrEqual(chip.frame.maxX, page.frame.maxX + 1)
+        }
+        page.swipeLeft()
+        XCTAssertEqual(search.frame.minX, originalX, accuracy: 1)
+        page.swipeRight()
+        XCTAssertEqual(search.frame.minX, originalX, accuracy: 1)
+
+        let article = app.buttons["explore-guide-E55A749F-259B-5FB7-F40E-814895AC0F26"]
+        let originalY = article.frame.minY
+        let articleX = article.frame.minX
+        page.swipeUp()
+        XCTAssertLessThan(article.frame.minY, originalY - 20)
+        XCTAssertEqual(article.frame.minX, articleX, accuracy: 1)
+    }
+
 }
