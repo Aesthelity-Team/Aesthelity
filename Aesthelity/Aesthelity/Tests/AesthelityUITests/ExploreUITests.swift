@@ -73,4 +73,40 @@ final class ExploreUITests: XCTestCase {
         XCTAssertTrue(guide.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["explore-empty-results"].exists)
     }
+    @MainActor func testProductSearchOpensTheExactCatalogProductAndPreservesSearch() {
+        let app = openExplore()
+        app.buttons["explore-scope-products"].tap()
+        let search = app.textFields["explore-search"]
+        search.tap()
+        search.typeText("niacinamide\n")
+        let product = app.buttons["explore-product-serum_niacinamide"]
+        reveal(product, in: app)
+        XCTAssertTrue(product.label.contains("Fictional demo catalog"))
+        product.tap()
+        let title = app.staticTexts["detail.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.label, "Niacinamide Serum (Fictional)")
+        app.buttons["detail.backButton"].tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "niacinamide")
+        XCTAssertTrue(product.exists)
+
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Explore catalog product search"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor func testAllScopeShowsGuideAndCatalogResultsTogether() {
+        let app = openExplore()
+        let search = app.textFields["explore-search"]
+        search.tap()
+        // Matches an AAD title ("bathe") and the bundled catalog's brand ("Aesthelity").
+        search.typeText("the\n")
+        XCTAssertTrue(app.staticTexts["explore-guides-heading"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["explore-products-heading"].exists)
+        XCTAssertTrue(app.buttons["explore-product-cleanser_gel"].exists)
+        XCTAssertTrue(app.staticTexts["explore-products-source"].label.contains("Bundled fictional"))
+    }
+
 }
