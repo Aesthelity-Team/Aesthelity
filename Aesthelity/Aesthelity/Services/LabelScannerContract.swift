@@ -71,7 +71,59 @@ public struct LabelScanOutput: Equatable, Sendable {
         guard let ingredientSectionText, !ingredientSectionText.isEmpty else {
             return []
         }
-        return IngredientLabelParser.ingredientNames(in: ingredientSectionText)
+        return IngredientLabelParser.ingredientNames(in: Self.joiningWrappedLines(in: ingredientSectionText))
+    }
+
+    /// Printed labels wrap long ingredient names across lines ("Sodium" / "Hyaluronate"), and OCR returns
+    /// one line per row. `IngredientLabelParser` treats every line break as a separator, so wrapped names
+    /// would split in two. When the list uses commas, semicolons, or bullets, a line break that does not
+    /// follow one of those is a wrap and is joined with a space. A list with no such separators at all is
+    /// one ingredient per line and is left alone. Section headings such as "Inactive Ingredients:" always
+    /// start a new line.
+    static func joiningWrappedLines(in text: String) -> String {
+        let lines = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard lines.count > 1 else { return text }
+
+        let separators: Set<Character> = [",", ";", "•"]
+        // A comma between digits belongs to a name such as "1,3-Butylene Glycol", not to the list.
+        let usesListSeparators = lines.contains { line in
+            let characters = Array(line)
+            return characters.indices.contains { index in
+                guard separators.contains(characters[index]) else { return false }
+                let insideNumber = characters[index] == ","
+                    && index > 0 && characters[index - 1].isNumber
+                    && index + 1 < characters.count && characters[index + 1].isNumber
+                return !insideNumber
+            }
+        }
+        guard usesListSeparators else { return text }
+
+        let subheading = #"^(?:(?:active|inactive|other)\s+ingredients?\s*:|may\s+contain)"#
+        var joined: [String] = []
+        var current = ""
+        for line in lines {
+            if current.isEmpty {
+                current = line
+                continue
+            }
+            let previousEndsEntry = current.last.map { separators.contains($0) } ?? false
+            let nextStartsEntry = line.first.map { $0 == "•" } ?? false
+            let nextIsSubheading = line.range(of: subheading, options: [.regularExpression, .caseInsensitive]) != nil
+            if previousEndsEntry || nextStartsEntry || nextIsSubheading {
+                joined.append(current)
+                current = line
+            } else if current.hasSuffix("-") {
+                // "Polyglyceryl-" / "3 Beeswax": keep the hyphen, drop the space the wrap would add.
+                current += line
+            } else {
+                current += " " + line
+            }
+        }
+        joined.append(current)
+        return joined.joined(separator: "\n")
     }
 }
 

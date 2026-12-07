@@ -61,4 +61,49 @@ struct ScanReviewTests {
         // The manual form starts with the box ticked; a scan must not.
         #expect(ManualProductDraft().listAttestedComplete)
     }
+
+    // MARK: - Wrapped ingredient names
+
+    @Test func aNameWrappedOntoTwoLinesStaysOneIngredient() {
+        let scan = output(section: "Water, Glycerin, Sodium\nHyaluronate, Niacinamide,\nPanthenol")
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Glycerin", "Sodium Hyaluronate", "Niacinamide", "Panthenol"])
+    }
+
+    @Test func aWrappedNameStaysOneIngredientWhenItComesFromAWholeScan() {
+        let label = "Ingredients: Water, Sodium\nHyaluronate, Glycerin,\nCetearyl Alcohol"
+        let scan = LabelScanOutput(
+            rawText: label,
+            recognizedLines: label.components(separatedBy: "\n"),
+            averageConfidence: 0.9,
+            source: .photoLibrary
+        )
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Sodium Hyaluronate", "Glycerin", "Cetearyl Alcohol"])
+        #expect(ManualProductDraft.fromScan(scan)?.rawIngredientList == "Water\nSodium Hyaluronate\nGlycerin\nCetearyl Alcohol")
+    }
+
+    @Test func aHyphenatedNameBrokenAcrossLinesKeepsItsHyphen() {
+        let scan = output(section: "Water, Polyglyceryl-\n3 Beeswax, Glycerin")
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Polyglyceryl-3 Beeswax", "Glycerin"])
+    }
+
+    @Test func aListWithOneIngredientPerLineIsNotJoined() {
+        let scan = output(section: "Water\nGlycerin\nSodium Hyaluronate\nNiacinamide")
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Glycerin", "Sodium Hyaluronate", "Niacinamide"])
+    }
+
+    @Test func aCommaInsideANameDoesNotMakeALineBreakCountAsAWrap() {
+        let scan = output(section: "1,3-Butylene Glycol\nWater\nGlycerin")
+
+        #expect(scan.parsedIngredientCandidates == ["1,3-Butylene Glycol", "Water", "Glycerin"])
+    }
+
+    @Test func sectionHeadingsStillStartANewLineAfterAWrappedName() {
+        let scan = output(section: "Active Ingredients: Zinc Oxide 15%\nInactive Ingredients: Water, Sodium\nHyaluronate, Glycerin")
+
+        #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Water", "Sodium Hyaluronate", "Glycerin"])
+    }
 }
