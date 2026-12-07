@@ -131,6 +131,10 @@ public struct ExploreView: View {
     @StateObject private var guideStore = ExploreGuideStore(
         cacheURL: ProductCatalogStore.usesBundledCatalogForTests ? nil : ExploreGuideStore.defaultCacheURL
     )
+    @StateObject private var productCatalog = ProductCatalogStore()
+    private let suppliedCatalogProducts: [DemoProduct]?
+    private let loadsLiveCatalog: Bool
+
     @State private var externalGuide: GuideItem?
     public var guides: [GuideItem] { guideStore.guides }
     @State public var ingredients: [IngredientItem]
@@ -154,7 +158,8 @@ public struct ExploreView: View {
         selectedArticleDetail: ArticleDetailItem? = nil,
         selectedGuide: GuideItem? = nil,
         selectedProductDetail: ProductDetailItem? = nil,
-        onSelectTab: ((Int) -> Void)? = nil
+        onSelectTab: ((Int) -> Void)? = nil,
+        catalogProducts: [DemoProduct]? = nil
     ) {
         self.showsTabBar = showsTabBar
         self.fullScreenFrame = fullScreenFrame
@@ -164,6 +169,8 @@ public struct ExploreView: View {
         self._selectedGuide = State(initialValue: selectedGuide)
         self._selectedProductDetail = State(initialValue: selectedProductDetail)
         self.onSelectTab = onSelectTab
+        self.suppliedCatalogProducts = catalogProducts
+        self.loadsLiveCatalog = catalogProducts == nil && !ProductCatalogStore.usesBundledCatalogForTests
         
         self._ingredients = State(initialValue: Self.defaultIngredients)
     }
@@ -194,16 +201,15 @@ public struct ExploreView: View {
     }
     
     public var filteredProducts: [ProductDetailItem] {
-        guard isSearching else { return ProductDatabase.shared.allProducts }
-        let query = trimmedQuery.lowercased()
-        return ProductDatabase.shared.allProducts.filter { product in
-            product.title.localizedCaseInsensitiveContains(query) ||
-            product.subtitle.localizedCaseInsensitiveContains(query) ||
-            product.brand.localizedCaseInsensitiveContains(query) ||
-            product.category.rawValue.localizedCaseInsensitiveContains(query)
-        }
+        ProductCatalogSearch.details(availableCatalogProducts, query: searchText)
     }
-    
+
+    private var availableCatalogProducts: [DemoProduct] {
+        suppliedCatalogProducts ?? productCatalog.products ?? Self.bundledCatalogProducts
+    }
+
+    private static let bundledCatalogProducts = (try? DemoCatalog.load().products) ?? []
+
     public var totalResultsCount: Int {
         switch selectedScope {
         case .all:
@@ -272,7 +278,8 @@ public struct ExploreView: View {
                     // Search Scope Pills
                     searchScopePills
                     
-                    articleRefreshStatus
+                    if selectedScope == .all || selectedScope == .guides { articleRefreshStatus }
+                    if selectedScope == .all || selectedScope == .products { productCatalogStatus }
 
                     if !isSearching && selectedScope == .all {
                         // Quick Suggestions / Popular Topics
@@ -302,13 +309,54 @@ public struct ExploreView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Constants.semanticSurfaceCanvas)
         .task {
-            if !ProductCatalogStore.usesBundledCatalogForTests { await guideStore.refresh() }
+            async let articles: Void = refreshArticles()
+            async let products: Void = refreshProducts()
+            _ = await (articles, products)
         }
-        .refreshable { await guideStore.refresh(force: true) }
+        .refreshable {
+            async let articles: Void = refreshArticles(force: true)
+            async let products: Void = refreshProducts(force: true)
+            _ = await (articles, products)
+        }
         .sheet(item: $externalGuide) { guide in
             if let url = guide.articleURL {
                 ExploreArticleBrowser(url: url, onDismiss: { externalGuide = nil })
                     .ignoresSafeArea()
+            }
+        }
+    }
+
+    private func refreshArticles(force: Bool = false) async {
+        guard !ProductCatalogStore.usesBundledCatalogForTests else { return }
+        await guideStore.refresh(force: force)
+    }
+
+    private func refreshProducts(force: Bool = false) async {
+        guard loadsLiveCatalog, force || productCatalog.products == nil else { return }
+        await productCatalog.load()
+    }
+
+    private var productCatalogStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if productCatalog.isLoading {
+                ProgressView("Loading products…")
+                    .accessibilityIdentifier("explore-products-loading")
+            }
+            Text(suppliedCatalogProducts != nil || productCatalog.products != nil
+                 ? "Product catalog" : "Bundled fictional product catalog")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("explore-products-source")
+            if let message = productCatalog.message {
+                Text(message).font(.footnote)
+                    .accessibilityIdentifier("explore-products-message")
+            }
+            if loadsLiveCatalog {
+                Button(productCatalog.message == nil ? "Refresh products" : "Retry product catalog") {
+                    Task { await refreshProducts(force: true) }
+                }
+                .disabled(productCatalog.isLoading)
+                .accessibilityIdentifier("explore-products-refresh")
             }
         }
     }
@@ -535,12 +583,18 @@ public struct ExploreView: View {
             }
             
             if totalResultsCount == 0 {
-                emptySearchState
+                if productCatalog.isLoading && (selectedScope == .all || selectedScope == .products) {
+                    Text("Checking the product catalog for matches…")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    emptySearchState
+                }
             } else {
                 // Section: Guides
                 if (selectedScope == .all || selectedScope == .guides) && !filteredGuides.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Guides (\(filteredGuides.count))")
+                            .accessibilityIdentifier("explore-guides-heading")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(brandInk)
                         
@@ -569,6 +623,7 @@ public struct ExploreView: View {
                 if (selectedScope == .all || selectedScope == .products) && !filteredProducts.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Products (\(filteredProducts.count))")
+                            .accessibilityIdentifier("explore-products-heading")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(brandInk)
                         
@@ -657,12 +712,16 @@ public struct ExploreView: View {
                     Text(product.title)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(brandInk)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     
                     Text("\(product.brand) · \(product.category.rawValue.capitalized)")
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(accentInk)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(product.routineSnapshot?.provenance ?? "Catalog product")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Ingredients: \(product.ingredientListStatus.rawValue)")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 
                 Spacer()
@@ -682,6 +741,7 @@ public struct ExploreView: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("explore-product-\(product.catalogId ?? product.id.uuidString)")
     }
     
     // MARK: - Empty Search State
