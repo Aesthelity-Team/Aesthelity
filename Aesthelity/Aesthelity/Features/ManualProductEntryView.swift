@@ -4,7 +4,7 @@ import FirebaseAuth
 struct ManualProductEntryView: View {
     @EnvironmentObject private var store: ManualProductStore
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = ManualProductDraft()
+    @State private var draft: ManualProductDraft
     @State private var attemptedSubmission = false
     @State private var preparedProduct: ManualProduct?
     @State private var coverage: String?
@@ -15,6 +15,17 @@ struct ManualProductEntryView: View {
     @State private var normalizer: IngredientNormalizer?
     @State private var loadingNormalizer = true
     private let api = BackendAnalysisAPI()
+    /// True when the ingredients came from a scanned label.
+    private let startedFromScan: Bool
+    /// Called once the product has been saved, just before this screen closes.
+    private let onSaved: (() -> Void)?
+
+    /// `prefill` starts the form with values already filled in, as when ingredients were scanned from a label.
+    init(prefill: ManualProductDraft = ManualProductDraft(), onSaved: (() -> Void)? = nil) {
+        _draft = State(initialValue: prefill)
+        startedFromScan = prefill != ManualProductDraft()
+        self.onSaved = onSaved
+    }
 
     private var errors: [ManualProductDraft.ValidationError] {
         attemptedSubmission ? draft.validationErrors() : []
@@ -23,6 +34,14 @@ struct ManualProductEntryView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if startedFromScan {
+                    Section {
+                        Text("These ingredients were read from your label photo. Check them against the label, fix anything the camera misread, and add the product name.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("manual-from-scan-note")
+                    }
+                }
                 Section("Product") {
                     TextField("Product name", text: $draft.name)
                         .accessibilityIdentifier("manual-name")
@@ -271,7 +290,10 @@ struct ManualProductEntryView: View {
             coverage = result.coverage
             matchingNote = result.note
             saveError = result.error
-            if result.shouldDismiss { dismiss() }
+            if result.shouldDismiss {
+                onSaved?()
+                dismiss()
+            }
         }
     }
 

@@ -950,6 +950,7 @@ public struct ScanView: View {
     @State private var errorReviewText: String?
     @State private var inlineStatusBanner: String?
     @State private var copiedExtractedText: Bool = false
+    @State private var showIngredientReview: Bool = false
     
     // Photo Picker State
     @State private var selectedPickerItem: PhotosPickerItem?
@@ -1027,6 +1028,9 @@ public struct ScanView: View {
                             onCopyText: {
                                 UIPasteboard.general.string = output.rawText
                                 copiedExtractedText = true
+                            },
+                            onReviewIngredients: {
+                                showIngredientReview = true
                             },
                             onScanAnother: {
                                 returnToViewfinder()
@@ -1143,6 +1147,12 @@ public struct ScanView: View {
                     selectedHistoryItem = nil
                 }
             )
+        }
+        .sheet(isPresented: $showIngredientReview) {
+            if let output = extractedOutput ?? activeScanner.latestOutput,
+               let draft = ManualProductDraft.fromScan(output) {
+                ManualProductEntryView(prefill: draft, onSaved: productSavedFromScan)
+            }
         }
         .sheet(isPresented: $showProductDetailSheet) {
             ProductDetailView(
@@ -1554,6 +1564,14 @@ public struct ScanView: View {
         }
     }
 
+    /// The scanned product was reviewed and saved: clear the scan and say where to find it.
+    private func productSavedFromScan() {
+        extractedOutput = nil
+        activeScanner.clearCurrentResult()
+        returnToViewfinder()
+        inlineStatusBanner = "Product saved to your manual products in the Library."
+    }
+
     private func returnToViewfinder() {
         errorDetailMessage = nil
         errorReviewText = nil
@@ -1737,6 +1755,7 @@ private struct ScanExtractedResultView: View {
     let output: LabelScanOutput
     let copied: Bool
     let onCopyText: () -> Void
+    let onReviewIngredients: () -> Void
     let onScanAnother: () -> Void
 
     private var sourceLabel: String {
@@ -1822,12 +1841,20 @@ private struct ScanExtractedResultView: View {
                         .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
                 )
 
-                Text("Ready for ingredient matching. No compatibility analysis or library save has been run yet.")
+                Text("Next, review the ingredients to match them to our catalog and save the product. Nothing is matched or saved until you do.")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
 
                 VStack(spacing: 12) {
-                    BrandPillButton("Scan Another Label", systemImage: "camera.viewfinder", action: onScanAnother)
+                    BrandPillButton("Review Ingredients", systemImage: "checklist", action: onReviewIngredients)
+                        .accessibilityIdentifier("scan.reviewIngredientsButton")
+
+                    LabeledButton(
+                        "Scan Another Label",
+                        systemImage: "camera.viewfinder",
+                        variant: .secondary,
+                        action: onScanAnother
+                    )
                         .accessibilityIdentifier("scan.scanAnotherButton")
 
                     LabeledButton(
