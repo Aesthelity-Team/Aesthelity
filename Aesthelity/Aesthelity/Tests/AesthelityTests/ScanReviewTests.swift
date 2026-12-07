@@ -106,4 +106,22 @@ struct ScanReviewTests {
 
         #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Water", "Sodium Hyaluronate", "Glycerin"])
     }
+
+    @Test func eachSectionDecidesForItselfWhetherItsLineBreaksAreWraps() {
+        let scan = output(section: "Active Ingredients: Zinc Oxide 10%\nTitanium Dioxide 5%\nInactive Ingredients: Water, Glycerin, Dimethicone")
+
+        #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Titanium Dioxide", "Water", "Glycerin", "Dimethicone"])
+    }
+
+    @Test func separateActivesAndAWrappedInactiveNameAreBothHandledOnOneLabel() {
+        let label = "Active Ingredients: Zinc Oxide 10%\nTitanium Dioxide 5%\nInactive Ingredients: Water, Sodium\nHyaluronate, Glycerin"
+        let scan = LabelScanOutput(
+            rawText: label,
+            recognizedLines: label.components(separatedBy: "\n"),
+            averageConfidence: 0.9,
+            source: .photoLibrary
+        )
+
+        #expect(scan.parsedIngredientCandidates == ["Zinc Oxide", "Titanium Dioxide", "Water", "Sodium Hyaluronate", "Glycerin"])
+    }
 }

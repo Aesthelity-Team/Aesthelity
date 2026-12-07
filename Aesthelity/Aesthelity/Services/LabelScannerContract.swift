@@ -76,10 +76,11 @@ public struct LabelScanOutput: Equatable, Sendable {
 
     /// Printed labels wrap long ingredient names across lines ("Sodium" / "Hyaluronate"), and OCR returns
     /// one line per row. `IngredientLabelParser` treats every line break as a separator, so wrapped names
-    /// would split in two. When the list uses commas, semicolons, or bullets, a line break that does not
-    /// follow one of those is a wrap and is joined with a space. A list with no such separators at all is
-    /// one ingredient per line and is left alone. Section headings such as "Inactive Ingredients:" always
-    /// start a new line.
+    /// would split in two. The label is cut into sections at headings such as "Active Ingredients:" or
+    /// "Inactive Ingredients:", and each section is judged on its own. In a section that uses commas,
+    /// semicolons, or bullets, a line break that does not follow one of those is a wrap and is joined with
+    /// a space. A section with no such separators is one ingredient per line and is left alone, even when
+    /// another section of the same label uses commas.
     static func joiningWrappedLines(in text: String) -> String {
         let lines = text
             .components(separatedBy: .newlines)
@@ -87,6 +88,23 @@ public struct LabelScanOutput: Equatable, Sendable {
             .filter { !$0.isEmpty }
         guard lines.count > 1 else { return text }
 
+        let subheading = #"^(?:(?:active|inactive|other)\s+ingredients?\s*:|may\s+contain)"#
+        var sections: [[String]] = []
+        for line in lines {
+            let startsSection = line.range(of: subheading, options: [.regularExpression, .caseInsensitive]) != nil
+            if startsSection || sections.isEmpty {
+                sections.append([line])
+            } else {
+                sections[sections.count - 1].append(line)
+            }
+        }
+
+        return sections
+            .flatMap { joiningWrappedLines(inSection: $0) }
+            .joined(separator: "\n")
+    }
+
+    private static func joiningWrappedLines(inSection lines: [String]) -> [String] {
         let separators: Set<Character> = [",", ";", "•"]
         // A comma between digits belongs to a name such as "1,3-Butylene Glycol", not to the list.
         let usesListSeparators = lines.contains { line in
@@ -99,9 +117,8 @@ public struct LabelScanOutput: Equatable, Sendable {
                 return !insideNumber
             }
         }
-        guard usesListSeparators else { return text }
+        guard usesListSeparators else { return lines }
 
-        let subheading = #"^(?:(?:active|inactive|other)\s+ingredients?\s*:|may\s+contain)"#
         var joined: [String] = []
         var current = ""
         for line in lines {
@@ -111,8 +128,7 @@ public struct LabelScanOutput: Equatable, Sendable {
             }
             let previousEndsEntry = current.last.map { separators.contains($0) } ?? false
             let nextStartsEntry = line.first.map { $0 == "•" } ?? false
-            let nextIsSubheading = line.range(of: subheading, options: [.regularExpression, .caseInsensitive]) != nil
-            if previousEndsEntry || nextStartsEntry || nextIsSubheading {
+            if previousEndsEntry || nextStartsEntry {
                 joined.append(current)
                 current = line
             } else if current.hasSuffix("-") {
@@ -123,7 +139,7 @@ public struct LabelScanOutput: Equatable, Sendable {
             }
         }
         joined.append(current)
-        return joined.joined(separator: "\n")
+        return joined
     }
 }
 
