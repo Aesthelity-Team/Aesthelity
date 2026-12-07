@@ -106,17 +106,34 @@ public struct LabelScanOutput: Equatable, Sendable {
 
     private static func joiningWrappedLines(inSection lines: [String]) -> [String] {
         let separators: Set<Character> = [",", ";", "•"]
-        // A comma between digits belongs to a name such as "1,3-Butylene Glycol", not to the list.
-        let usesListSeparators = lines.contains { line in
-            let characters = Array(line)
-            return characters.indices.contains { index in
-                guard separators.contains(characters[index]) else { return false }
-                let insideNumber = characters[index] == ","
-                    && index > 0 && characters[index - 1].isNumber
-                    && index + 1 < characters.count && characters[index + 1].isNumber
-                return !insideNumber
+
+        // Only separators outside brackets count as list separators, so the comma in "Fragrance (Parfum, Linalool)"
+        // does not turn a one-ingredient-per-line list into a comma list. Bracket depth carries across lines
+        // because a parenthetical can wrap too. A comma between digits belongs to a name such as
+        // "1,3-Butylene Glycol", not to the list.
+        let usesListSeparators: Bool = {
+            var depth = 0
+            for line in lines {
+                let characters = Array(line)
+                for index in characters.indices {
+                    let character = characters[index]
+                    switch character {
+                    case "(", "[", "{":
+                        depth += 1
+                    case ")", "]", "}":
+                        depth = max(0, depth - 1)
+                    default:
+                        break
+                    }
+                    guard depth == 0, separators.contains(character) else { continue }
+                    let insideNumber = character == ","
+                        && index > 0 && characters[index - 1].isNumber
+                        && index + 1 < characters.count && characters[index + 1].isNumber
+                    if !insideNumber { return true }
+                }
             }
-        }
+            return false
+        }()
         guard usesListSeparators else { return lines }
 
         var joined: [String] = []

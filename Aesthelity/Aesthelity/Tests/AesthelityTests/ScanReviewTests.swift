@@ -196,4 +196,50 @@ struct ScanReviewTests {
 
         #expect(!scan.hasIdentifiedIngredients)
     }
+
+    // MARK: - Commas inside brackets and numbers are not list separators
+
+    @Test func aCommaInsideParenthesesDoesNotJoinALineSeparatedList() {
+        let scan = scanned("""
+        Ingredients:
+        Water
+        Fragrance (Parfum, Linalool)
+        Glycerin
+        Niacinamide
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Fragrance (Parfum, Linalool)", "Glycerin", "Niacinamide"])
+    }
+
+    @Test func aCommaInsideSquareBracketsDoesNotJoinALineSeparatedList() {
+        let scan = scanned("""
+        Ingredients:
+        Water
+        Blend [Alpha, Beta]
+        Glycerin
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Blend [Alpha, Beta]", "Glycerin"])
+    }
+
+    @Test func aNumericCommaInALineSeparatedListKeepsTheNameWholeAndNeighborsApart() {
+        let scan = scanned("""
+        Ingredients:
+        Water
+        1,3-Butylene Glycol
+        Glycerin
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "1,3-Butylene Glycol", "Glycerin"])
+    }
+
+    @Test func aParentheticalCommaAndAWrappedNameWorkTogetherInACommaList() {
+        let scan = scanned("""
+        Ingredients:
+        Water, Fragrance (Parfum, Linalool), Sodium
+        Hyaluronate, Glycerin
+        """)
+
+        #expect(scan.parsedIngredientCandidates == ["Water", "Fragrance (Parfum, Linalool)", "Sodium Hyaluronate", "Glycerin"])
+    }
 }
