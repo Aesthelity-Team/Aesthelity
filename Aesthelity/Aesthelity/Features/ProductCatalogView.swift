@@ -90,20 +90,7 @@ public struct ProductCatalogView: View {
 
     // MARK: - Filtering Logic
     public func filteredProducts(for category: DemoProductCategory?, query: String) -> [DemoProduct] {
-        let trimmed = query.trimmingCharacters(in: .whitespaces)
-        return availableProducts.filter { product in
-            let matchesCategory = (category == nil) || (product.category == category)
-            if trimmed.isEmpty {
-                return matchesCategory
-            } else {
-                let matchesName = product.name.localizedCaseInsensitiveContains(trimmed)
-                let matchesBrand = product.brand.localizedCaseInsensitiveContains(trimmed)
-                let matchesSubtype = product.subtype.localizedCaseInsensitiveContains(trimmed)
-                let matchesCategoryName = product.category.rawValue.localizedCaseInsensitiveContains(trimmed)
-                let matchesIngredient = product.ingredients.contains { $0.localizedCaseInsensitiveContains(trimmed) }
-                return matchesCategory && (matchesName || matchesBrand || matchesSubtype || matchesCategoryName || matchesIngredient)
-            }
-        }
+        ProductCatalogSearch.filter(availableProducts, query: query, category: category)
     }
 
     public var filteredProducts: [DemoProduct] {
