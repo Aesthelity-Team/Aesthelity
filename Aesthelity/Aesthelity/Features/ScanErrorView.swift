@@ -275,9 +275,12 @@ public struct ScanErrorTipsCard: View {
 
 public struct ScanErrorView: View {
     public var errorType: ScanErrorType
+    public var detailMessage: String? = nil
+    public var capturedTextForReview: String? = nil
     public var showsTabBar: Bool = false
     public var onTryAgain: () -> Void
     public var onSecondaryAction: () -> Void
+    public var onSelectPhoto: ((PhotosPickerItem) -> Void)?
     public var onDismiss: () -> Void
     public var onSelectTab: ((Int) -> Void)?
     
@@ -287,16 +290,22 @@ public struct ScanErrorView: View {
     
     public init(
         errorType: ScanErrorType = .unableToReadLabel,
+        detailMessage: String? = nil,
+        capturedTextForReview: String? = nil,
         showsTabBar: Bool = false,
         onTryAgain: @escaping () -> Void = {},
         onSecondaryAction: @escaping () -> Void = {},
+        onSelectPhoto: ((PhotosPickerItem) -> Void)? = nil,
         onDismiss: @escaping () -> Void = {},
         onSelectTab: ((Int) -> Void)? = nil
     ) {
         self.errorType = errorType
+        self.detailMessage = detailMessage
+        self.capturedTextForReview = capturedTextForReview
         self.showsTabBar = showsTabBar
         self.onTryAgain = onTryAgain
         self.onSecondaryAction = onSecondaryAction
+        self.onSelectPhoto = onSelectPhoto
         self.onDismiss = onDismiss
         self.onSelectTab = onSelectTab
         self._currentErrorType = State(initialValue: errorType)
@@ -319,6 +328,12 @@ public struct ScanErrorView: View {
                     
                     // 4. Headline & Descriptive Explanation
                     descriptionSection
+
+                    if currentErrorType == errorType,
+                       let capturedTextForReview,
+                       !capturedTextForReview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        capturedTextReviewCard(capturedTextForReview)
+                    }
                     
                     // 5. Troubleshooting Tips Card
                     ScanErrorTipsCard(tips: currentErrorType.tips)
@@ -343,8 +358,13 @@ public struct ScanErrorView: View {
             currentErrorType = newValue
         }
         .onChange(of: selectedPickerItem) { _, newItem in
-            guard newItem != nil else { return }
-            onSecondaryAction()
+            guard let newItem else { return }
+            selectedPickerItem = nil
+            if let onSelectPhoto {
+                onSelectPhoto(newItem)
+            } else {
+                onSecondaryAction()
+            }
         }
     }
     
@@ -410,12 +430,43 @@ public struct ScanErrorView: View {
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
             
-            Text(currentErrorType.message)
+            Text(displayedMessage)
                 .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(Color(red: 0.45, green: 0.38, blue: 0.34))
                 .lineSpacing(3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var displayedMessage: String {
+        if currentErrorType == errorType, let detailMessage, !detailMessage.isEmpty {
+            return detailMessage
+        }
+        return currentErrorType.message
+    }
+
+    private func capturedTextReviewCard(_ rawText: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("CAPTURED TEXT (FOR REVIEW)")
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.5)
+                .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
+
+            Text(rawText)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("scan.errorReviewText")
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
+        )
     }
     
     private var actionButtonsSection: some View {
