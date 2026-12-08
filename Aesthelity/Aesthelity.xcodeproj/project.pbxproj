@@ -11,6 +11,7 @@
 		6E8174733091B41B00FB7ED8 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = 6E8174723091B41B00FB7ED8 /* FirebaseFirestore */; };
 		E71B466830A7EEC900DF0161 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = E71B466730A7EEC900DF0161 /* GoogleSignIn */; };
 		E71B466A30A7EEC900DF0161 /* GoogleSignInSwift in Frameworks */ = {isa = PBXBuildFile; productRef = E71B466930A7EEC900DF0161 /* GoogleSignInSwift */; };
+		D44000000000000000000001 /* SwiftSoup in Frameworks */ = {isa = PBXBuildFile; productRef = D44000000000000000000002 /* SwiftSoup */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,16 +52,21 @@
 				Tests/AesthelityTests/CreateRoutineStepBuilderTests.swift,
 				Tests/AesthelityTests/DemoAnalysisTests.swift,
 				Tests/AesthelityTests/DemoCatalogTests.swift,
+				Tests/AesthelityTests/ExploreGuideTests.swift,
+				Tests/AesthelityTests/ExploreProductSearchTests.swift,
+				Tests/AesthelityTests/ExploreGuideStoreTests.swift,
 				Tests/AesthelityTests/Fixtures/incomplete_unknown.json,
 				Tests/AesthelityTests/Fixtures/supported_finding.json,
 				Tests/AesthelityTests/IngredientLabelParserTests.swift,
 				Tests/AesthelityTests/IngredientNormalizerTests.swift,
 				Tests/AesthelityTests/IngredientResolveAPITests.swift,
+				Tests/AesthelityTests/LabelScannerTests.swift,
 				Tests/AesthelityTests/JournalTests.swift,
 				Tests/AesthelityTests/LibraryIntegrationTests.swift,
 				Tests/AesthelityTests/LayeringGuidanceTests.swift,
 				Tests/AesthelityTests/ManualProductTests.swift,
 				Tests/AesthelityTests/RoutineReminderTests.swift,
+				Tests/AesthelityTests/ScanReviewTests.swift,
 				Tests/AesthelityTests/SettingsPrivacyTests.swift,
 				Tests/AesthelityTests/SkinProfileDraftTests.swift,
 				Tests/AesthelityTests/SkinProfileStoreTests.swift,
@@ -71,6 +77,7 @@
 				Tests/AesthelityUITests/OnboardingUITests.swift,
 				Tests/AesthelityUITests/ProfileUITests.swift,
 				Tests/AesthelityUITests/Sprint1DemoUITests.swift,
+				Tests/AesthelityUITests/ExploreUITests.swift,
 			);
 			target = 6E315A7B3076EC58002817B4 /* Aesthelity */;
 		};
@@ -86,16 +93,21 @@
 				Tests/AesthelityTests/CreateRoutineStepBuilderTests.swift,
 				Tests/AesthelityTests/DemoAnalysisTests.swift,
 				Tests/AesthelityTests/DemoCatalogTests.swift,
+				Tests/AesthelityTests/ExploreGuideTests.swift,
+				Tests/AesthelityTests/ExploreProductSearchTests.swift,
+				Tests/AesthelityTests/ExploreGuideStoreTests.swift,
 				Tests/AesthelityTests/Fixtures/incomplete_unknown.json,
 				Tests/AesthelityTests/Fixtures/supported_finding.json,
 				Tests/AesthelityTests/IngredientLabelParserTests.swift,
 				Tests/AesthelityTests/IngredientNormalizerTests.swift,
 				Tests/AesthelityTests/IngredientResolveAPITests.swift,
+				Tests/AesthelityTests/LabelScannerTests.swift,
 				Tests/AesthelityTests/JournalTests.swift,
 				Tests/AesthelityTests/LibraryIntegrationTests.swift,
 				Tests/AesthelityTests/LayeringGuidanceTests.swift,
 				Tests/AesthelityTests/ManualProductTests.swift,
 				Tests/AesthelityTests/RoutineReminderTests.swift,
+				Tests/AesthelityTests/ScanReviewTests.swift,
 				Tests/AesthelityTests/SettingsPrivacyTests.swift,
 				Tests/AesthelityTests/SkinProfileDraftTests.swift,
 				Tests/AesthelityTests/SkinProfileStoreTests.swift,
@@ -112,6 +124,7 @@
 				Tests/AesthelityUITests/OnboardingUITests.swift,
 				Tests/AesthelityUITests/ProfileUITests.swift,
 				Tests/AesthelityUITests/Sprint1DemoUITests.swift,
+				Tests/AesthelityUITests/ExploreUITests.swift,
 			);
 			target = 6E315A953076EC59002817B4 /* AesthelityUITests */;
 		};
@@ -136,6 +149,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6E8174713091B41B00FB7ED8 /* FirebaseAuth in Frameworks */,
+				D44000000000000000000001 /* SwiftSoup in Frameworks */,
 				6E8174733091B41B00FB7ED8 /* FirebaseFirestore in Frameworks */,
 				E71B466830A7EEC900DF0161 /* GoogleSignIn in Frameworks */,
 				E71B466A30A7EEC900DF0161 /* GoogleSignInSwift in Frameworks */,
@@ -199,6 +213,7 @@
 			name = Aesthelity;
 			packageProductDependencies = (
 				6E8174703091B41B00FB7ED8 /* FirebaseAuth */,
+				D44000000000000000000002 /* SwiftSoup */,
 				6E8174723091B41B00FB7ED8 /* FirebaseFirestore */,
 				E71B466730A7EEC900DF0161 /* GoogleSignIn */,
 				E71B466930A7EEC900DF0161 /* GoogleSignInSwift */,
@@ -280,6 +295,7 @@
 			mainGroup = 6E315A733076EC58002817B4;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				D44000000000000000000003 /* XCRemoteSwiftPackageReference "SwiftSoup" */,
 				6E81746F3091B41B00FB7ED8 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				E71B466630A7EEC900DF0161 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 			);
@@ -669,6 +685,11 @@
 				minimumVersion = 10.1.0;
 			};
 		};
+		D44000000000000000000003 /* XCRemoteSwiftPackageReference "SwiftSoup" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/scinfu/SwiftSoup.git";
+			requirement = {kind = exactVersion; version = 2.14.5; };
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -691,6 +712,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E71B466630A7EEC900DF0161 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
 			productName = GoogleSignInSwift;
+		};
+		D44000000000000000000002 /* SwiftSoup */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D44000000000000000000003 /* XCRemoteSwiftPackageReference "SwiftSoup" */;
+			productName = SwiftSoup;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

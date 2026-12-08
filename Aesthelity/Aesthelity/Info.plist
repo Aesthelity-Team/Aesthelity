@@ -26,5 +26,7 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Aesthelity uses the camera to capture product ingredient labels for on-device text extraction.</string>
 </dict>
 </plist>

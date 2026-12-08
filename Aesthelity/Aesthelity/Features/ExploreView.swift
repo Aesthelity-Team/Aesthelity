@@ -3,100 +3,19 @@
 //  Aesthelity
 //
 //  Explore Screen for Aesthelity Skincare Routine Optimizer with Search,
-//  Ingredient Intelligence, and Guide Details.
+//  Catalog Products, and AAD Article Links.
 //
 
 import SwiftUI
-
-// MARK: - Guide Tip Model
-
-public struct GuideTip: Identifiable, Equatable {
-    public let id: UUID
-    public let title: String
-    public let subtitle: String
-    
-    public init(id: UUID = UUID(), title: String, subtitle: String) {
-        self.id = id
-        self.title = title
-        self.subtitle = subtitle
-    }
-}
-
-// MARK: - Ingredient Item Model
-
-public struct IngredientItem: Identifiable, Equatable {
-    public let id: UUID
-    public var name: String
-    public var category: String
-    public var benefit: String
-    public var routineNote: String
-    public var safetyLevel: String
-    
-    public init(
-        id: UUID = UUID(),
-        name: String,
-        category: String,
-        benefit: String,
-        routineNote: String,
-        safetyLevel: String = "Harmonious"
-    ) {
-        self.id = id
-        self.name = name
-        self.category = category
-        self.benefit = benefit
-        self.routineNote = routineNote
-        self.safetyLevel = safetyLevel
-    }
-}
 
 // MARK: - Explore Search Scope
 
 public enum ExploreSearchScope: String, CaseIterable, Identifiable {
     case all = "All"
     case guides = "Guides"
-    case ingredients = "Ingredients"
     case products = "Products"
     
     public var id: String { rawValue }
-}
-
-// MARK: - Explore Guide Item Model
-
-public struct GuideItem: Identifiable, Equatable {
-    public let id: UUID
-    public var title: String
-    public var readTime: String
-    public var source: String
-    public var category: String
-    public var tag: String
-    public var summary: String
-    public var fullContent: String
-    public var keyTips: [GuideTip]
-    public var relatedProductTitles: [String]
-    
-    public init(
-        id: UUID = UUID(),
-        title: String,
-        readTime: String = "3 min read",
-        source: String = "Skin Intelligence",
-        category: String = "Sun Protection",
-        tag: String = "GUIDE",
-        summary: String = "",
-        fullContent: String = "",
-        keyTips: [GuideTip] = [],
-        relatedProductTitles: [String] = []
-    ) {
-        self.id = id
-        self.title = title
-        self.readTime = readTime
-        self.source = source
-        self.category = category
-        self.tag = tag
-        self.summary = summary
-        self.fullContent = fullContent
-        self.keyTips = keyTips
-        self.relatedProductTitles = relatedProductTitles
-    }
 }
 
 // MARK: - Guide Card View
@@ -125,26 +44,22 @@ public struct GuideCardView: View {
                     Text(guide.title)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                     
-                    Text("\(guide.readTime) · \(guide.source)")
+                    Text(guide.category)
+                        .font(.caption)
+                        .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
+                    Text(guide.source)
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label("Read more on AAD", systemImage: "arrow.up.right.square")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
                 }
-                
+
                 Spacer()
-                
-                // Dark coffee Read capsule button
-                Text("Read")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 7)
-                    .background(Color(red: 0.40, green: 0.28, blue: 0.20))
-                    .clipShape(Capsule())
-                    .shadow(color: Color.black.opacity(0.15), radius: 3, x: 0, y: 2)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
@@ -163,6 +78,9 @@ public struct GuideCardView: View {
             .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("explore-guide-\(guide.id.uuidString)")
+        .accessibilityValue(guide.articleURL?.absoluteString ?? "")
+        .accessibilityHint("Opens the original article on aad.org. Internet connection required.")
     }
 }
 
@@ -181,9 +99,16 @@ public struct ExploreView: View {
     @State public var selectedGuide: GuideItem?
     @State public var selectedProductDetail: ProductDetailItem?
     
-    // Guide & Ingredient Collections
-    @State public var guides: [GuideItem]
-    @State public var ingredients: [IngredientItem]
+    // Guide and Catalog Sources
+    @StateObject private var guideStore = ExploreGuideStore(
+        cacheURL: ProductCatalogStore.usesBundledCatalogForTests ? nil : ExploreGuideStore.defaultCacheURL
+    )
+    @StateObject private var productCatalog = ProductCatalogStore()
+    private let suppliedCatalogProducts: [DemoProduct]?
+    private let loadsLiveCatalog: Bool
+
+    @State private var externalGuide: GuideItem?
+    public var guides: [GuideItem] { guideStore.guides }
     
     // Color Palette Constants
     private let brandInk = Color(red: 0.26, green: 0.16, blue: 0.11)
@@ -204,7 +129,8 @@ public struct ExploreView: View {
         selectedArticleDetail: ArticleDetailItem? = nil,
         selectedGuide: GuideItem? = nil,
         selectedProductDetail: ProductDetailItem? = nil,
-        onSelectTab: ((Int) -> Void)? = nil
+        onSelectTab: ((Int) -> Void)? = nil,
+        catalogProducts: [DemoProduct]? = nil
     ) {
         self.showsTabBar = showsTabBar
         self.fullScreenFrame = fullScreenFrame
@@ -214,10 +140,9 @@ public struct ExploreView: View {
         self._selectedGuide = State(initialValue: selectedGuide)
         self._selectedProductDetail = State(initialValue: selectedProductDetail)
         self.onSelectTab = onSelectTab
+        self.suppliedCatalogProducts = catalogProducts
+        self.loadsLiveCatalog = catalogProducts == nil && !ProductCatalogStore.usesBundledCatalogForTests
         
-        // Seed default comprehensive guides including SPF over serum
-        self._guides = State(initialValue: Self.defaultGuides)
-        self._ingredients = State(initialValue: Self.defaultIngredients)
     }
     
     // MARK: - Search Filtering Logic
@@ -231,48 +156,25 @@ public struct ExploreView: View {
     }
     
     public var filteredGuides: [GuideItem] {
-        guard isSearching else { return guides }
-        let query = trimmedQuery.lowercased()
-        return guides.filter { guide in
-            guide.title.localizedCaseInsensitiveContains(query) ||
-            guide.source.localizedCaseInsensitiveContains(query) ||
-            guide.summary.localizedCaseInsensitiveContains(query) ||
-            guide.category.localizedCaseInsensitiveContains(query) ||
-            guide.tag.localizedCaseInsensitiveContains(query) ||
-            guide.keyTips.contains { $0.title.localizedCaseInsensitiveContains(query) || $0.subtitle.localizedCaseInsensitiveContains(query) }
-        }
-    }
-    
-    public var filteredIngredients: [IngredientItem] {
-        guard isSearching else { return ingredients }
-        let query = trimmedQuery.lowercased()
-        return ingredients.filter { ing in
-            ing.name.localizedCaseInsensitiveContains(query) ||
-            ing.category.localizedCaseInsensitiveContains(query) ||
-            ing.benefit.localizedCaseInsensitiveContains(query) ||
-            ing.routineNote.localizedCaseInsensitiveContains(query)
-        }
+        ExploreGuideCatalog.search(guides, query: searchText)
     }
     
     public var filteredProducts: [ProductDetailItem] {
-        guard isSearching else { return ProductDatabase.shared.allProducts }
-        let query = trimmedQuery.lowercased()
-        return ProductDatabase.shared.allProducts.filter { product in
-            product.title.localizedCaseInsensitiveContains(query) ||
-            product.subtitle.localizedCaseInsensitiveContains(query) ||
-            product.brand.localizedCaseInsensitiveContains(query) ||
-            product.category.rawValue.localizedCaseInsensitiveContains(query)
-        }
+        ProductCatalogSearch.details(availableCatalogProducts, query: searchText)
     }
-    
+
+    private var availableCatalogProducts: [DemoProduct] {
+        suppliedCatalogProducts ?? productCatalog.products ?? Self.bundledCatalogProducts
+    }
+
+    private static let bundledCatalogProducts = (try? DemoCatalog.load().products) ?? []
+
     public var totalResultsCount: Int {
         switch selectedScope {
         case .all:
-            return filteredGuides.count + filteredIngredients.count + filteredProducts.count
+            return filteredGuides.count + filteredProducts.count
         case .guides:
             return filteredGuides.count
-        case .ingredients:
-            return filteredIngredients.count
         case .products:
             return filteredProducts.count
         }
@@ -284,6 +186,7 @@ public struct ExploreView: View {
         if let product = selectedProductDetail {
             ProductDetailView(
                 product: product,
+                backTitle: selectedArticleDetail != nil || selectedGuide != nil ? "Guide" : "Explore",
                 showsTabBar: showsTabBar,
                 fullScreenFrame: fullScreenFrame,
                 onBack: {
@@ -320,47 +223,116 @@ public struct ExploreView: View {
     // MARK: - Main Explore View
     
     private var mainExploreView: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
-                    // Header Section
-                    headerSection
+        GeometryReader { viewport in
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 20) {
+                        // Header Section
+                        headerSection
                     
-                    // Search Bar
-                    searchBar
+                        // Search Bar
+                        searchBar
                     
-                    // Search Scope Pills
-                    searchScopePills
+                        // Search Scope Pills
+                        searchScopePills
                     
-                    if !isSearching {
-                        // Quick Suggestions / Popular Topics
-                        quickTopicsSection
-                        
-                        // Featured Guide Card
-                        featuredGuideCard
-                        
-                        // Guide Cards List
-                        guideCardsList
-                    } else {
-                        // Search Results Section
-                        searchResultsSection
+                        if selectedScope == .all || selectedScope == .guides { articleRefreshStatus }
+
+                        if !isSearching && selectedScope == .all {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if productCatalog.isLoading || productCatalog.message != nil {
+                                    productCatalogStatus
+                                }
+                                quickTopicsSection
+                                if !guides.isEmpty { featuredGuideCard }
+                            }
+                            guideCardsList
+                        } else {
+                            if (selectedScope == .all || selectedScope == .products)
+                                && (productCatalog.isLoading || productCatalog.message != nil) {
+                                productCatalogStatus
+                            }
+                            searchResultsSection
+                        }
                     }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 20)
+                    .padding(.bottom, showsTabBar ? 24 : 36)
+                    .frame(width: viewport.size.width, alignment: .leading)
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
-                .padding(.bottom, showsTabBar ? 24 : 36)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                .accessibilityIdentifier("explore-scroll")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             
-            // Bottom Tab Bar
-            if showsTabBar {
-                exploreTabBar
+                // Bottom Tab Bar
+                if showsTabBar {
+                    exploreTabBar
+                }
             }
+            .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Constants.semanticSurfaceCanvas)
+        .task {
+            async let articles: Void = refreshArticles()
+            async let products: Void = refreshProducts()
+            _ = await (articles, products)
+        }
+        .refreshable {
+            async let articles: Void = refreshArticles(force: true)
+            async let products: Void = refreshProducts(force: true)
+            _ = await (articles, products)
+        }
+        .sheet(item: $externalGuide) { guide in
+            if let url = guide.articleURL {
+                ExploreArticleBrowser(url: url, onDismiss: { externalGuide = nil })
+                    .ignoresSafeArea()
+            }
+        }
     }
-    
+
+    private func refreshArticles(force: Bool = false) async {
+        guard !ProductCatalogStore.usesBundledCatalogForTests else { return }
+        await guideStore.refresh(force: force)
+    }
+
+    private func refreshProducts(force: Bool = false) async {
+        guard loadsLiveCatalog, force || productCatalog.products == nil else { return }
+        await productCatalog.load()
+    }
+
+    private var productCatalogStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if productCatalog.isLoading {
+                ProgressView("Loading products…")
+                    .accessibilityIdentifier("explore-products-loading")
+            }
+            if let message = productCatalog.message {
+                Text(message).font(.footnote)
+                    .accessibilityIdentifier("explore-products-message")
+            }
+
+        }
+    }
+
+    private var articleRefreshStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Articles from the American Academy of Dermatology. Full articles open online.")
+                .font(.footnote)
+                .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
+            if guideStore.isLoading {
+                ProgressView("Updating AAD articles…")
+                    .accessibilityIdentifier("explore-articles-loading")
+            }
+            if let message = guideStore.message {
+                Text(message).font(.footnote)
+                    .accessibilityIdentifier("explore-articles-message")
+                Button("Retry article refresh") { Task { await guideStore.refresh(force: true) } }
+                    .accessibilityIdentifier("explore-articles-retry")
+            }
+        }
+    }
+
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -382,10 +354,12 @@ public struct ExploreView: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             
-            TextField("Search ingredients and products...", text: $searchText)
+            TextField("Search guides and products", text: $searchText)
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .autocorrectionDisabled()
+                .submitLabel(.search)
+                .accessibilityIdentifier("explore-search")
             
             if !searchText.isEmpty {
                 Button(action: {
@@ -398,6 +372,8 @@ public struct ExploreView: View {
                         .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("explore-clear-search")
             }
         }
         .padding(.horizontal, 14)
@@ -436,11 +412,12 @@ public struct ExploreView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("explore-scope-\(scope.rawValue.lowercased())")
             }
             Spacer()
         }
     }
-    
+
     // MARK: - 4. Quick Suggestions / Popular Topics
     private var quickTopicsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -448,33 +425,32 @@ public struct ExploreView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(mutedInk)
             
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(quickTopics, id: \.self) { topic in
-                        Button(action: {
-                            withAnimation(.easeInOut(duration: 0.15)) {
-                                searchText = topic
-                            }
-                        }) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "sparkle")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(accentInk)
-                                Text(topic)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(brandInk)
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Color.white)
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(hairlineColor, lineWidth: 1)
-                            )
+            ExploreTopicLayout(spacing: 8) {
+                ForEach(quickTopics, id: \.self) { topic in
+                    Button(action: {
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            searchText = topic
                         }
-                        .buttonStyle(.plain)
+                    }) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "sparkle")
+                                .font(.system(size: 10))
+                                .foregroundStyle(accentInk)
+                            Text(topic)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(brandInk)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.white)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(hairlineColor, lineWidth: 1)
+                        )
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("explore-topic-\(topic)")
                 }
             }
         }
@@ -483,15 +459,11 @@ public struct ExploreView: View {
     // MARK: - 5. Featured Guide Card
     private var featuredGuideCard: some View {
         Button(action: {
-            if let spfGuide = guides.first(where: { $0.title.contains("SPF") }) {
-                openGuide(spfGuide)
-            } else if let first = guides.first {
-                openGuide(first)
-            }
+            if let guide = guides.first { openGuide(guide) }
         }) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("FEATURED GUIDE")
+                    Text("FEATURED ARTICLE")
                         .font(.system(size: 11, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(mutedInk)
@@ -501,14 +473,17 @@ public struct ExploreView: View {
                         .foregroundStyle(mutedInk)
                 }
                 
-                Text("How to Layer SPF Over Serum Without Pilling")
+                Text(guides.first?.title ?? "")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(brandInk)
                     .lineSpacing(2)
                 
-                Text("Skin Intelligence · 3 min read")
+                Text(guides.first?.source ?? "")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(accentInk)
+                Label("Read more on AAD", systemImage: "arrow.up.right.square")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(brandInk)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -522,7 +497,7 @@ public struct ExploreView: View {
     // MARK: - 6. Guide Cards List
     private var guideCardsList: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Research Guides")
+            Text("AAD Articles")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandInk)
             
@@ -541,7 +516,7 @@ public struct ExploreView: View {
         VStack(alignment: .leading, spacing: 20) {
             // Results Summary
             HStack {
-                Text("Results for \"\(trimmedQuery)\"")
+                Text(isSearching ? "Results for \"\(trimmedQuery)\"" : selectedScope.rawValue)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(brandInk)
                 
@@ -561,12 +536,18 @@ public struct ExploreView: View {
             }
             
             if totalResultsCount == 0 {
-                emptySearchState
+                if productCatalog.isLoading && (selectedScope == .all || selectedScope == .products) {
+                    Text("Checking the product catalog for matches…")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    emptySearchState
+                }
             } else {
                 // Section: Guides
                 if (selectedScope == .all || selectedScope == .guides) && !filteredGuides.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Guides (\(filteredGuides.count))")
+                            .accessibilityIdentifier("explore-guides-heading")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(brandInk)
                         
@@ -578,23 +559,11 @@ public struct ExploreView: View {
                     }
                 }
                 
-                // Section: Ingredients & Actives
-                if (selectedScope == .all || selectedScope == .ingredients) && !filteredIngredients.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Ingredients & Actives (\(filteredIngredients.count))")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(brandInk)
-                        
-                        ForEach(filteredIngredients) { ing in
-                            ingredientCard(for: ing)
-                        }
-                    }
-                }
-                
                 // Section: Products
                 if (selectedScope == .all || selectedScope == .products) && !filteredProducts.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Products (\(filteredProducts.count))")
+                            .accessibilityIdentifier("explore-products-heading")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(brandInk)
                         
@@ -610,68 +579,11 @@ public struct ExploreView: View {
     // MARK: - Open Guide Helper
     private func openGuide(_ guide: GuideItem) {
         withAnimation(.easeInOut(duration: 0.2)) {
-            if guide.title.contains("SPF") {
-                selectedArticleDetail = .example
-            } else {
-                selectedArticleDetail = ArticleDetailItem(
-                    badge: guide.tag,
-                    title: guide.title,
-                    metadata: "\(guide.source) · \(guide.readTime)",
-                    introduction: guide.summary,
-                    tips: guide.keyTips.map { ArticleTipItem(title: $0.title, subtitle: $0.subtitle) },
-                    relatedProducts: guide.relatedProductTitles.map { title in
-                        ArticleProductItem(
-                            title: title,
-                            subtitle: ProductDatabase.shared.detail(forTitle: title).subtitle
-                        )
-                    }
-                )
+            if let url = guide.articleURL,
+               AADArticleImporter.articleURL(url.absoluteString) == url {
+                externalGuide = guide
             }
         }
-    }
-    
-    // MARK: - Ingredient Card
-    private func ingredientCard(for ing: IngredientItem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(ing.name)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(brandInk)
-                
-                Spacer()
-                
-                Text(ing.category)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(accentInk)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(red: 0.88, green: 0.86, blue: 0.95))
-                    .clipShape(Capsule())
-            }
-            
-            Text(ing.benefit)
-                .font(.system(size: 13))
-                .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                .lineLimit(2)
-            
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: "#A3B18A"))
-                
-                Text(ing.routineNote)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(mutedInk)
-            }
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(lilacBorder, lineWidth: 1.2)
-        )
     }
     
     // MARK: - Product Search Card
@@ -696,12 +608,16 @@ public struct ExploreView: View {
                     Text(product.title)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(brandInk)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                     
                     Text("\(product.brand) · \(product.category.rawValue.capitalized)")
                         .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(accentInk)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(product.routineSnapshot?.provenance ?? "Catalog product")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Ingredients: \(product.ingredientListStatus.rawValue)")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 
                 Spacer()
@@ -721,6 +637,7 @@ public struct ExploreView: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("explore-product-\(product.catalogId ?? product.id.uuidString)")
     }
     
     // MARK: - Empty Search State
@@ -732,6 +649,7 @@ public struct ExploreView: View {
                 .padding(.top, 24)
             
             Text("No results for \"\(trimmedQuery)\"")
+                .accessibilityIdentifier("explore-empty-results")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(brandInk)
             
@@ -767,212 +685,16 @@ public struct ExploreView: View {
         )
     }
     
-    // MARK: - 8. Guide Detail View (Pixel-perfect match to user screenshot)
+    // MARK: - Guide Detail View
     public func guideDetailView(for guide: GuideItem) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Top Navigation Bar (< Explore)
-                    guideBackButton
-                        .padding(.top, 16)
-                        .padding(.bottom, 16)
-                    
-                    // Main Peach Guide Card
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(guide.tag.uppercased())
-                            .font(.system(size: 11, weight: .bold))
-                            .tracking(0.8)
-                            .foregroundStyle(mutedInk)
-                        
-                        Text(guide.title)
-                            .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .lineSpacing(2)
-                    }
-                    .padding(20)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(peachCardColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .padding(.bottom, 16)
-                    
-                    // Metadata: Source · Read Time
-                    Text("\(guide.source) · \(guide.readTime)")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(accentInk)
-                        .padding(.bottom, 14)
-                    
-                    // Hairline Divider
-                    Rectangle()
-                        .fill(hairlineColor)
-                        .frame(height: 1)
-                        .padding(.bottom, 16)
-                    
-                    // Summary / Dilemma Text
-                    Text(guide.summary)
-                        .font(.system(size: 15))
-                        .foregroundStyle(brandInk)
-                        .lineSpacing(4)
-                        .padding(.bottom, 24)
-                    
-                    // Key Tips Section
-                    if !guide.keyTips.isEmpty {
-                        Text("Key Tips")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .padding(.bottom, 14)
-                        
-                        VStack(spacing: 12) {
-                            ForEach(guide.keyTips) { tip in
-                                keyTipCard(for: tip)
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                    
-                    // Related Products Section
-                    if !guide.relatedProductTitles.isEmpty {
-                        Text("Related Products")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .padding(.bottom, 14)
-                        
-                        VStack(spacing: 12) {
-                            ForEach(guide.relatedProductTitles, id: \.self) { productTitle in
-                                relatedProductCard(for: productTitle)
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                    
-                    // Clinical Guidance & Notes
-                    if !guide.fullContent.isEmpty {
-                        Text("Clinical Guidance")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(brandInk)
-                            .padding(.bottom, 12)
-                        
-                        Text(guide.fullContent)
-                            .font(.system(size: 14))
-                            .foregroundStyle(brandInk)
-                            .lineSpacing(5)
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .stroke(hairlineColor, lineWidth: 1)
-                            )
-                            .padding(.bottom, showsTabBar ? 24 : 36)
-                    }
-                }
-                .padding(.horizontal, 20)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            
-            // Bottom Tab Bar
-            if showsTabBar {
-                exploreTabBar
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Constants.semanticSurfaceCanvas)
-    }
-    
-    // MARK: - Guide Back Button (< Explore)
-    private var guideBackButton: some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selectedGuide = nil
-                selectedArticleDetail = nil
-            }
-        }) {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                Text("Explore")
-                    .font(.system(size: 16, weight: .regular))
-            }
-            .foregroundStyle(mutedInk)
-        }
-        .buttonStyle(.plain)
-    }
-    
-    // MARK: - Key Tip Card (Matches Peach Square Icon & Lavender Border)
-    private func keyTipCard(for tip: GuideTip) -> some View {
-        HStack(spacing: 14) {
-            // Peach rounded rectangle icon
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(peachCardColor)
-                .frame(width: 44, height: 44)
-            
-            VStack(alignment: .leading, spacing: 3) {
-                Text(tip.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(brandInk)
-                
-                Text(tip.subtitle)
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(accentInk)
-            }
-            
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .frame(maxWidth: .infinity)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(lilacBorder, lineWidth: 1.2)
+        ArticleDetailView(
+            article: guide.articleDetail(), showsTabBar: showsTabBar,
+            fullScreenFrame: fullScreenFrame,
+            onBack: { selectedGuide = nil }, onSelectTab: onSelectTab,
+            onSelectProduct: { selectedProductDetail = $0 }
         )
     }
-    
-    // MARK: - Related Product Card
-    private func relatedProductCard(for title: String) -> some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selectedProductDetail = ProductDatabase.shared.detail(forTitle: title)
-            }
-        }) {
-            HStack(spacing: 14) {
-                // Peach rounded rectangle icon
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(peachCardColor)
-                    .frame(width: 44, height: 44)
-                
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(brandInk)
-                    
-                    Text(ProductDatabase.shared.detail(forTitle: title).subtitle)
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                        .lineLimit(1)
-                }
-                
-                Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(lilacBorder)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(lilacBorder, lineWidth: 1.2)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-    
+
     // MARK: - Bottom Tab Bar
     private var exploreTabBar: some View {
         VStack(spacing: 0) {
@@ -1063,150 +785,13 @@ public struct ExploreView: View {
 // MARK: - Default Guide & Ingredient Collections
 
 extension ExploreView {
-    public static let defaultGuides: [GuideItem] = [
-        GuideItem(
-            title: "How to Layer SPF Over Serum Without Pilling",
-            readTime: "3 min read",
-            source: "Skin Intelligence",
-            category: "Sun Protection",
-            tag: "GUIDE",
-            summary: "The SPF-over-serum dilemma is one of the most common questions in skincare. Here's what the research says about layering order and wait time.",
-            fullContent: "Applying sunscreen over serums without pilling requires understanding formulation compatibility and absorption timing. When active water-based serums aren't fully absorbed, sunscreen polymers can ball up on the surface.\n\nAlways allow 60 seconds for serums to sink in completely. When applying SPF, pat gently across the skin rather than vigorously rubbing. Mineral SPFs containing zinc oxide or titanium dioxide tend to pill less over high-potency actives like Vitamin C or Hyaluronic Acid.",
-            keyTips: [
-                GuideTip(title: "Wait 60s", subtitle: "Let serum fully absorb before SPF"),
-                GuideTip(title: "Pat, don't rub", subtitle: "Rubbing disrupts the serum layer"),
-                GuideTip(title: "Mineral SPF", subtitle: "Less likely to pill over actives")
-            ],
-            relatedProductTitles: ["Vitamin C Serum", "Daily UV Defense SPF 50"]
-        ),
-        GuideItem(
-            title: "How to layer actives safely",
-            readTime: "5 min read",
-            source: "Dermatologist Editorial",
-            category: "Routine Order",
-            tag: "FEATURED GUIDE",
-            summary: "The fundamental rule of layering actives is consistency and pH. Cleanse thoroughly without stripping lipids.",
-            fullContent: "1. Cleanse thoroughly without stripping lipids.\n2. Apply thinnest water-based serums first (e.g., Vitamin C, Niacinamide, Hyaluronic Acid).\n3. Allow low-pH actives 1-2 minutes to absorb before applying higher-pH creams.\n4. Lock in hydration with a barrier moisturizer containing ceramides.\n5. Always finish morning routines with broad-spectrum SPF 46+.",
-            keyTips: [
-                GuideTip(title: "Thinnest to thickest", subtitle: "Water-based formulations before oil or lipid creams"),
-                GuideTip(title: "Respect pH windows", subtitle: "Allow 1-2 minutes for active absorption"),
-                GuideTip(title: "Separate conflicts", subtitle: "Vitamin C in AM, Retinol in PM")
-            ],
-            relatedProductTitles: ["Vitamin C Serum", "Niacinamide 10% + Zinc 1%"]
-        ),
-        GuideItem(
-            title: "Niacinamide guide",
-            readTime: "5 min read",
-            source: "Research Hub",
-            category: "Barrier Support",
-            tag: "GUIDE",
-            summary: "Niacinamide (Vitamin B3) is a versatile water-soluble active that fortifies lipid barriers and regulates sebum.",
-            fullContent: "Niacinamide (Vitamin B3) supports ceramide production and strengthens skin barrier resilience. It pairs smoothly with hydrating toners and gentle cleansers, and works effectively across both morning and nighttime regimens.",
-            keyTips: [
-                GuideTip(title: "2% to 5% optimum", subtitle: "Peak barrier recovery without flushing"),
-                GuideTip(title: "High compatibility", subtitle: "Harmonious with Hyaluronic Acid and Ceramides"),
-                GuideTip(title: "Day & night versatility", subtitle: "Safe across both morning and evening routines")
-            ],
-            relatedProductTitles: ["Niacinamide 10% + Zinc 1%", "Gentle Foaming Cleanser"]
-        ),
-        GuideItem(
-            title: "Retinol Beginner Tips",
-            readTime: "5 min read",
-            source: "Research Hub",
-            category: "Cellular Renewal",
-            tag: "GUIDE",
-            summary: "A complete guide on introducing retinoids slowly, utilizing the moisturizer sandwich technique.",
-            fullContent: "Start with 1 to 2 evenings per week. Buffer by applying moisturizer before and after your retinoid. Never mix directly with Vitamin C or exfoliating AHAs/BHAs in the same routine period.",
-            keyTips: [
-                GuideTip(title: "Moisturizer sandwich", subtitle: "Moisturizer, retinol, then moisturizer"),
-                GuideTip(title: "Gradual introduction", subtitle: "Start 1-2 nights weekly to build tolerance"),
-                GuideTip(title: "PM exclusive", subtitle: "UV light degrades retinoid stability")
-            ],
-            relatedProductTitles: ["Barrier Balance Toner", "Gentle Foaming Cleanser"]
-        ),
-        GuideItem(
-            title: "Vitamin C & Sun Protection",
-            readTime: "4 min read",
-            source: "Research Hub",
-            category: "Antioxidants",
-            tag: "GUIDE",
-            summary: "Why L-ascorbic acid and UV filters form an unmatched synergy against photoaging.",
-            fullContent: "L-ascorbic acid provides antioxidant photoprotection that neutralizes reactive oxygen species created when ultraviolet radiation penetrates sunscreen filters.",
-            keyTips: [
-                GuideTip(title: "Double photoprotection", subtitle: "Vitamin C neutralizes free radicals SPF misses"),
-                GuideTip(title: "Apply to dry skin", subtitle: "Allows optimal ascorbic acid absorption"),
-                GuideTip(title: "Follow with SPF 50", subtitle: "Shields newly applied antioxidants")
-            ],
-            relatedProductTitles: ["Vitamin C Serum", "Daily UV Defense SPF 50"]
-        ),
-        GuideItem(
-            title: "Ceramide Barrier Guide",
-            readTime: "6 min read",
-            source: "Research Hub",
-            category: "Moisture Barrier",
-            tag: "GUIDE",
-            summary: "The fundamental 3:1:1 physiological ratio of ceramides, cholesterol, and fatty acids.",
-            fullContent: "Intercellular matrix replenishment prevents transepidermal water loss and restores natural lipid barriers after chemical exfoliation.",
-            keyTips: [
-                GuideTip(title: "3:1:1 lipid ratio", subtitle: "Ceramides, cholesterol, and fatty acids"),
-                GuideTip(title: "Prevent TEWL", subtitle: "Locks in deep moisture across epidermal layers"),
-                GuideTip(title: "Post-actives repair", subtitle: "Calms and restores skin barrier after acids")
-            ],
-            relatedProductTitles: ["Barrier Balance Toner", "Hydrating Milk Toner"]
-        )
-    ]
-    
-    public static let defaultIngredients: [IngredientItem] = [
-        IngredientItem(
-            name: "Zinc Oxide (Mineral SPF)",
-            category: "Sun Protection",
-            benefit: "Physical blocker that reflects UVA/UVB rays without chemical heat absorption.",
-            routineNote: "Final morning step; pat gently over absorbed serums.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Vitamin C (L-Ascorbic Acid)",
-            category: "Antioxidant",
-            benefit: "Neutralizes ambient free radicals, boosts collagen synthesis, and brightens tone.",
-            routineNote: "Best in AM before SPF; avoid combining directly with Retinol.",
-            safetyLevel: "Routine Caution"
-        ),
-        IngredientItem(
-            name: "Niacinamide (Vitamin B3)",
-            category: "Barrier Support",
-            benefit: "Regulates sebum flow, refines pore structure, and reinforces ceramide synthesis.",
-            routineNote: "Compatible with both AM and PM routines; pairs well with Hyaluronic Acid.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Retinol (Vitamin A)",
-            category: "Cellular Renewal",
-            benefit: "Accelerates epidermal cell turnover and stimulates deep collagen production.",
-            routineNote: "PM only; buffer with ceramides and avoid AHA/BHA in same step.",
-            safetyLevel: "Routine Caution"
-        ),
-        IngredientItem(
-            name: "Ceramides (NP, AP, EOP)",
-            category: "Moisture Barrier",
-            benefit: "Forms the protective intercellular lipid cement to prevent trans-epidermal moisture loss.",
-            routineNote: "Universal compatibility across all AM/PM routine steps.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Hyaluronic Acid",
-            category: "Hydration Booster",
-            benefit: "Multi-molecular weight humectant drawing moisture deep into the dermis.",
-            routineNote: "Apply to damp skin before sealants or moisturizers.",
-            safetyLevel: "Harmonious"
-        ),
-        IngredientItem(
-            name: "Salicylic Acid (BHA)",
-            category: "Pore Clearing",
-            benefit: "Lipid-soluble beta hydroxy acid clearing congestion within follicular walls.",
-            routineNote: "Use 2-3 nights per week; separate from retinol and potent Vitamin C.",
-            safetyLevel: "Routine Caution"
-        )
-    ]
+    private static let guideCatalog = Result { try ExploreGuideCatalog.load() }
+
+    public static var defaultGuides: [GuideItem] {
+        (try? guideCatalog.get().guides) ?? []
+    }
+
+
 }
 
 // MARK: - Previews
@@ -1217,4 +802,47 @@ extension ExploreView {
 
 #Preview("Explore Screen - Article Detail (SPF Over Serum)") {
     ExploreView(selectedArticleDetail: .example)
+}
+
+
+/// Wrap topic chips inside Explore's viewport; no horizontal scroll container is needed.
+private struct ExploreTopicLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = max(0, proposal.width ?? subviews.reduce(CGFloat.zero) {
+            $0 + $1.sizeThatFits(.unspecified).width + spacing
+        })
+        return CGSize(width: width, height: arrangement(subviews, width: width).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let layout = arrangement(subviews, width: bounds.width)
+        for (index, subview) in subviews.enumerated() {
+            let item = layout.items[index]
+            subview.place(at: CGPoint(x: bounds.minX + item.origin.x, y: bounds.minY + item.origin.y),
+                          anchor: .topLeading,
+                          proposal: ProposedViewSize(width: item.size.width, height: item.size.height))
+        }
+    }
+
+    private func arrangement(_ subviews: Subviews, width: CGFloat) -> (items: [CGRect], height: CGFloat) {
+        var items: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let naturalWidth = min(subview.sizeThatFits(.unspecified).width, width)
+            let size = subview.sizeThatFits(ProposedViewSize(width: naturalWidth, height: nil))
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            items.append(CGRect(x: x, y: y, width: size.width, height: size.height))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return (items, y + rowHeight)
+    }
 }

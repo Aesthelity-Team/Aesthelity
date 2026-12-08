@@ -499,7 +499,7 @@ struct AesthelityTests {
     @Test func exploreViewInitializationAndGuides() throws {
         let defaultExplore = ExploreView()
         #expect(defaultExplore.showsTabBar == true)
-        #expect(defaultExplore.guides.contains { $0.title.contains("How to Layer SPF") })
+        #expect(defaultExplore.guides.contains { $0.title == "Face washing 101" })
     }
     
     // MARK: - Ingredient Clash Tests

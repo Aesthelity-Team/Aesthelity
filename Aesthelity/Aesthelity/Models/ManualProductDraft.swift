@@ -115,3 +115,17 @@ struct ManualProductDraft: Equatable {
         return stack.isEmpty
     }
 }
+
+extension ManualProductDraft {
+    /// The ingredients read from a scanned label, one per line, for the person to check, correct and name.
+    /// Nil when the scan found no ingredient names, so there is nothing to review.
+    /// The list is not marked complete: a camera can miss a line, so the person says when it is the full list.
+    static func fromScan(_ output: LabelScanOutput) -> ManualProductDraft? {
+        let names = output.parsedIngredientCandidates
+        guard !names.isEmpty else { return nil }
+        var draft = ManualProductDraft()
+        draft.rawIngredientList = names.joined(separator: "\n")
+        draft.listAttestedComplete = false
+        return draft
+    }
+}
