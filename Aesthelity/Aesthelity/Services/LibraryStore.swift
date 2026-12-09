@@ -34,8 +34,9 @@ struct LibrarySnapshot: Codable {
             title: name ?? "Saved product", subtitle: subtitle ?? "", brand: brand ?? "",
             category: category == "sunscreen" ? .spf : ProductCategory.allCases.first { $0.rawValue.lowercased() == category?.lowercased() } ?? .serum,
             isSaved: true, productDescription: productDescription, ingredients: ingredients ?? [],
-            ingredientListStatus: ingredientListStatus ?? .unavailable, spf: spf, catalogId: catalogID)
+            ingredientListStatus: ingredientListStatus ?? .unavailable, spf: spf, catalogId: catalogID ?? (sourceType == "catalog" ? id : nil))
         item.savedLibraryID = id
+        item.routineSnapshot = RoutineProductSnapshot(detail: item)
         return item
     }
 }
@@ -100,6 +101,8 @@ final class LibraryStore: ObservableObject {
             records = loaded
             hasLoaded = true
             message = nil
+            // Reuse this response: no extra fetches, and only persist routines that changed.
+            try RoutineStore.shared.restoreMissingIngredientSnapshots(from: loaded.map(\.detail))
         } catch is CancellationError {} catch {
             guard version == generation, revision == loadRevision else { return }
             message = error.localizedDescription

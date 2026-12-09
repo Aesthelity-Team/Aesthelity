@@ -38,6 +38,10 @@ public struct ProductDetailItem: Identifiable, Equatable {
     public var ingredientGuidance: String?
     public var spf: Int?
     public var routineSnapshot: RoutineProductSnapshot? = nil
+    /// Details restored from Library still contain the label even when no snapshot was stored.
+    var resolvedRoutineSnapshot: RoutineProductSnapshot {
+        routineSnapshot ?? RoutineProductSnapshot(detail: self)
+    }
     public var savedLibraryID: String? = nil
     var libraryID: String { savedLibraryID ?? catalogId ?? id.uuidString }
     public var catalogId: String?

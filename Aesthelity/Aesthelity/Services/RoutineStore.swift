@@ -107,6 +107,27 @@ public final class RoutineStore: ObservableObject {
         enqueueCloudSave(routine)
     }
 
+    /// Repair legacy steps only by exact product identity; never replace an existing snapshot.
+    func restoreMissingIngredientSnapshots(from products: [ProductDetailItem]) throws {
+        var updated = routines
+        var changed: [RoutineRecord] = []
+        for index in updated.indices {
+            var repaired = false
+            updated[index].steps = updated[index].steps.map { step in
+                guard step.product == nil, let id = step.productId,
+                      let product = products.first(where: { $0.id == id && !$0.ingredients.isEmpty }) else { return step }
+                repaired = true
+                return RoutineStepItem(id: step.id, stepNumber: step.stepNumber, title: step.title,
+                    subtitle: step.subtitle, state: step.state, hasClash: step.hasClash,
+                    productId: step.productId, product: product.resolvedRoutineSnapshot)
+            }
+            if repaired { changed.append(updated[index]) }
+        }
+        guard !changed.isEmpty else { return }
+        try persist(routines: updated)
+        for routine in changed { enqueueCloudSave(routine) }
+    }
+
     /// Explicitly updates an existing routine, throwing if the routine ID is not found.
     public func update(_ routine: RoutineRecord) throws {
         var updatedRoutines = routines

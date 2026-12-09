@@ -27,6 +27,17 @@ public struct RoutineProductSnapshot: Equatable, Codable {
         normalizedIngredients = []
     }
 
+    init(detail product: ProductDetailItem) {
+        reference = product.catalogId.map { .catalog($0) } ?? .manual(product.id)
+        name = product.title
+        brand = product.brand
+        ingredientNames = product.ingredients
+        listStatus = product.ingredientListStatus.rawValue
+        normalizedIngredients = []
+        category = DemoProductCategory(rawValue: product.category == .spf ? "sunscreen" : product.category.rawValue.lowercased())
+        isFictional = nil
+    }
+
     init(_ product: ManualProduct) {
         category = product.category
         isFictional = false
