@@ -839,7 +839,7 @@ def _row(index, text, kind, ids, matched_on, source, approved_ids, reference) ->
                 row.update(mapping="confirmed", ingredientID=ingredient_id, tier="reference")
             else:
                 row.update(mapping="uncertain", suggestedID=ingredient_id, tier="reference")
-        row["analysisKnowledge"] = "available" if approved else "limited"
+        row["analysisKnowledge"] = "not-assessed"
         if record:
             row["functions"] = record.get("functions", [])
             row["sources"] = record.get("sources", [])

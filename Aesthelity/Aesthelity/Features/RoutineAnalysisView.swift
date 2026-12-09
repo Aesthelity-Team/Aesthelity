@@ -891,7 +891,7 @@ private struct PersonalAnalysisResultView: View {
                 }
             }
             // Gaps in the check keep their own plain layout.
-            ForEach(Array(result.findings.enumerated()).filter { !$0.element.isSupported }, id: \.offset) { _, finding in
+            ForEach(Array(result.findings.enumerated()).filter { !$0.element.isSupported && !$0.element.isCoverageOnly }, id: \.offset) { _, finding in
                 findingCard(
                     title: finding.outcomeTitle,
                     category: finding.categoryID,

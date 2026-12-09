@@ -18,6 +18,7 @@ from typing import Any
 from Backend.agent.matching import (
     apply_best_guess_tier, apply_recognized_tier, best_guess_enabled, recognized_mode_enabled,
 )
+from analysis_engine.coverage import refresh_check_coverage
 from Backend.agent.research import (
     Knowledge, apply_research, routine_ingredients, select_notes, unidentified_labels,
 )
@@ -41,37 +42,48 @@ class AgentTeam:
         products: list[Mapping[str, Any]],
         reference: Any,
         allergy_status: str | None,
+        allow_research: bool = True,
     ) -> dict[str, Any]:
         if recognized_mode_enabled():
             result = apply_recognized_tier(result, reference, allergy_status=allergy_status)
         if best_guess_enabled():
             result = apply_best_guess_tier(result, reference, self.guesser, allergy_status=allergy_status)
-        return self._research(result, payload, products, reference, allergy_status)
+        return self._research(result, payload, products, reference, allergy_status, allow_research=allow_research)
 
-    def _research(self, result, payload, products, reference, allergy_status):
-        context = payload.get("researchContext")
-        if not isinstance(context, dict) or self.researcher is None or reference is None:
+    def _research(self, result, payload, products, reference, allergy_status, *, allow_research=True):
+        if reference is None:
             return result
+        context = payload.get("researchContext") or {}
         skin = context.get("skin") if isinstance(context.get("skin"), dict) else {}
-        skin = {"skinType": skin.get("skinType") if isinstance(skin.get("skinType"), str) else None,
+        skin = {"skinType": skin.get("skinType", "").lower() if isinstance(skin.get("skinType"), str) else None,
                 "concerns": _strings(skin.get("concerns"), 12)}
         allergens = _strings(context.get("allergenNames"), 20)
         try:
-            routine = routine_ingredients(products, reference, allergens)
-            knowledge = Knowledge(self.store, self.researcher)
-            facts, stats = knowledge.facts_for(routine)
-            labels, labels_ok = knowledge.identify(unidentified_labels(result))
-            research = {"notes": select_notes(routine, facts, skin, reference), "identified": labels, "stats": stats}
+            authoritative = result.get("normalization", {}).get("products", products)
+            routine = routine_ingredients(authoritative, reference, allergens)
+            inputs = result.get("_coverageInputs")
+            if inputs is not None:
+                inputs["skinProfile"] = skin
+                refresh_check_coverage(result)
+            checks = result.get("coverage", {}).get("checks", {})
+            required = {}
+            for entry in routine.values():
+                needed = set()
+                identity = entry.get("ingredientID")
+                if identity in checks.get("interactions", {}).get("unassessedIngredientIDs", []):
+                    needed.add("interaction")
+                if identity in checks.get("skinProfile", {}).get("unassessedIngredientIDs", []):
+                    needed.add("skin-fit")
+                entry["neededChecks"] = bool(needed)
+                required[entry["key"]] = needed
+            knowledge = Knowledge(self.store, self.researcher if allow_research else None)
+            facts, stats = knowledge.facts_for(routine, required_kinds=required)
+            # Identity resolution is owned by the catalog-backed verifier, not research prose.
+            research = {"notes": select_notes(routine, facts, skin, reference), "identified": [], "stats": stats}
+            out = apply_research(result, research, reference, allergy_status=allergy_status, resolve_gaps=False)
+            out["_verifiedResearchFacts"] = {entry["ingredientID"]: facts.get(entry["key"], [])
+                                             for entry in routine.values() if entry.get("ingredientID")}
+            return refresh_check_coverage(out)
         except Exception as error:
             print(f"AI research skipped: {type(error).__name__}")
-            return apply_research(result, None, reference, allergy_status=allergy_status, research_failed=True)
-        complete = not stats["failed"] and not stats["skipped"] and labels_ok
-        print("AI research: " + ", ".join(f"{k}={v}" for k, v in stats.items()) + f", labelsOK={labels_ok}")
-        if not complete and not stats["reused"] and not stats["researched"] and not labels:
-            return apply_research(result, None, reference, allergy_status=allergy_status, research_failed=True)
-        out = apply_research(result, research, reference, allergy_status=allergy_status, resolve_gaps=complete)
-        if not complete:
-            out.setdefault("coverage", {}).setdefault("limitations", []).append(
-                "Some ingredients could not be researched yet. Analyze again later to include them."
-            )
-        return out
+            return refresh_check_coverage(apply_research(result, None, reference, allergy_status=allergy_status, research_failed=True))

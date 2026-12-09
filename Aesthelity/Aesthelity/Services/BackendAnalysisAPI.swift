@@ -289,15 +289,77 @@ struct AnalysisCoveragePayload: Codable {
     let unknownIngredientCount: Int
     let missingReferenceCount: Int
     let limitations: [String]
-    /// Identified reference ingredients with limited approved analysis knowledge.
+    /// Identified ingredients missing evidence for one or more scoped checks.
     var analysisKnowledgeGapCount: Int? = nil
     /// True when none of our saved interaction rules apply, so nothing was checked.
     var noApplicableRules: Bool? = nil
     /// What the recorded-allergy check covered. Counts only. Absent when no allergies are recorded.
     var allergyCheck: AllergyCheckPayload? = nil
 
+    var checks: [String: AnalysisCheckCoveragePayload]? = nil
+    var identifiedIngredientCount: Int? = nil
+    var limitedIngredients: [AnalysisLimitedIngredientPayload]? = nil
+    var unidentifiedRows: [AnalysisUnidentifiedRowPayload]? = nil
+
+    var identitySummary: String {
+        unknownIngredientCount == 0 ? "All ingredients identified." :
+            "\(unknownIngredientCount) ingredient\(unknownIngredientCount == 1 ? "" : "s") unidentified."
+    }
+
+    var analysisSummary: String {
+        let count = limitedIngredients?.count ?? analysisKnowledgeGapCount ?? 0
+        return count > 0 ? "Analysis information is limited for \(count) ingredient\(count == 1 ? "" : "s")." :
+            "Review the checks assessed and the limits below."
+    }
+
     private enum CodingKeys: String, CodingKey {
+        case checks, identifiedIngredientCount, limitedIngredients, unidentifiedRows
         case status, unknownIngredientCount, missingReferenceCount, limitations, noApplicableRules, allergyCheck, analysisKnowledgeGapCount
+    }
+}
+
+struct AnalysisCheckCoveragePayload: Codable {
+    let status: String
+    let requested: Bool
+    let scope: String
+    let assessedIngredientIDs: [String]
+    let unassessedIngredientIDs: [String]
+
+    var statusLabel: String {
+        switch status {
+        case "assessed": return "Assessed within the stated scope"
+        case "partial": return "Partially assessed"
+        case "not_applicable": return "Not applicable to this input"
+        default: return "Not assessed"
+        }
+    }
+    static func title(_ key: String) -> String {
+        switch key {
+        case "identity": return "Ingredient identity"
+        case "recordedAllergens": return "Recorded allergens"
+        case "interactions": return "Interactions"
+        case "skinProfile": return "Skin profile guidance"
+        default: return key
+        }
+    }
+}
+
+struct AnalysisLimitedIngredientPayload: Codable {
+    let ingredientID: String
+    let canonicalName: String
+    let productIDs: [String]
+    let checks: [String]
+}
+
+struct AnalysisUnidentifiedRowPayload: Codable {
+    let productID: String
+    let index: Int
+    let originalText: String
+}
+
+extension AnalysisFindingPayload {
+    var isCoverageOnly: Bool {
+        !isSupported && (categoryID == "coverage-gap" || ruleID.hasPrefix("coverage."))
     }
 }
 

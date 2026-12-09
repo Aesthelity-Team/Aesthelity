@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Protocol
 from uuid import uuid4
+from analysis_engine.coverage import refresh_check_coverage
 
 from Backend.agent.ai_normalization import (
     OpenRouterNormalizationProvider,
@@ -543,19 +544,6 @@ def analyze_normalized_routine(
                 unresolved.append({"productID": None, "rowIndex": None, "reasonCode": "allergy-id-not-in-canonical-records", "ingredientID": ingredient_id, "originalText": None})
 
     findings: list[dict[str, Any]] = []
-    knowledge_gaps = [(product, row) for product in products for row in product["ingredients"]
-                      if row.get("analysisKnowledge") == "limited"]
-    if knowledge_gaps:
-        incomplete = True
-    for product, row in knowledge_gaps:
-        findings.append({
-            "findingID": str(uuid4()), "ruleID": "coverage.analysis-knowledge-limited",
-            "ruleStatus": "system-coverage", "outcome": "unknown", "categoryID": "coverage-gap",
-            "productIDs": [product["productID"]], "ingredientIDs": [row["ingredientID"]],
-            "originalText": row["originalText"],
-            "explanation": "Ingredient identity is verified in the reference catalog; approved analysis knowledge is limited.",
-            "reason": "reference-identity-limited-knowledge", "limitations": [], "evidence": [],
-        })
     for reference in missing_context_refs:
         findings.append({
             "findingID": str(uuid4()),
@@ -679,7 +667,7 @@ def analyze_normalized_routine(
             "status": completeness,
             "unknownIngredientCount": sum(1 for item in unresolved if item.get("rowIndex") is not None),
             "missingReferenceCount": 1 if not relevant_refs else 0,
-            "analysisKnowledgeGapCount": len(knowledge_gaps),
+            "analysisKnowledgeGapCount": 0,
             "limitations": ["Only currently approved reference records were considered."],
         },
         "limitations": ["Informational only. This is not a diagnosis or a safety guarantee."],
@@ -689,4 +677,8 @@ def analyze_normalized_routine(
         result["summary"] = "No evidence-backed findings were returned from the approved references. This is not a safety guarantee."
     else:
         result["summary"] = "The assessment is incomplete or includes findings. Review the evidence and coverage details."
-    return result
+    result["_coverageInputs"] = {"products": products, "applicableReferences": [ref for ref in relevant_refs if _reference_matches_routine(ref, context)],
+                                 "recordedAllergies": dict(allergy_state),
+                                 "allergyIDsKnown": all(identity in {r["id"] for r in canonical_records} for identity in allergy_state.get("ingredientIDs", [])),
+                                 "skinProfile": routine_context.get("skinProfile") or {}}
+    return refresh_check_coverage(result)

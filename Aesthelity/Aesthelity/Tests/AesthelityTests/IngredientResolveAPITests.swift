@@ -555,3 +555,43 @@ struct IngredientFallbackHandoffTests {
         #expect(input.ingredients[0].reviewRequired == true)
     }
 }
+
+struct EvidenceCoveragePresentationTests {
+    @Test func groupsCoverageWithoutGroupingSupportedWarnings() throws {
+        let json = """
+        {"contractVersion":1,"ruleVersion":"test","period":"pm","activeCatalogVersion":1,
+         "outcome":"findings","completeness":"incomplete","productIDs":["p"],"limitations":[],
+         "coverage":{"status":"incomplete","unknownIngredientCount":0,"missingReferenceCount":0,
+          "limitations":[],"analysisKnowledgeGapCount":8,"limitedIngredients":[],
+          "checks":{"skinProfile":{"status":"not_assessed","requested":true,"scope":"Verified profile claims only.",
+            "assessedIngredientIDs":[],"unassessedIngredientIDs":["propylene-glycol"]}}},
+         "findings":[
+          {"ruleID":"coverage.reference-evidence-insufficient","ruleStatus":"system-coverage","outcome":"unknown",
+           "categoryID":"coverage-gap","productIDs":["p"],"ingredientIDs":[],"explanation":"Limited interaction evidence.","reason":"gap","limitations":[]},
+          {"ruleID":"research.skin-fit","ruleStatus":"ai-assisted","outcome":"caution","severity":"low",
+           "categoryID":"ai-research","productIDs":["p"],"ingredientIDs":["propylene-glycol"],
+           "explanation":"Source-supported warning.","reason":"claim","limitations":[]}]}
+        """
+        let response = try JSONDecoder().decode(AnalysisResponsePayload.self, from: Data(json.utf8))
+        #expect(response.coverage?.identitySummary == "All ingredients identified.")
+        #expect(response.findings.filter { $0.isCoverageOnly }.count == 1)
+        #expect(response.findings.filter { $0.isSupported && !$0.isCoverageOnly }.count == 1)
+        #expect(response.coverage?.checks?["skinProfile"]?.statusLabel == "Not assessed")
+        var coverage = try #require(response.coverage)
+        coverage.limitedIngredients = nil
+        #expect(coverage.analysisSummary == "Analysis information is limited for 8 ingredients.")
+        let reopened = try JSONDecoder().decode(AnalysisResponsePayload.self, from: JSONEncoder().encode(response))
+        #expect(reopened.coverage?.checks?["skinProfile"]?.status == "not_assessed")
+    }
+
+    @Test func unidentifiedAndLegacyCoverageRemainReadable() throws {
+        let json = """
+        {"status":"incomplete","unknownIngredientCount":1,"missingReferenceCount":0,"limitations":[],
+         "unidentifiedRows":[{"productID":"p","index":0,"originalText":"Mystery Complex 9"}]}
+        """
+        let coverage = try JSONDecoder().decode(AnalysisCoveragePayload.self, from: Data(json.utf8))
+        #expect(coverage.identitySummary == "1 ingredient unidentified.")
+        #expect(coverage.unidentifiedRows?.first?.originalText == "Mystery Complex 9")
+        #expect(coverage.checks == nil)
+    }
+}

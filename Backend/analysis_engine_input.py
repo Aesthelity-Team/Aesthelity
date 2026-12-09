@@ -88,7 +88,7 @@ def canonical_records(
             if key in seen_names or key in extra:
                 clashing.add(key)
                 continue
-            extra[key] = {"id": record["id"], "canonicalName": record["canonicalName"], "classes": [], "analysisKnowledge": "limited", "tier": "reference"}
+            extra[key] = {"id": record["id"], "canonicalName": record["canonicalName"], "classes": [], "analysisKnowledge": "not-assessed", "tier": "reference"}
         records.extend(record for key, record in extra.items() if key not in clashing)
     return records
 
@@ -125,7 +125,7 @@ def analysis_row(row: Mapping[str, Any], index: int, approved_names: Mapping[str
             record = reference.records.get(row.get("ingredientID"))
             if record and record.get("canonicalName") == row.get("canonicalName"):
                 name = record["canonicalName"]
-                out.update(analysisKnowledge="limited", tier="reference")
+                out.update(analysisKnowledge="not-assessed", tier="reference")
         if name is None:
             out["reason"] = "not-in-loaded-catalog"
         else:

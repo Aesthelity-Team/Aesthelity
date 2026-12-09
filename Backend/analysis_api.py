@@ -32,6 +32,7 @@ from analysis_engine.ai_analysis import (  # noqa: E402
     PROMPT_VERSION as ANALYSIS_VERSION,
     analyze_normalized_routine,
 )
+from analysis_engine.coverage import refresh_check_coverage
 from analysis_engine.evaluate import _validate_routine  # noqa: E402
 from analysis_engine.product_input import (  # noqa: E402
     _catalog_members,
@@ -630,7 +631,7 @@ def _preserve_matching_gaps(result, required_gaps, original_coverage):
     result["completeness"] = "incomplete"
     coverage = result.setdefault("coverage", {})
     coverage["status"] = "incomplete"
-    for key in ("unknownIngredientCount", "analysisKnowledgeGapCount"):
+    for key in ("unknownIngredientCount",):
         coverage[key] = original_coverage.get(key, 0)
     result.pop("displayLabel", None)
     result["summary"] = "The assessment has unresolved identity, ingredient list, or analysis knowledge gaps. Review coverage details."
@@ -973,6 +974,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     "recordedAllergies": _recorded_allergies(allergies),
                     "coapplication": coapplication or "unknown",
                     "formulationContext": formulations,
+                    "skinProfile": (payload.get("researchContext") or {}).get("skin", {}),
                 },
                 records,
                 references,
@@ -984,23 +986,17 @@ class APIHandler(BaseHTTPRequestHandler):
                              if finding.get("ruleID") in {"coverage.unresolved-input", "coverage.analysis-knowledge-limited"}]
             original_coverage = dict(result.get("coverage", {}))
             result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
-            if not normalization.get("verificationAttempted"):
-                result = _agent_team(self.server).run(
-                    result, payload=payload, products=products, reference=reference,
-                    allergy_status=allergies["status"],
-                )
-            else:
-                # Verification (20s) + evidence analysis (20s) fit the app's
-                # 150s request and Cloud Run's 160s limit. Do not add a 120s
-                # research chain in the same request; a cached retry can research.
-                result.setdefault("coverage", {}).setdefault("limitations", []).append(
-                    "Additional research was deferred after ingredient verification to keep this request within its deadline.")
+            result = _agent_team(self.server).run(
+                result, payload=payload, products=products, reference=reference,
+                allergy_status=allergies["status"], allow_research=not normalization.get("verificationAttempted"),
+            )
             result["verificationProviderStatus"] = normalization["verificationProviderStatus"]
             result["ingredientVerification"] = normalization["ingredientVerification"]
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             # Last, so nothing above can hide it: a recorded allergen is always flagged.
             result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
             result = _preserve_matching_gaps(result, required_gaps, original_coverage)
+            result = refresh_check_coverage(result)
             if recognized_mode_enabled():
                 if result.get("completeness") != "complete":
                     for reason in explain_gray(result, allergy_status=allergies["status"]):

@@ -621,72 +621,54 @@ struct AnalysisCoverageCard: View {
     /// Product names by ID, so the card can say which product needs attention.
     var productNames: [String: String] = [:]
 
-    private var isComplete: Bool { !response.hasIncompleteAssessment }
-    private var noRules: Bool { response.noRulesApply }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(
-                noRules ? "No saved rules apply" : (isComplete ? "All ingredients identified" : "Limited Data Coverage"),
-                systemImage: noRules ? "info.circle" : (isComplete ? "checkmark.shield" : "exclamationmark.triangle")
-            )
-            .font(.headline)
-
-            if isComplete && !noRules {
-                // Complete input is not the same as "everything was checked": we only have a few saved rules.
-                Text("We recognized every ingredient and the lists were complete. We check for a small set of known interactions, so this does not mean everything was checked.")
-                    .font(.caption)
-            }
-
-            if let allergyCheck = response.coverage?.allergyCheck {
-                ForEach(allergyCheck.notFoundLines, id: \.self) { line in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                            .accessibilityHidden(true)
-                        Text(line).font(.caption)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("allergy-check-line")
-                }
-                if let note = allergyCheck.noteLine {
-                    Text(note).font(.caption)
-                }
-            }
-
-            if !isComplete {
-                Text(AnalysisResponsePayload.incompleteTitle)
-                    .font(.subheadline.weight(.semibold))
-                let hints = response.missingInformationHints(productNames: productNames)
-                if hints.isEmpty {
-                    Text("Some information needed for the assessment was unavailable or could not be verified.")
-                        .font(.subheadline)
-                } else {
-                    Text("To get a complete check:")
-                        .font(.subheadline)
-                    ForEach(hints, id: \.self) { hint in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: "arrow.right.circle")
-                                .accessibilityHidden(true)
-                            Text(hint).font(.subheadline)
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                if let checks = response.coverage?.checks {
+                    ForEach(checks.keys.sorted(), id: \.self) { key in
+                        if let check = checks[key] {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("\(AnalysisCheckCoveragePayload.title(key)): \(check.statusLabel)")
+                                    .font(.subheadline.weight(.semibold))
+                                Text(check.scope).font(.caption)
+                            }
                         }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("missing-info-hint")
                     }
                 }
-                if let count = response.coverage?.unknownIngredientCount, count > 0 {
-                    Text(count == 1 ? "1 unverified ingredient" : "\(count) unverified ingredients")
+                ForEach(response.coverage?.limitedIngredients ?? [], id: \.ingredientID) { item in
+                    Text("\(item.canonicalName) · \(item.productIDs.map { productNames[$0] ?? $0 }.joined(separator: ", ")): \(item.checks.map { AnalysisCheckCoveragePayload.title($0) }.joined(separator: ", ")) limited")
                         .font(.caption)
                 }
-                Text("Unverified ingredients are marked as unknown and cannot be evaluated as safe.")
+                ForEach(Array((response.coverage?.unidentifiedRows ?? []).enumerated()), id: \.offset) { _, row in
+                    Text("Unidentified: \(row.originalText) · \(productNames[row.productID] ?? row.productID)")
+                        .font(.caption)
+                }
+                ForEach(Array(response.findings.filter { $0.isCoverageOnly }.enumerated()), id: \.offset) { _, finding in
+                    Text([finding.originalText, finding.plainLanguageReason ?? finding.explanation]
+                        .compactMap { $0 }.joined(separator: ": "))
+                        .font(.caption)
+                }
+                if let allergyCheck = response.coverage?.allergyCheck {
+                    ForEach(allergyCheck.notFoundLines, id: \.self) { line in
+                        Text(line).font(.caption)
+                    }
+                    if let note = allergyCheck.noteLine { Text(note).font(.caption) }
+                }
+                Text("A limited or unassessed check is not a safety conclusion. Supported findings are shown separately.")
                     .font(.caption)
+            }
+            .padding(.top, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(response.coverage?.identitySummary ?? "Analysis coverage")
+                    .font(.headline)
+                Text(response.coverage?.analysisSummary ?? "Some checks could not be completed. Expand for details.")
+                    .font(.subheadline)
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(AppTheme.Semantic.inkPrimary)
-        .background((noRules ? Color.gray : (isComplete ? Color.green : Color.orange)).opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-        .background(AppTheme.Semantic.surfaceBase, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityIdentifier("coverage-card")
     }
 }

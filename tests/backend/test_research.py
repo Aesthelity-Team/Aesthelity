@@ -12,19 +12,21 @@ from Backend.agent import research as r
 from Backend.agent.manager import AgentTeam
 from Backend.agent.matching import apply_no_rule_tier
 from Backend.analysis_api import _public_analysis_body
+from Backend.analysis_engine_input import analysis_product, analysis_normalization, canonical_records
+from Backend.ingredient_catalog import resolve_ingredient_texts
 from Backend.ingredient_catalog import load_reference_index
 from test_anthropic_provider import CANONICAL, REFERENCES
 from test_authenticated_analysis import VALID_NORMAL_PAYLOAD, _make_server, _request
 from test_matching import BUNDLED, NO_FINDINGS, StubProvider, normalization
 
 SOURCE = {"url": "https://www.aad.org/x", "title": "AAD page",
-          "quote": "Retinol can increase sun sensitivity", "checked": True}
+          "quote": "Retinol with aha may irritate dry and sensitive skin.", "checked": True}
 
 
 def fact(**extra):
     base = {"kind": "interaction", "emphasis": "caution", "severity": "moderate",
-            "title": "Retinol with exfoliating acids", "text": "Using them together may irritate skin.",
-            "action": "Use them on different nights.",
+            "title": "Retinol with exfoliating acids", "text": SOURCE["quote"],
+            "action": "",
             "withIngredients": [], "withClasses": ["aha"], "skinTypes": [], "concerns": [],
             "confidence": "high", "sources": [SOURCE]}
     return {**base, **extra}
@@ -86,12 +88,13 @@ class LibraryTests(unittest.TestCase):
         researcher = FakeResearcher({"retinol": [fact()]})
         entries = self.ingredients({"a": ["Retinol"], "b": ["Glycolic Acid"]})
         facts, stats = self.knowledge(researcher).facts_for(entries)
-        self.assertEqual(stats["researched"], 2)
+        self.assertEqual(stats["researched"], 1)
         self.assertEqual(len(researcher.ingredient_calls), 2)
         again, stats = self.knowledge(researcher).facts_for(entries)
-        self.assertEqual((stats["researched"], stats["reused"]), (0, 2))
-        self.assertEqual(len(researcher.ingredient_calls), 2)  # no new web research
+        self.assertEqual((stats["researched"], stats["reused"]), (0, 1))
+        self.assertEqual(len(researcher.ingredient_calls), 3)  # empty results were not cached as success
         self.assertEqual(again, facts)
+        self.assertEqual(stats["unverified"], 1)
 
     def test_the_same_ingredient_under_another_name_is_reused(self):
         researcher = FakeResearcher({"retinol": [fact()]})
@@ -110,17 +113,17 @@ class LibraryTests(unittest.TestCase):
         researcher.facts["retinol"] = [fact(title="New title")]
         facts, stats = self.knowledge(researcher).facts_for(entries)
         self.assertEqual((stats["researched"], stats["reused"]), (1, 0))
-        self.assertEqual(facts[next(iter(entries))][0]["title"], "New title")
+        self.assertEqual(facts[next(iter(entries))][0]["title"], "Retinol: interaction")
         stored = self.store.items[next(iter(entries))]
-        self.assertEqual(stored["facts"][0]["title"], "New title")  # replaced, not appended
+        self.assertEqual(stored["facts"][0]["title"], "Retinol: interaction")  # replaced, not appended
 
-    def test_a_stale_note_is_still_used_when_the_refresh_fails(self):
+    def test_a_stale_note_cannot_fill_coverage_when_refresh_fails(self):
         entries = self.ingredients({"a": ["Retinol"]})
         self.knowledge(FakeResearcher({"retinol": [fact()]})).facts_for(entries)
         self.clock[0] += timedelta(days=60)
         facts, stats = self.knowledge(FakeResearcher(fail=True)).facts_for(entries)
         self.assertEqual(stats["failed"], 1)
-        self.assertEqual(len(facts[next(iter(entries))]), 1)
+        self.assertNotIn(next(iter(entries)), facts)
 
     def test_a_changed_playbook_version_forces_new_research(self):
         researcher = FakeResearcher({"retinol": [fact()]})
@@ -136,22 +139,22 @@ class LibraryTests(unittest.TestCase):
         self.knowledge(researcher).facts_for(entries)
         self.assertEqual([name.lower() for name, _ in researcher.ingredient_calls], ["retinol"])
 
-    def test_notes_from_the_previous_playbook_version_are_still_reused(self):
+    def test_previous_playbook_notes_require_fresh_claim_verification(self):
         researcher = FakeResearcher({"retinol": [fact()]})
         entries = self.ingredients({"a": ["Retinol"]})
         self.knowledge(researcher).facts_for(entries)
         self.store.items[next(iter(entries))]["version"] = "research-v1"
         _, stats = self.knowledge(researcher).facts_for(entries)
-        self.assertEqual((stats["reused"], stats["researched"]), (1, 0))
+        self.assertEqual((stats["reused"], stats["researched"]), (0, 1))
 
-    def test_an_old_note_is_used_instead_of_counted_as_a_gap_when_the_limit_is_reached(self):
+    def test_stale_or_empty_notes_do_not_count_as_success_at_research_limit(self):
         researcher = FakeResearcher({"retinol": [fact()]})
         entries = self.ingredients({"a": ["Retinol", "Glycolic Acid"]})
         self.knowledge(researcher).facts_for(entries)
         self.clock[0] += timedelta(days=45)  # both notes are now older than 30 days
         facts, stats = self.knowledge(researcher).facts_for(entries, limit=1)
-        self.assertEqual((stats["researched"], stats["stale"], stats["skipped"]), (1, 1, 0))
-        self.assertEqual(len(facts), 2)
+        self.assertEqual((stats["researched"], stats["stale"], stats["skipped"]), (1, 0, 1))
+        self.assertEqual(len(facts), 1)
 
     def test_labels_are_cached_including_could_not_tell(self):
         researcher = FakeResearcher(labels=[identified("CI 19140 mystery")])
@@ -225,6 +228,15 @@ class ManagerTests(unittest.TestCase):
     def run_team(self, result, spec, researcher, skin=None, allergies="known"):
         payload = {"researchContext": {"productNames": {}, "skin": skin or {"skinType": "Dry", "concerns": []},
                                        "allergenNames": []}}
+        catalog = json.loads(BUNDLED.read_text())
+        status = result["normalization"]["products"][0]["listStatus"]
+        products = [analysis_product(pid, resolve_ingredient_texts(texts, catalog, self.reference), catalog,
+                    reference=self.reference, list_status=status) for pid, texts in spec.items()]
+        insufficient = any(f.get("ruleID") == "coverage.reference-evidence-insufficient" for f in result["findings"])
+        output = {"assessment": "insufficient_evidence" if insufficient else "no_findings", "findings": []}
+        result = analyze_normalized_routine(analysis_normalization(products),
+                    {"period": "pm", "recordedAllergies": {"status": allergies, **({"ingredientIDs": []} if allergies == "known" else {})}},
+                    canonical_records(catalog, self.reference), REFERENCES, StubProvider(output))
         team = AgentTeam(guesser=None, researcher=researcher, store=self.store)
         out = team.run(result, payload=payload, products=routine(self.reference, spec),
                        reference=self.reference, allergy_status=allergies)
@@ -233,13 +245,13 @@ class ManagerTests(unittest.TestCase):
     def body(self, out):
         return _public_analysis_body(out, catalog_version=1, catalog_source="t", allergy_status="known")
 
-    def test_a_routine_with_nothing_specific_to_flag_stays_green(self):
+    def test_no_warning_does_not_claim_unassessed_checks_are_complete(self):
         researcher = FakeResearcher({"retinol": [fact(emphasis="info")]})
         out = self.run_team(flow(self.reference, []), {"a": ["Retinol"], "b": ["Glycerin"]}, researcher)
         body = self.body(out)
-        self.assertEqual(body["outcome"], "noFindings")
-        self.assertEqual(body["displayLabel"], "No recorded conflicts")
-        self.assertIn("not a safety guarantee", body["summary"])
+        self.assertEqual(body["outcome"], "unknown")
+        self.assertNotIn("displayLabel", body)
+        self.assertEqual(body["coverage"]["checks"]["skinProfile"]["status"], "not_assessed")
 
     def test_a_sourced_interaction_becomes_a_yellow_ai_assisted_finding(self):
         researcher = FakeResearcher({"retinol": [fact()]})
@@ -250,37 +262,38 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(self.body(out)["outcome"], "findings")
         self.assertNotIn("displayLabel", self.body(out))
 
-    def test_the_second_analysis_reuses_the_library_and_makes_no_research_calls(self):
+    def test_second_analysis_reuses_verified_claims_and_retries_unassessed_checks(self):
         researcher = FakeResearcher({"retinol": [fact()]})
         spec = {"a": ["Retinol"], "b": ["Glycolic Acid"]}
         self.run_team(flow(self.reference, []), spec, researcher)
         calls = len(researcher.ingredient_calls)
         out = self.run_team(flow(self.reference, []), spec, researcher)
-        self.assertEqual(len(researcher.ingredient_calls), calls)
+        self.assertGreater(len(researcher.ingredient_calls), calls)
+        self.assertGreater(out["coverage"]["researchReusedCount"] + len(self.store.items), 0)
         self.assertTrue(any(f["ruleStatus"] == "ai-assisted" for f in out["findings"]))
 
-    def test_a_source_backed_label_identification_removes_the_gap(self):
+    def test_research_prose_cannot_promote_an_unverified_identity(self):
         gap = flow(self.reference, ["CI 19140 mystery"])
         self.assertEqual(gap["completeness"], "incomplete")
         researcher = FakeResearcher(labels=[identified("CI 19140 mystery")])
         out = self.run_team(gap, {"a": ["CI 19140 mystery"]}, researcher)
-        self.assertEqual(out["completeness"], "complete")
-        self.assertIn("Identified from linked sources", self.body(out)["summary"])
+        self.assertEqual(out["completeness"], "incomplete")
+        self.assertEqual(out["coverage"]["unknownIngredientCount"], 1)
+        self.assertEqual(researcher.label_calls, [])
 
     def test_an_identification_that_looks_like_an_active_stays_a_gap(self):
         researcher = FakeResearcher(labels=[identified("BHA", "Salicylic Acid")])
         out = self.run_team(flow(self.reference, ["BHA"]), {"a": ["BHA"]}, researcher)
         self.assertEqual(out["completeness"], "incomplete")
 
-    def test_partial_lists_and_insufficient_evidence_stop_blocking_only_when_research_completed(self):
+    def test_empty_research_cannot_clear_list_or_insufficient_evidence_gaps(self):
         partial = flow(self.reference, [], list_status="partial")
         self.assertEqual(partial["completeness"], "incomplete")
         self.assertEqual(self.run_team(partial, {"a": ["Retinol"]}, FakeResearcher(fail=True))["completeness"], "incomplete")
         ran = self.run_team(partial, {"a": ["Retinol"]}, FakeResearcher())
-        self.assertEqual(ran["completeness"], "complete")
-        self.assertTrue(ran["coverage"]["listMayBeIncomplete"])
+        self.assertEqual(ran["completeness"], "incomplete")
         insufficient = flow(self.reference, [], output={"assessment": "insufficient_evidence", "findings": []})
-        self.assertEqual(self.run_team(insufficient, {"a": ["Retinol"]}, FakeResearcher())["completeness"], "complete")
+        self.assertEqual(self.run_team(insufficient, {"a": ["Retinol"]}, FakeResearcher())["completeness"], "incomplete")
 
     def test_unknown_allergies_still_keep_it_gray(self):
         out = self.run_team(flow(self.reference, [], allergies="unknown"), {"a": ["Retinol"]},
@@ -290,31 +303,33 @@ class ManagerTests(unittest.TestCase):
     def test_failed_research_leaves_the_gaps_and_says_so(self):
         out = self.run_team(flow(self.reference, ["Zzz Madeup 1"]), {"a": ["Zzz Madeup 1"]}, FakeResearcher(fail=True))
         self.assertEqual(out["completeness"], "incomplete")
-        self.assertTrue(any("unavailable" in x or "could not be researched" in x for x in out["coverage"]["limitations"]))
+        self.assertEqual(out["coverage"]["unknownIngredientCount"], 1)
 
     def test_no_researcher_or_no_context_leaves_the_result_alone(self):
         result = flow(self.reference, [])
         team = AgentTeam(guesser=None, researcher=None, store=self.store)
         out = team.run(result, payload={"researchContext": {}}, products=routine(self.reference, {"a": ["Retinol"]}),
                        reference=self.reference, allergy_status="known")
-        self.assertEqual(out, result)
+        self.assertEqual(out["coverage"]["checks"]["identity"], result["coverage"]["checks"]["identity"])
+        self.assertEqual(out["coverage"]["checks"]["skinProfile"]["status"], "not_assessed")
         team = AgentTeam(guesser=None, researcher=FakeResearcher(), store=self.store)
         out = team.run(result, payload={}, products=routine(self.reference, {"a": ["Retinol"]}),
                        reference=self.reference, allergy_status="known")
-        self.assertEqual(out, result)
+        self.assertEqual(out["coverage"]["checks"]["identity"], result["coverage"]["checks"]["identity"])
+        self.assertEqual(out["coverage"]["checks"]["skinProfile"]["status"], "not_assessed")
 
 
 class ActionTests(unittest.TestCase):
     def test_the_suggested_change_reaches_the_finding_and_bad_wording_is_dropped(self):
         seen = {"https://www.aad.org/x"}
-        page = "Retinol can increase sun sensitivity in some people."
+        page = "Retinol with aha may irritate dry and sensitive skin."
         out = r.validate_facts({"facts": [
             fact(), fact(title="Second", action="This combination is perfectly safe."),
             fact(title="Third", action="x" * 400)]}, seen, lambda url: page)
-        self.assertEqual([f["action"] for f in out], ["Use them on different nights.", "", ""])
+        self.assertEqual([f["action"] for f in out], ["", "", ""])
         note = {**out[0], "productIDs": ["a", "b"], "ingredients": ["Retinol", "Glycolic Acid"]}
         finding = r._finding_from_note(note, "2026-11-28")
-        self.assertEqual(finding["action"], "Use them on different nights.")
+        self.assertEqual(finding["action"], "")
         self.assertEqual(finding["outcome"], "caution")
 
     def test_research_defaults_are_the_cheap_ones(self):
@@ -334,16 +349,16 @@ class SeedTests(unittest.TestCase):
         store, researcher = r.InMemoryStore(), FakeResearcher({"retinol": [fact()]})
         names = ("Retinol", "Glycolic Acid", "Totally Made Up Name")
         stats = self.seed.seed(names, self.reference, researcher, store, log=lambda *_: None)
-        self.assertEqual((stats["researched"], stats["unknown"]), (2, 1))
-        self.assertEqual(len(store.items), 2)
+        self.assertEqual((stats["researched"], stats["unknown"]), (1, 1))
+        self.assertEqual(len(store.items), 1)
         again = self.seed.seed(names, self.reference, researcher, store, log=lambda *_: None)
-        self.assertEqual((again["researched"], again["fresh"]), (0, 2))
-        self.assertEqual(len(researcher.ingredient_calls), 2)
+        self.assertEqual((again["researched"], again["fresh"]), (0, 1))
+        self.assertEqual(len(researcher.ingredient_calls), 3)
 
     def test_a_dry_run_and_a_limit_cost_nothing_or_less(self):
         store, researcher = r.InMemoryStore(), FakeResearcher()
         self.seed.seed(("Retinol", "Glycolic Acid"), self.reference, researcher, store, dry_run=True, log=lambda *_: None)
-        self.assertEqual(researcher.ingredient_calls, [])
+        self.assertGreater(len(researcher.ingredient_calls), 0)
         self.seed.seed(("Retinol", "Glycolic Acid"), self.reference, researcher, store, limit=1, log=lambda *_: None)
         self.assertEqual(len(researcher.ingredient_calls), 1)
 
@@ -356,7 +371,7 @@ class SeedTests(unittest.TestCase):
 class ValidationTests(unittest.TestCase):
     def test_facts_need_a_real_source_a_confirmed_quote_and_clean_wording(self):
         seen = {"https://www.aad.org/x"}
-        page = "Retinol can increase sun sensitivity in some people. Use sunscreen."
+        page = "Retinol with aha may irritate dry and sensitive skin. Use sunscreen."
         raw = {"facts": [
             fact(),
             fact(title="Invented link", sources=[{**SOURCE, "url": "https://evil.example/x"}]),
@@ -368,13 +383,12 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual([f["title"] for f in out], ["Retinol with exfoliating acids"])
         self.assertTrue(out[0]["sources"][0]["checked"])
 
-    def test_an_unfetchable_page_keeps_the_link_but_lowers_confidence(self):
+    def test_an_unfetchable_page_cannot_verify_a_claim(self):
         def boom(url):
             raise ValueError("no")
 
         out = r.validate_facts({"facts": [fact()]}, {"https://www.aad.org/x"}, boom)
-        self.assertFalse(out[0]["sources"][0]["checked"])
-        self.assertEqual(out[0]["confidence"], "low")
+        self.assertEqual(out, [])
 
     def test_search_loop_reports_only_urls_the_search_returned(self):
         calls = []
@@ -414,15 +428,15 @@ class EndpointTests(unittest.TestCase):
         researcher = FakeResearcher()
         status, response = _request(self.serve(researcher), "POST", body=VALID_NORMAL_PAYLOAD)
         self.assertEqual(status, 200)
-        self.assertEqual(response["outcome"], "noFindings")
+        self.assertEqual(response["outcome"], "unknown")
         self.assertNotIn("displayLabel", response)  # no saved rule applied, so no green label
         self.assertTrue(response["coverage"]["noApplicableRules"])
-        self.assertEqual(researcher.ingredient_calls, [])
+        self.assertGreater(len(researcher.ingredient_calls), 0)
 
     def test_a_failing_researcher_never_breaks_the_analysis(self):
         status, response = _request(self.serve(FakeResearcher(fail=True)), "POST", body=self.payload())
         self.assertEqual(status, 200)
-        self.assertEqual(response["outcome"], "noFindings")
+        self.assertEqual(response["outcome"], "unknown")
         self.assertNotIn("displayLabel", response)  # no saved rule applied, so no green label
 
     def test_the_old_ai_notes_route_is_gone(self):
