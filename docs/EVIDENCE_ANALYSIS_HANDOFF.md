@@ -1,40 +1,62 @@
-# Ingredient analysis coverage handoff
+# Analysis knowledge coverage handoff
 
-**Status: local checkpoint for review. Not ready to merge or deploy.**
-**Branch:** `evidence-analysis-coverage` • **Base:** `8818d27` (team `codex/ingredient-lifecycle`)
+**Status: local checkpoint for review. Not pushed, not merged, not deployed.**
+**Branch:** `codex/analysis-knowledge-coverage` • **Base:** `401364b` (team `codex/ingredient-lifecycle`)
 
 ## What changed
 
-Aesthelity now tracks **ingredient identity** separately from **which checks had enough information**. A reference-catalog match can remain **Identified** even if interaction or skin-profile guidance is limited. Recorded-allergen coverage is about the user’s explicitly recorded allergens, not a prediction of other allergies. A skipped check is not a safety conclusion.
+An identified ingredient stays **Identified**. Whether its checks had enough information is decided from actual records, not from catalog tier:
 
-- The analysis response reports coverage for identity, recorded allergens, interactions, and skin-profile guidance. It lists unidentified rows and the checks affected by evidence gaps. The existing analysis screen groups coverage-only messages into one expandable card and leaves supported findings visible on their own.
-- The backend checks applicable rules, reviewed references, and reusable research by ingredient and claim. Research must be tied to checked source text and the relevant ingredient and partner or profile before it counts. A URL, a nearby quote, an empty response, or an unavailable provider cannot close a gap.
-- Live research remains bounded and can be deferred when ingredient verification already used part of the request time. No new route or Firestore catalog migration is included. Barcode lookup, the scanner UI, and the separate scanner/AI checkout are out of scope.
+| Source | Counts as knowledge for |
+| --- | --- |
+| Reviewed approved-catalog classification (`tier != reference`) | interactions (the reviewed rules match on these classes) |
+| A reviewed analysis rule that names the ingredient ID | interactions |
+| Source-verified research claims (`ingredientKnowledge/ref-<id>`) | the claim kind only: interaction or matching skin-fit |
+| CosIng identity, functions, web profiles | nothing (identity/general information only) |
 
-For review: start with [coverage calculation](../analysis_engine/coverage.py), [claim validation](../Backend/agent/evidence.py), [API response](../Backend/analysis_api.py), and [coverage card](../Aesthelity/Aesthelity/Theme/AppComponents.swift).
+- `analysis_engine/coverage.py` reports each check as assessed / partial / not_assessed / unavailable / not_applicable, with `requested`. An unrequested skin check is never a gap. `coverage.limitedIngredients` lists each distinct ingredient with all products, the checks lacking information and a reason (`no-knowledge-record`, `not-yet-researched`, `provider-unavailable`, `rule-check-unavailable`). `coverage.assessmentLevel` is `full`, `limited` or `minimal`.
+- Knowledge gaps are recomputed from the final data after enrichment. `_preserve_matching_gaps` keeps only identity and list gaps, so a stale blanket gap cannot survive and an open one cannot be dropped.
+- The public response carries **one** aggregated `coverage.analysis-knowledge-limited` finding instead of one per row, so older app builds show one card.
+- The app groups limited information into one summary ("All ingredient identities were confirmed. Analysis information is limited for 3 ingredients.") and shows supported findings above it. The heading says "Routine checked with some limitations" or, when a core check did not run, "We couldn't fully check this routine". Gap cards are never titled "Unknown". Older saved analyses with per-row cards collapse into the same summary.
+
+## Reads, writes and caching
+
+`KnowledgeCache` (`Backend/agent/research.py`) is one per backend process (`server.knowledge_cache`).
+
+| Entry | Key | Kept | Notes |
+| --- | --- | --- | --- |
+| Found knowledge doc | (research playbook version, `ref-<id>`) | 10 min (`AESTHELITY_KNOWLEDGE_CACHE_SECONDS`) | Freshness is still checked by the doc's own `researchedAt` (30 days). |
+| Missing doc | same | 2 min | The same absent doc is not refetched on every request. |
+| Research that verified nothing | same | 6 h in memory (`AESTHELITY_RESEARCH_EMPTY_RETRY_HOURS`) | **Never written**: it adds no reusable knowledge. |
+| Failed library read | not cached | — | An outage is not proof of no knowledge; research is skipped for that request. |
+| Failed research provider | process-wide backoff | 60 s | No retries per row; later requests try again. |
+
+A restart empties the cache. In-flight research for the same key is coalesced, and only the run that produced a result writes it. A fresh document is not researched again just because it lacks one claim kind. Research is per ingredient, not per check. Stored documents hold ingredient facts and provenance only (`provenance: ai-research-source-verified`, never "reviewed"). They hold no skin profile, allergies or product IDs, so personal conclusions are never cached globally. Research deferred by ingredient verification runs once in the background.
+
+Measured with the counting fake store in `tests/backend/test_knowledge_coverage.py`. "Reads" means documents requested, which is how Firestore bills a batch:
+
+| Case | Knowledge doc reads | Research calls | Knowledge writes |
+| --- | --- | --- | --- |
+| Cold: SLS (stored), PG, SA (reference), Retinol (active), Water, Glycerin | 4 in 1 batch (no Water/Glycerin, nothing unrelated) | 3 (PG, SA, Retinol) | 0 (nothing verified) |
+| Warm repeat of the same routine (same process) | 0 | 0 | 0 |
+| One ingredient in 4 products | 1 for it | 1 | 1 |
+| Stale doc, unchanged claims | 1 | 1 | 1 (refreshes `researchedAt`, otherwise every later request would research) |
+| HTTP repeat through `/api/v1/analyses` | 3, then 0 | 1 (PG), then 0 | 0, then 0 |
+
+**Retained and not measured here:** the per-request alias-catalog document read, the `analysisContracts/v1` read and the approved `analysisReferences` query (deliberately uncached so approvals apply on the next request), auth/user-data operations, and identity-verification cache reads. No collection scans were added.
 
 ## What was verified
 
 | Check | Result |
 | --- | --- |
-| New backend evidence cases | **6 passed** with fixtures, including a local HTTP check. Covered recognized ingredients with or without evidence, a supported warning alongside a gap, a genuinely unidentified row, and rejected unrelated or unsupported claims. |
-| Swift presentation contract | **2 passed** in the macOS test harness. Verified grouped coverage, separate warnings, and legacy response decoding. This is not an iPhone or visual UI test. |
-| Wider backend suite | **457 tests:** 18 failures, 2 errors, 1 skipped. The parent at `8818d27` ran **451 tests:** 6 failures, 1 error, 1 skipped. The six barcode/snapshot failures and missing local `firebase_admin` error reproduce on the parent. **12 failures and 1 error are additional on this checkpoint.** |
+| Backend suite (`python3 -m unittest discover -s tests/backend`) | 477 run: 470 pass, 1 skipped. 6 failures + 1 error are the barcode/snapshot tests and the missing local `firebase_admin`, which fail identically on `401364b`. |
+| New `test_knowledge_coverage` | 20 pass, using fixtures, fake researchers and a counting store. |
+| iOS `AesthelityTests` on the iPhone 16 Pro simulator | 694 pass. 6 barcode/scanner failures reproduce on `401364b`. The app target builds. |
 
-The additional failures cover analysis outcome and completeness expectations, endpoint response contracts, and research cache/seed behavior. The additional lifecycle error is a missing `analysisKnowledgeGapCount` in a preserved-gap regression. Some tests may need contract updates, but don’t assume all of them do: one concrete case to check is whether an unrequested skin-profile check can incorrectly make a result incomplete. No live AI provider, shared Firestore, physical device, or deployment was used in these checks.
-
-Run from the repository root with the backend dependencies installed:
-
-```sh
-PYTHONPATH=tests/backend AESTHELITY_LIVE_AI_TEST=0 \
-  python3 -m unittest -v test_evidence_coverage
-
-PYTHONPATH=tests/backend AESTHELITY_LIVE_AI_TEST=0 \
-  python3 -m unittest discover -s tests/backend
-```
+Not done: no device install, no visual check of the new card, no live AI provider, no shared Firestore, no deployment.
 
 ## Before release
 
-1. Triage the additional failures against the parent. Fix behavior or update a test only after confirming the intended contract. In particular, verify that preserved identity and list gaps survive optional research, an unrequested check does not incorrectly downgrade the result, supported warnings remain visible, and rejected research never counts as evidence.
-2. Once those regressions are resolved, run the backend suite and the iOS app and test targets. Then use a signed-in Debug build pointed at the same updated QA backend. Check one identified reference ingredient with evidence, one without evidence, one supported warning alongside a coverage gap, and one genuinely unidentified ingredient.
-3. On device, verify that the summary expands to show the affected ingredients and checks, warnings stay separate, and an unavailable check never reads as safe. Record the app/backend revisions and the result of each case. Keep this work separate from scanner changes and leave the shared team branches untouched until review.
+1. Deploy the backend (a restart starts with an empty process cache) and rebuild the app.
+2. On a signed-in Debug build, check: a reference ingredient with stored evidence, one without, a supported warning beside limited information, and a genuinely unidentified ingredient. The summary should expand to show ingredients, products, checks and next steps, and warnings should stay above it.
+3. Existing saved analyses do not need reanalysis to display correctly. They keep their stored completeness, and analyzing again gives the new per-check coverage.
