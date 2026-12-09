@@ -38,6 +38,8 @@ public enum ScanMode: String, CaseIterable, Identifiable {
         case .barcode: return "barcode.viewfinder"
         }
     }
+
+    public var usesBarcodeRecognition: Bool { self == .barcode }
 }
 
 public struct ScannedActiveIngredient: Identifiable, Equatable {
@@ -236,7 +238,7 @@ public struct AestheticScannerViewfinder: View {
         case .authorized:
             switch sessionState {
             case .running:
-                return "Tap to capture label photo"
+                return scanMode.usesBarcodeRecognition ? "Center barcode in frame" : "Tap to capture label photo"
             case .starting, .idle:
                 return "Preparing live camera preview"
             case .unavailable:
@@ -947,8 +949,11 @@ public struct ScanView: View {
     @State private var errorDetailMessage: String?
     @State private var errorReviewText: String?
     @State private var inlineStatusBanner: String?
+    @State private var barcodeScanFeedback: String?
     @State private var copiedExtractedText: Bool = false
     @State private var showIngredientReview: Bool = false
+    @State private var barcodeNoDetectionTask: Task<Void, Never>?
+    @StateObject private var barcodeLookupAttempt = BarcodeLookupAttempt()
     
     // Photo Picker State
     @State private var selectedPickerItem: PhotosPickerItem?
@@ -1081,23 +1086,40 @@ public struct ScanView: View {
         .background(Color(red: 0.97, green: 0.95, blue: 0.93))
         .onAppear {
             cameraController.refreshPermissionStatus(startPreviewIfAuthorized: screenState == .viewfinder)
+            syncBarcodeDetectionMode()
         }
         .onDisappear {
+            barcodeNoDetectionTask?.cancel()
+            barcodeLookupAttempt.reset()
+            Task { _ = await cameraController.setBarcodeDetectionEnabled(false) }
             cameraController.stopSession()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 cameraController.refreshPermissionStatus(startPreviewIfAuthorized: screenState == .viewfinder)
+                syncBarcodeDetectionMode()
             } else if newPhase == .background {
+                barcodeNoDetectionTask?.cancel()
+                Task { _ = await cameraController.setBarcodeDetectionEnabled(false) }
                 cameraController.stopSession()
             }
         }
         .onChange(of: screenState) { _, newState in
             if newState == .viewfinder {
                 cameraController.refreshPermissionStatus(startPreviewIfAuthorized: true)
+                syncBarcodeDetectionMode()
             } else {
+                barcodeNoDetectionTask?.cancel()
+                Task { _ = await cameraController.setBarcodeDetectionEnabled(false) }
                 cameraController.stopSession()
             }
+        }
+        .onChange(of: scanMode) { _, _ in
+            barcodeNoDetectionTask?.cancel()
+            barcodeLookupAttempt.reset()
+            barcodeScanFeedback = nil
+            inlineStatusBanner = nil
+            syncBarcodeDetectionMode()
         }
         .sheet(isPresented: $showIngredientReview) {
             if let output = extractedOutput ?? activeScanner.latestOutput,
@@ -1147,10 +1169,13 @@ public struct ScanView: View {
                     )
                 }
                 .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("scan.sharedViewfinder")
                 .padding(.vertical, 6)
 
                 if cameraController.permissionStatus == .denied || cameraController.permissionStatus == .restricted {
                     cameraPermissionRecoveryCard
+                } else if scanMode.usesBarcodeRecognition {
+                    barcodeStatusCard
                 } else if let inlineStatusBanner {
                     inlineNoticeCard(message: inlineStatusBanner)
                 } else if cameraController.permissionStatus == .authorized && cameraController.sessionState == .unavailable {
@@ -1225,11 +1250,13 @@ public struct ScanView: View {
                     .shadow(color: scanMode == mode ? Color.black.opacity(0.08) : Color.clear, radius: 3, x: 0, y: 2)
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("scan.mode.\(mode.id.lowercased())")
             }
         }
         .padding(4)
         .background(Color(red: 0.92, green: 0.90, blue: 0.88).opacity(0.5))
         .clipShape(Capsule())
+        .accessibilityIdentifier("scan.modeSelector")
     }
     
     // MARK: - 4. Action Buttons Section
@@ -1262,6 +1289,9 @@ public struct ScanView: View {
     private var isPrimaryScanButtonDisabled: Bool {
         if cameraController.isCapturingPhoto {
             return true
+        }
+        if scanMode.usesBarcodeRecognition {
+            return barcodeLookupAttempt.state == .lookingUp
         }
         guard scanMode == .ingredients else { return false }
         switch cameraController.permissionStatus {
@@ -1311,10 +1341,8 @@ public struct ScanView: View {
                     presentUnreadableLabel(error: .noTextDetected)
                 }
                 Button("Simulate: Unable to Read Barcode") {
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        errorDetailMessage = nil
-                        screenState = .unableToReadBarcode
-                    }
+                    barcodeLookupAttempt.reset()
+                    barcodeScanFeedback = "No barcode detected. Center the full barcode in the frame and try again."
                 }
             }
             
@@ -1359,12 +1387,18 @@ public struct ScanView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color(red: 0.43, green: 0.07, blue: 0.17))
 
-                Text(scanError.errorDescription ?? "Camera access unavailable.")
+                Text(scanMode.usesBarcodeRecognition
+                     ? (isRestricted ? "Camera access is restricted." : "Camera access is denied.")
+                     : (scanError.errorDescription ?? "Camera access unavailable."))
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             }
 
-            Text(scanError.nextStepDescription)
+            Text(scanMode.usesBarcodeRecognition
+                 ? (isRestricted
+                    ? "Barcode scanning is unavailable while camera access is restricted."
+                    : "Enable Camera access in Settings to scan a product barcode.")
+                 : scanError.nextStepDescription)
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 .lineSpacing(2)
@@ -1415,11 +1449,8 @@ public struct ScanView: View {
         inlineStatusBanner = nil
         errorDetailMessage = nil
 
-        if scanMode == .barcode {
-            errorDetailMessage = "Barcode lookup isn't included yet. Switch to Ingredients mode to photograph and extract an ingredient label."
-            withAnimation(.easeInOut(duration: 0.3)) {
-                screenState = .unableToReadBarcode
-            }
+        if scanMode.usesBarcodeRecognition {
+            beginBarcodeScan()
             return
         }
 
@@ -1442,6 +1473,136 @@ public struct ScanView: View {
                 }
             }
         }
+    }
+
+    private func beginBarcodeScan() {
+        barcodeNoDetectionTask?.cancel()
+        barcodeLookupAttempt.reset()
+        barcodeScanFeedback = nil
+
+        Task {
+            switch cameraController.permissionStatus {
+            case .notDetermined:
+                _ = await cameraController.requestPermissionAndStartIfNeeded()
+            case .denied:
+                openAppSettings()
+                return
+            case .restricted:
+                barcodeScanFeedback = "Camera access is restricted, so a barcode cannot be scanned."
+                return
+            case .authorized:
+                break
+            }
+
+            guard cameraController.permissionStatus == .authorized else { return }
+            if cameraController.sessionState != .running {
+                await cameraController.startSession()
+            }
+            guard cameraController.sessionState == .running else {
+                barcodeScanFeedback = LabelScanError.cameraUnavailable.nextStepDescription
+                return
+            }
+
+            let supported = await cameraController.setBarcodeDetectionEnabled(true) { [weak controller = cameraController] value in
+                guard let controller, controller.isSessionRunning else { return }
+                handleDetectedBarcode(value)
+            }
+            guard supported else {
+                barcodeScanFeedback = "Barcode scanning is unavailable on this camera. Switch to Ingredients mode to scan the label."
+                return
+            }
+            startNoBarcodeDetectionTimer()
+        }
+    }
+
+    private func syncBarcodeDetectionMode() {
+        let shouldScan = scanMode.usesBarcodeRecognition
+            && screenState == .viewfinder
+            && scenePhase == .active
+        Task {
+            let supported = await cameraController.setBarcodeDetectionEnabled(shouldScan) { [weak controller = cameraController] value in
+                guard let controller, controller.isSessionRunning else { return }
+                handleDetectedBarcode(value)
+            }
+            if shouldScan, cameraController.sessionState == .running, !supported {
+                barcodeScanFeedback = "Barcode scanning is unavailable on this camera. Switch to Ingredients mode to scan the label."
+            }
+        }
+    }
+
+    private func handleDetectedBarcode(_ value: String) {
+        guard scanMode.usesBarcodeRecognition, screenState == .viewfinder else { return }
+        barcodeNoDetectionTask?.cancel()
+        barcodeScanFeedback = nil
+        _ = barcodeLookupAttempt.submit(value)
+    }
+
+    private func startNoBarcodeDetectionTimer() {
+        barcodeNoDetectionTask?.cancel()
+        barcodeNoDetectionTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled, barcodeLookupAttempt.state == .ready else { return }
+            barcodeScanFeedback = "No barcode detected. Center the full barcode in the frame, hold steady, and try again."
+        }
+    }
+
+    @ViewBuilder
+    private var barcodeStatusCard: some View {
+        switch barcodeLookupAttempt.state {
+        case .ready:
+            if let barcodeScanFeedback {
+                inlineNoticeCard(message: barcodeScanFeedback)
+            } else if let inlineStatusBanner {
+                inlineNoticeCard(message: inlineStatusBanner)
+            } else if cameraController.permissionStatus == .authorized && cameraController.sessionState == .unavailable {
+                inlineNoticeCard(message: LabelScanError.cameraUnavailable.nextStepDescription)
+            }
+        case .lookingUp:
+            inlineNoticeCard(message: "Barcode detected. Looking up the matching product…")
+        case .invalid:
+            inlineNoticeCard(message: "The detected barcode is not a valid retail code. Center the printed digits and try again.")
+        case .unavailable(let message):
+            inlineNoticeCard(message: message)
+        case .result(.missing):
+            inlineNoticeCard(message: "No product matched this barcode. Scan the ingredient label or try another product.")
+        case .result(.ambiguous):
+            inlineNoticeCard(message: "This barcode matches more than one catalog record. Scan the ingredient label to identify the product.")
+        case .result(.product(let product)):
+            barcodeProductMatchCard(product)
+        }
+    }
+
+    private func barcodeProductMatchCard(_ product: DemoProduct) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Product found")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+                .accessibilityIdentifier("barcode.productMatch")
+            Text(product.name)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
+                .accessibilityIdentifier("barcode.productName")
+            Text(product.brand)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+            if product.ingredientListStatus == .complete {
+                Text("The catalog has a complete ingredient list. Compare it with your package.")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+            } else {
+                Text("Ingredient coverage is incomplete. Switch to Ingredients mode to scan the package label.")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: 1)
+        )
     }
 
     private func captureAndExtractFromCamera() async {

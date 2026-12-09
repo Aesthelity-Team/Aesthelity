@@ -41,6 +41,9 @@ private final class MockCameraSessionManager: CameraSessionManaging, @unchecked 
     var captureResult: Result<Data, Error> = .success(Data([0xFF, 0xD8, 0xFF]))
     private(set) var startCallCount = 0
     private(set) var stopCallCount = 0
+    private(set) var barcodeDetectionEnabled = false
+    private var barcodeHandler: BarcodeDetectionHandler?
+    var supportsBarcodes = true
 
     private var pendingStartContinuations: [CheckedContinuation<CameraSessionStartupOutcome, Never>] = []
     private var suspendStartup: Bool
@@ -87,6 +90,23 @@ private final class MockCameraSessionManager: CameraSessionManaging, @unchecked 
     func capturePhoto(torchActive: Bool) async throws -> Data {
         try captureResult.get()
     }
+
+    @MainActor
+    func setBarcodeDetection(enabled: Bool, handler: BarcodeDetectionHandler?) async -> Bool {
+        barcodeDetectionEnabled = enabled
+        barcodeHandler = enabled ? handler : nil
+        return supportsBarcodes
+    }
+
+    @MainActor
+    func emitBarcode(_ value: String) {
+        barcodeHandler?(value)
+    }
+}
+
+@MainActor
+private final class BarcodeDetectionRecorder {
+    var value: String?
 }
 
 private struct StubLabelTextExtractor: LabelTextExtracting {
@@ -104,6 +124,29 @@ private struct StubLabelTextExtractor: LabelTextExtracting {
 
 @MainActor
 struct LabelScannerTests {
+
+    @Test func barcodeModeChangesRecognitionOnTheSameCameraSession() async {
+        let authorizer = MockCameraAuthorizer(status: .authorized)
+        let sessionManager = MockCameraSessionManager()
+        let controller = CameraCaptureController(authorizer: authorizer, sessionManager: sessionManager)
+        await controller.startSession()
+        let originalPreview = controller.previewSession
+
+        #expect(!ScanMode.ingredients.usesBarcodeRecognition)
+        #expect(ScanMode.barcode.usesBarcodeRecognition)
+        #expect(await controller.setBarcodeDetectionEnabled(ScanMode.ingredients.usesBarcodeRecognition))
+        #expect(!sessionManager.barcodeDetectionEnabled)
+
+        let detected = BarcodeDetectionRecorder()
+        #expect(await controller.setBarcodeDetectionEnabled(ScanMode.barcode.usesBarcodeRecognition) { detected.value = $0 })
+        #expect(sessionManager.barcodeDetectionEnabled)
+        sessionManager.emitBarcode("036000291452")
+        #expect(detected.value == "036000291452")
+        #expect(controller.previewSession === originalPreview)
+
+        _ = await controller.setBarcodeDetectionEnabled(false)
+        #expect(!sessionManager.barcodeDetectionEnabled)
+    }
 
     // MARK: - Camera Permission & Async Startup Flow
 

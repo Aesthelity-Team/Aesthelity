@@ -110,6 +110,14 @@ struct AccountDataAPI {
         return try Self(baseURL: ProtectedAPIConfiguration.baseURL(), identity: identity)
     }
 
+    func barcodeMatch(key: String) async throws -> BarcodeMatch {
+        try checkSession()
+        guard RetailBarcode.key(for: key) == key else { throw APIClientError.invalidResponse }
+        let response = try await client.get(["api", "v1", "barcodes", key], as: BarcodeLookupResponse.self)
+        try checkSession()
+        return try response.match(for: key)
+    }
+
     func libraryRecords() async throws -> [LibraryRecord] {
         try checkSession()
         let response = try await client.get(["api", "v1", "users", identity.uid, "library"], as: LibraryListResponse.self)
