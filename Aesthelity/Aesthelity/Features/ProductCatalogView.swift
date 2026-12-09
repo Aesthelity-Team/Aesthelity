@@ -251,62 +251,7 @@ public struct ProductCatalogView: View {
 
     // MARK: - Category Filter Chips
     private var categoryChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                // "All" filter chip
-                Button(action: {
-                    selectedCategory = nil
-                }) {
-                    Text("All (\(availableProducts.count))")
-                        .font(.system(size: 13, weight: selectedCategory == nil ? .bold : .medium))
-                        .foregroundStyle(selectedCategory == nil ? Color.white : Color(hex: "#50578F"))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(
-                            selectedCategory == nil
-                                ? Color(hex: "#50578F")
-                                : Color.white
-                        )
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule().stroke(Color(hex: "#DFD8F5"), lineWidth: selectedCategory == nil ? 0 : 1)
-                        )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("catalog.filter.all")
-
-                ForEach(DemoProductCategory.allCases, id: \.self) { category in
-                    let count = availableProducts.filter { $0.category == category }.count
-                    let isSelected = selectedCategory == category
-
-                    Button(action: {
-                        if selectedCategory == category {
-                            selectedCategory = nil
-                        } else {
-                            selectedCategory = category
-                        }
-                    }) {
-                        Text("\(category.displayName) (\(count))")
-                            .font(.system(size: 13, weight: isSelected ? .bold : .medium))
-                            .foregroundStyle(isSelected ? Color.white : Color(hex: "#50578F"))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 7)
-                            .background(
-                                isSelected
-                                    ? Color(hex: "#50578F")
-                                    : Color.white
-                            )
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule().stroke(Color(hex: "#DFD8F5"), lineWidth: isSelected ? 0 : 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("catalog.filter.\(category.rawValue)")
-                }
-            }
-            .padding(.horizontal, 20)
-        }
+        CatalogCategoryChips(products: availableProducts, selectedCategory: $selectedCategory)
     }
 
     // MARK: - Product List
@@ -333,149 +278,13 @@ public struct ProductCatalogView: View {
         }
     }
 
-    // MARK: - Product Card
+    // MARK: - Product Card (shared with Explore)
     private func productCard(for product: DemoProduct) -> some View {
-        Button(action: {
-            selectProduct(product)
-        }) {
-            HStack(spacing: 14) {
-                categoryThumbnail(for: product.category)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text(product.brand.uppercased())
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color(hex: "#8E92BC"))
-                            .tracking(0.5)
-
-                        Spacer()
-
-                        if let spf = product.spf {
-                            Text("SPF \(spf)")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Color(hex: "#E09F67"))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color(hex: "#FFF4ED"))
-                                .clipShape(Capsule())
-                        }
-                    }
-
-                    Text(product.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#222538"))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(product.subtype.capitalized + " · " + product.category.displayName)
-                        .font(.system(size: 12, weight: .regular))
-                        .foregroundStyle(Color(hex: "#7A7E99"))
-
-                    HStack(spacing: 8) {
-                        ingredientStatusBadge(for: product)
-
-                        Spacer()
-
-                        // Add to Routine Action Button
-                        Button(action: {
-                            productForRoutineSheet = product
-                        }) {
-                            HStack(spacing: 4) {
-                                Image(systemName: "plus")
-                                    .font(.system(size: 11, weight: .bold))
-                                Text("Routine")
-                                    .font(.system(size: 12, weight: .semibold))
-                            }
-                            .foregroundStyle(Color(hex: "#50578F"))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color(hex: "#DFD8F5").opacity(0.8))
-                            .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("catalog.addToRoutine.\(product.id)")
-                    }
-                    .padding(.top, 2)
-                }
-            }
-            .padding(14)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(0.02), radius: 4, x: 0, y: 2)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("catalog.productRow.\(product.id)")
-    }
-
-    private func categoryThumbnail(for category: DemoProductCategory) -> some View {
-        let (icon, color): (String, Color) = {
-            switch category {
-            case .cleanser:
-                return ("drop.fill", Color(hex: "#7C83BC"))
-            case .toner:
-                return ("sparkles", Color(hex: "#87B38D"))
-            case .serum:
-                return ("flame.fill", Color(hex: "#E09F67"))
-            case .moisturizer:
-                return ("cloud.sun.fill", Color(hex: "#729B79"))
-            case .sunscreen:
-                return ("sun.max.fill", Color(hex: "#DDA15E"))
-            case .treatment:
-                return ("cross.case.fill", Color(hex: "#B284BE"))
-            case .mist:
-                return ("wind", Color(hex: "#64B5F6"))
-            case .mask:
-                return ("theatermasks.fill", Color(hex: "#BA68C8"))
-            }
-        }()
-
-        return ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(color.opacity(0.15))
-                .frame(width: 48, height: 48)
-
-            Image(systemName: icon)
-                .font(.system(size: 20))
-                .foregroundStyle(color)
-        }
-    }
-
-    private func ingredientStatusBadge(for product: DemoProduct) -> some View {
-        Group {
-            switch product.ingredientListStatus {
-            case .complete:
-                HStack(spacing: 4) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(hex: "#4E937A"))
-                    Text("\(product.ingredients.count) ingredients")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(hex: "#4E937A"))
-                }
-            case .partial:
-                HStack(spacing: 4) {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(hex: "#E09F67"))
-                    Text("Partial ingredients")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(hex: "#E09F67"))
-                }
-            case .unavailable:
-                HStack(spacing: 4) {
-                    Image(systemName: "questionmark.circle.fill")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Color(hex: "#C05646"))
-                    Text("Ingredients unavailable")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(hex: "#C05646"))
-                }
-            }
-        }
+        CatalogProductCard(
+            product: product,
+            onSelect: { selectProduct(product) },
+            onAddToRoutine: { productForRoutineSheet = product }
+        )
     }
 
     // MARK: - Empty State (Scenario 3)
@@ -534,119 +343,16 @@ public struct ProductCatalogView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    // MARK: - Add to Routine Sheet
+    // MARK: - Add to Routine Sheet (shared with Explore)
     private func addToRoutineSheet(for product: DemoProduct) -> some View {
-        VStack(spacing: 20) {
-            Capsule()
-                .fill(Color.gray.opacity(0.3))
-                .frame(width: 36, height: 4)
-                .padding(.top, 12)
-
-            VStack(spacing: 6) {
-                Text("Add to Routine")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Color(hex: "#222538"))
-
-                Text(product.name)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color(hex: "#7A7E99"))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-            }
-
-            VStack(spacing: 12) {
-                Button(action: {
-                    add(product: product, to: .am)
-                    productForRoutineSheet = nil
-                }) {
-                    HStack {
-                        Image(systemName: "sun.max.fill")
-                            .foregroundStyle(Color(hex: "#E09F67"))
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Morning Routine (AM)")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color(hex: "#222538"))
-                            Text("Best for cleansers, antioxidants, and daily SPF")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color(hex: "#7A7E99"))
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#8E92BC"))
-                    }
-                    .padding(16)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("catalog.addSheet.am")
-
-                Button(action: {
-                    add(product: product, to: .pm)
-                    productForRoutineSheet = nil
-                }) {
-                    HStack {
-                        Image(systemName: "moon.stars.fill")
-                            .foregroundStyle(Color(hex: "#50578F"))
-                            .frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Evening Routine (PM)")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color(hex: "#222538"))
-                            Text("Best for double cleansing, retinoids, and barrier creams")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Color(hex: "#7A7E99"))
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color(hex: "#8E92BC"))
-                    }
-                    .padding(16)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("catalog.addSheet.pm")
-            }
-            .padding(.horizontal, 20)
-
-            Spacer()
+        CatalogAddToRoutineSheet(product: product) { period in
+            add(product: product, to: period)
+            productForRoutineSheet = nil
         }
-        .presentationDetents([.height(300)])
     }
 
     private func add(product: DemoProduct, to period: RoutinePeriod) {
-        if let onAddToRoutine = onAddToRoutine {
-            onAddToRoutine(product, period)
-            routineToastMessage = "Added to \(period == .am ? "AM" : "PM") routine"
-        } else {
-            let cat = ProductCategory(demoCategory: product.category)
-            let detail = ProductDatabase.shared.detail(forDemoProduct: product)
-            do {
-                _ = try RoutineStore.shared.addProduct(
-                    title: product.name,
-                    subtitle: "\(product.brand) · \(cat.rawValue)",
-                    period: period,
-                    productId: detail.id,
-                    product: RoutineProductSnapshot(product)
-                )
-                routineToastMessage = "Added to \(period == .am ? "AM" : "PM") routine"
-            } catch {
-                routineToastMessage = "Could not save to your \(period == .am ? "AM" : "PM") routine. Please try again."
-            }
-        }
-
+        routineToastMessage = CatalogPresentation.addToRoutine(product, period: period, handler: onAddToRoutine)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
             routineToastMessage = nil
         }
