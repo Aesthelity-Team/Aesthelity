@@ -83,15 +83,12 @@ enum RoutineConfidence {
         return .rated(confidence)
     }
 
-    static let ruleVersion = 1
-    // Approved initial product boundary: strictly more than 1/4 is substantial.
-    // Integer comparison keeps exactly 25% on the Moderate side; zero is never divided.
-    static let gapNumerator = 1
-    static let gapDenominator = 4
-
-    static func isSubstantial(gaps: Int, total: Int) -> Bool {
-        total > 0 && gaps * gapDenominator > total * gapNumerator
-    }
+    static let ruleVersion = 2
+    // Product policy, not a calibrated probability. Credit information we actually have:
+    // lists 20 points, ingredient identity 40, completed applicable checks 40.
+    // Unknown identities also reduce check credit; an assessed subset cannot stand in for the whole list.
+    static let highInformationThreshold = 85.0
+    static let moderateInformationThreshold = 50.0
 
     static func evaluate(_ saved: SavedPersonalAnalysis) -> RoutineAnalysisConfidence? {
         guard let evidence = Evidence(saved), let coverage = saved.response.coverage else { return nil }
@@ -158,34 +155,52 @@ enum RoutineConfidence {
                 text: failed.isEmpty ? "Some expected analysis coverage is incomplete. Analyze again to update the check."
                     : "Expected checks have incomplete coverage: \(failed). Analyze again when supporting information is available."))
         }
+        let occurrences = counts.reliable + counts.assisted + counts.unresolved
+        let identifiedOccurrences = counts.reliable + counts.assisted
+        let identityShare = Double(identifiedOccurrences) / Double(max(1, occurrences))
+        let listShare = (Double(counts.completeLists) + Double(counts.partialLists) * 0.5)
+            / Double(max(1, counts.products))
+        let requestedChecks = ["interactions", "skinProfile"].compactMap { evidence.checks[$0] }.filter(\.requested)
+        let completedChecks = requestedChecks.reduce(0) { total, check in
+            total + (["assessed", "partial"].contains(check.status) ? Set(check.assessedIngredientIDs).count : 0)
+        }
+        let possibleChecks = requestedChecks.count * counts.identifiedUnique
+        let checkShare = Double(completedChecks) / Double(max(1, possibleChecks))
+        let availablePoints = 20 * listShare + 40 * identityShare
+            + (requestedChecks.isEmpty ? 0 : 40 * checkShare * identityShare)
+        // A genuinely inapplicable check is omitted, rather than treated as missing information.
+        let informationScore = availablePoints * 100 / (requestedChecks.isEmpty ? 60 : 100)
+        let blocksHigh = counts.completeLists != counts.products || counts.unresolved > 0 || counts.assisted > 0
+            || evidence.productWithoutIdentity || evidence.expectedCheckWithoutAssessment
+            || otherSystemGaps || unexpectedCheckGap || coverage.missingReferenceCount > 0
+            || coverage.assessmentLevel == "minimal" || saved.response.ingredientVerification?.providerStatus != "ok"
+            || (saved.response.hasIncompleteAssessment && !explainedIncomplete)
         let rating: RoutineAnalysisConfidence.Rating
         if counts.identifiedUnique == 0 || !evidence.hasMeaningfulAssessment {
             rating = .limited
             reasons.insert(.init(code: .insufficientAssessment,
                 text: "There is insufficient usable information for a meaningful overall assessment. Individual findings do not establish routine-wide coverage."), at: 0)
-        } else if counts.unavailableLists > 0 || evidence.productWithoutIdentity || evidence.expectedCheckWithoutAssessment
-                    || isSubstantial(gaps: counts.unresolved, total: counts.reliable + counts.assisted + counts.unresolved)
-                    || isSubstantial(gaps: counts.limitedUnique, total: evidence.knowledgeScope.count) {
-            rating = .low
-        } else if !reasons.isEmpty {
+        } else if informationScore >= highInformationThreshold && !blocksHigh {
+            rating = .high
+        } else if informationScore >= moderateInformationThreshold {
             rating = .moderate
         } else {
-            rating = .high
+            rating = .low
         }
+        let identifiedText = "Identified \(identifiedOccurrences) of \(occurrences) ingredient entries"
+        let checksText = possibleChecks > 0
+            ? "completed \(completedChecks) of \(possibleChecks) applicable ingredient-level checks"
+            : "no additional ingredient-level checks apply"
         let summary: String
         switch rating {
-        case .high: summary = "Complete ingredient lists and reliable identities support the applicable checks."
+        case .high:
+            summary = "Strong available information supports this check. \(identifiedText); \(checksText)."
         case .moderate:
-            if counts.partialLists > 0 {
-                let detail = counts.partialLists == 1 ? "one product has a partial ingredient list" : "\(counts.partialLists) products have partial ingredient lists"
-                summary = "Useful checks cover this routine, but \(detail)."
-            }
-            else if counts.unresolved > 0 { summary = "Useful checks cover this routine, with \(counts.unresolved) unresolved ingredient occurrences." }
-            else if counts.limitedUnique > 0 { summary = "Useful checks cover this routine, with limited knowledge for \(counts.limitedUnique) identified ingredients." }
-            else if counts.assisted > 0 { summary = "Useful checks cover this routine, with AI-assisted or inferred ingredient matches." }
-            else { summary = "Useful checks cover this routine, with bounded information gaps." }
-        case .low: summary = "Some meaningful checks were possible, but substantial information gaps weaken the result."
-        case .limited: summary = "There is too little usable information for a meaningful overall assessment."
+            summary = "Useful information supports this check. \(identifiedText); \(checksText). Remaining gaps are listed in the breakdown."
+        case .low:
+            summary = "A small amount of usable information supports this check. \(identifiedText); \(checksText)."
+        case .limited:
+            summary = "There is too little usable information for a meaningful overall assessment."
         }
         return .init(rating: rating, summary: summary, reasons: reasons, breakdown: counts,
                      ruleVersion: ruleVersion, contextLimitations: evidence.contextLimitations)

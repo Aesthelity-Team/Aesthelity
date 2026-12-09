@@ -521,37 +521,34 @@ struct RoutineConfidenceTests {
         let changed = RoutineStepItem(id: id, stepNumber: 1, title: "Different product", subtitle: "", state: .incomplete)
         #expect(PersonalAnalysisInput.confidenceKey([first]) != PersonalAnalysisInput.confidenceKey([changed]))
     }
-    @Test func approvedFirstMatchTable() throws {
+    @Test func availableInformationRatingTable() throws {
         #expect(try RoutineConfidence.evaluate(Self.saved())?.rating == .high)
         #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["partial", "complete"]))?.rating == .moderate)
-        #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["complete", "unavailable"]))?.rating == .low)
+        #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["complete", "unavailable"]))?.rating == .moderate)
         #expect(try RoutineConfidence.evaluate(Self.saved(rowIDs: [[nil], [nil]]))?.rating == .limited)
         #expect(try RoutineConfidence.evaluate(Self.saved(assisted: true))?.rating == .moderate)
         #expect(try RoutineConfidence.evaluate(Self.saved(interactionsFailed: true))?.rating == .limited)
     }
 
-    @Test func exactlyQuarterAndAboveQuarterIdentificationGaps() throws {
+    @Test func identifiedMajorityReceivesCreditDespiteUnresolvedRows() throws {
         let quarter = try Self.saved(rowIDs: [["water", nil], ["glycerin", "panthenol"]])
         let above = try Self.saved(rowIDs: [["water", nil], ["glycerin", "panthenol", nil]])
         #expect(RoutineConfidence.evaluate(quarter)?.rating == .moderate)
-        #expect(RoutineConfidence.evaluate(above)?.rating == .low)
-        #expect(!RoutineConfidence.isSubstantial(gaps: 1, total: 4))
-        #expect(RoutineConfidence.isSubstantial(gaps: 2, total: 5))
+        #expect(RoutineConfidence.evaluate(above)?.rating == .moderate)
     }
 
-    @Test func exactlyQuarterAndAboveQuarterKnowledgeGaps() throws {
+    @Test func completedKnowledgeChecksReceiveCredit() throws {
         let quarter = try Self.saved(knowledgeGaps: ["water"])
         let above = try Self.saved(rowIDs: [["water", "niacinamide"], ["glycerin", "panthenol", "retinol"]], knowledgeGaps: ["water", "retinol"])
         let bounded = try #require(RoutineConfidence.evaluate(quarter))
-        #expect(bounded.rating == .moderate)
+        #expect(bounded.rating == .high)
         #expect(bounded.breakdown.unresolved == 0)
         #expect(bounded.reasons.contains { $0.code == .limitedKnowledge })
         #expect(!bounded.reasons.contains { $0.code == .unresolvedIdentification })
-        #expect(RoutineConfidence.evaluate(above)?.rating == .low)
+        #expect(RoutineConfidence.evaluate(above)?.rating == .moderate)
     }
 
     @Test func zeroDenominatorsAndMissingContextAreFeatureSpecific() throws {
-        #expect(!RoutineConfidence.isSubstantial(gaps: 0, total: 0))
         let empty = try Self.saved(listStatuses: ["unavailable"], rowIDs: [[]])
         #expect(RoutineConfidence.evaluate(empty)?.rating == .limited)
         let single = try Self.saved(listStatuses: ["complete"], rowIDs: [["water"]], missingContext: true)
@@ -577,24 +574,24 @@ struct RoutineConfidenceTests {
         #expect(saved.response.findings.count == 1)
     }
 
-    @Test func justAboveQuarterUsesActualOccurrenceAndUniqueDenominators() throws {
+    @Test func occurrenceAndUniqueCountsStayAccurateUnderPositivePolicy() throws {
         let first: [String?] = (0..<50).map { $0 < 13 ? nil : "water" }
         let second: [String?] = (0..<50).map { $0 < 13 ? nil : "glycerin" }
         let unresolved = try Self.saved(rowIDs: [first, second])
         #expect(RoutineConfidence.evaluate(unresolved)?.breakdown.unresolved == 26)
-        #expect(RoutineConfidence.evaluate(unresolved)?.rating == .low)
+        #expect(RoutineConfidence.evaluate(unresolved)?.rating == .moderate)
         let ids = (0..<100).map { "ingredient-\($0)" }
         let uniqueRows: [[String?]] = [Array(ids.prefix(50)), Array(ids.suffix(50))]
         let exactly = try Self.saved(rowIDs: uniqueRows, knowledgeGaps: Set(ids.prefix(25)))
         let above = try Self.saved(rowIDs: uniqueRows, knowledgeGaps: Set(ids.prefix(26)))
-        #expect(RoutineConfidence.evaluate(exactly)?.rating == .moderate)
-        #expect(RoutineConfidence.evaluate(above)?.rating == .low)
+        #expect(RoutineConfidence.evaluate(exactly)?.rating == .high)
+        #expect(RoutineConfidence.evaluate(above)?.rating == .high)
     }
 
     @Test func oneUnidentifiedProductCannotHideBehindOtherProductOccurrences() throws {
         let many: [String?] = (0..<99).map { $0.isMultiple(of: 2) ? "water" : "glycerin" }
         let saved = try Self.saved(rowIDs: [many, [nil]])
-        #expect(RoutineConfidence.evaluate(saved)?.rating == .low)
+        #expect(RoutineConfidence.evaluate(saved)?.rating == .moderate)
     }
 
     @Test func excludedPackagingCannotMakeAnEmptyProductLookWellSupported() throws {
@@ -622,10 +619,35 @@ struct RoutineConfidenceTests {
         let saved = SavedPersonalAnalysis(schemaVersion: 1, routineID: original.routineID, request: original.request,
             response: response, productNames: original.productNames, savedAt: original.savedAt)
         let result = try #require(RoutineConfidence.evaluate(saved))
-        #expect(result.rating == .low)
+        #expect(result.rating == .moderate)
         #expect(result.breakdown.excluded == 1)
         #expect(result.breakdown.unresolved == 0)
         #expect(result.reasons.contains { $0.code == .unusableProduct })
+    }
+
+    @Test func broadIdentityCoverageWithLargeKnowledgeGapsRemainsUseful() throws {
+        let ids = (0..<20).map { "ingredient-\($0)" }
+        let rows: [[String?]] = [Array(ids.prefix(10)), Array(ids.suffix(10))]
+        let value = try #require(RoutineConfidence.evaluate(Self.saved(rowIDs: rows, knowledgeGaps: Set(ids.prefix(18)))))
+        #expect(value.rating == .moderate)
+        #expect(value.breakdown.limitedUnique == 18)
+        #expect(value.reasons.contains { $0.code == .limitedKnowledge })
+        #expect(value.summary.contains("completed 2 of 20"))
+        #expect(value.ruleVersion == 2)
+    }
+
+    @Test func mostlyUnidentifiedInputStillHasLowConfidence() throws {
+        let value = try #require(RoutineConfidence.evaluate(Self.saved(rowIDs: [["water", nil, nil, nil], ["glycerin", nil, nil, nil]])))
+        #expect(value.rating == .low)
+        #expect(value.breakdown.unresolved == 6)
+    }
+
+    @Test func highRequiresBroadCheckSupportAndDoesNotHideMissingLists() throws {
+        let ids = (0..<8).map { "ingredient-\($0)" }
+        let rows: [[String?]] = [Array(ids.prefix(4)), Array(ids.suffix(4))]
+        #expect(try RoutineConfidence.evaluate(Self.saved(rowIDs: rows, knowledgeGaps: Set(ids.prefix(3))))?.rating == .high)
+        #expect(try RoutineConfidence.evaluate(Self.saved(rowIDs: rows, knowledgeGaps: Set(ids.prefix(4))))?.rating == .moderate)
+        #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["complete", "unavailable"]))?.rating == .moderate)
     }
 
     @Test func sharedFreshnessAndNotAnalyzedState() throws {
