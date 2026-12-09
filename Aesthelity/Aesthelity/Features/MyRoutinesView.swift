@@ -120,7 +120,7 @@ public struct MyRoutinesView: View {
                         .font(.system(size: 14))
                         .foregroundStyle(Color(hex: "#842029"))
                     Text(error)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Color(hex: "#842029"))
                     Spacer()
                 }
@@ -210,7 +210,7 @@ public struct MyRoutinesView: View {
                         .font(.system(size: 16, weight: .semibold))
                         .accessibilityHidden(true)
                     Text("Home")
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                 }
                 .foregroundStyle(Color(hex: "#6F4E37"))
                 .frame(minHeight: 44)
@@ -220,26 +220,12 @@ public struct MyRoutinesView: View {
             Spacer()
 
             Text("My routines")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(Color(hex: "#1A1628"))
                 .accessibilityAddTraits(.isHeader)
             
             Spacer()
             
-            // Demo toggle for Empty vs Populated
-            Button(action: {
-                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
-                    showEmptyStateDemo.toggle()
-                }
-            }) {
-                Text(showEmptyStateDemo ? "Show list" : "Empty")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(hex: "#50578F"))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(hex: "#DFD8F5"))
-                    .clipShape(Capsule())
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
@@ -256,11 +242,11 @@ public struct MyRoutinesView: View {
                 
                 VStack(spacing: 8) {
                     Text("No routines yet")
-                        .font(.system(size: 20, weight: .bold))
+                        .scaledFont(size: 20, weight: .bold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                     
                     Text("Create an AM, PM, or weekly ritual to get started.")
-                        .font(.system(size: 14))
+                        .scaledFont(size: 14)
                         .foregroundStyle(Color(hex: "#625478"))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
@@ -288,7 +274,7 @@ public struct MyRoutinesView: View {
                         let periodRoutines = routines(for: period)
                         if !periodRoutines.isEmpty {
                             Text(period == .am ? "MORNING ROUTINES" : "EVENING ROUTINES")
-                                .font(.system(size: 12, weight: .bold))
+                                .scaledFont(size: 12, weight: .bold)
                                 .foregroundStyle(Color(hex: "#625478"))
                                 .padding(.horizontal, 4)
                                 .padding(.top, period == .pm && !routines(for: .am).isEmpty ? 6 : 0)
@@ -335,13 +321,13 @@ public struct MyRoutinesView: View {
             Text(hasCurrent
                  ? "Home shows the checked routine each \(periodWord(period))."
                  : "Home shows no \(periodWord(period)) routine. Check one to add it.")
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(Color(hex: "#625478"))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if hasCurrent {
                 Button("Show none") { showNoneOnHome(for: period) }
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(Color(hex: "#50578F"))
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
@@ -355,12 +341,12 @@ public struct MyRoutinesView: View {
     private func undoBanner(_ notice: HomeRoutineChange) -> some View {
         HStack(spacing: 12) {
             Text(notice.message)
-                .font(.system(size: 14, weight: .medium))
+                .scaledFont(size: 14, weight: .medium)
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button("Undo") { undo(notice) }
-                .font(.system(size: 14, weight: .bold))
+                .scaledFont(size: 14, weight: .bold)
                 .foregroundStyle(Color(hex: "#DFD8F5"))
                 .frame(minWidth: 44, minHeight: 44)
                 .accessibilityIdentifier("routine-home-undo")
@@ -426,7 +412,7 @@ public struct MyRoutinesView: View {
                 HStack(spacing: 8) {
                     Button(action: edit) {
                         Text(routine.name)
-                            .font(.system(size: 16, weight: .bold))
+                            .scaledFont(size: 16, weight: .bold)
                             .foregroundStyle(Color(hex: "#1A1628"))
                     }
                     .buttonStyle(.plain)
@@ -435,7 +421,7 @@ public struct MyRoutinesView: View {
                     if isCurrent {
                         // Status only; the check and the section footer change it.
                         Text("On Home")
-                            .font(.system(size: 11, weight: .semibold))
+                            .scaledFont(size: 11, weight: .semibold)
                             .foregroundStyle(Color(hex: "#2E5224"))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -447,7 +433,7 @@ public struct MyRoutinesView: View {
 
                 Button(action: edit) {
                     Text("\(routine.scheduleSummary) · \(routine.steps.count) steps")
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(Color(hex: "#625478"))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

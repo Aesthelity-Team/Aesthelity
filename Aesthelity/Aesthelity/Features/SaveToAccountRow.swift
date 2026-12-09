@@ -36,16 +36,16 @@ struct SaveToAccountRow: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Account copy")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkBrand)
                 if canSave {
                     Text(lastSavedLine)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Constants.semanticInkBrand)
                         .accessibilityIdentifier("settings.lastSaved")
                 }
                 Text(caption)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(messageIsError ? Color(hex: "#842029") : Constants.semanticInkAccent)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("settings.saveToAccountMessage")
@@ -62,7 +62,7 @@ struct SaveToAccountRow: View {
                         .accessibilityIdentifier("settings.saveToAccount")
                     Spacer(minLength: 0)
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

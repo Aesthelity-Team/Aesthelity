@@ -30,13 +30,13 @@ struct RoutineSaveAllRow: View {
                     save()
                 } label: {
                     Label("Save all to account", systemImage: "icloud.and.arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                 }
                 .disabled(!canSave)
                 .accessibilityIdentifier("routines-save-all")
             }
             Text(caption)
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(messageIsError ? Color(hex: "#842029") : Color(hex: "#625478"))
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("routines-save-all-message")

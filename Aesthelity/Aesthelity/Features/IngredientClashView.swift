@@ -52,7 +52,7 @@ public struct IngredientClashView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .accessibilityHidden(true)
                     Text("Home")
-                        .font(.system(size: 16, weight: .medium))
+                        .scaledFont(size: 16, weight: .medium)
                 }
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
                 .frame(minHeight: 44)
@@ -61,7 +61,7 @@ public struct IngredientClashView: View {
             .buttonStyle(.plain)
 
             Text("Ingredient clash")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 .accessibilityAddTraits(.isHeader)
             
@@ -80,14 +80,14 @@ public struct IngredientClashView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center) {
                     Text("Vitamin C + Retinol")
-                        .font(.system(size: 17, weight: .bold))
+                        .scaledFont(size: 17, weight: .bold)
                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     
                     Spacer()
                     
                     HStack(spacing: 8) {
                         Text("Clash")
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(size: 12, weight: .semibold)
                             .foregroundStyle(Color(hex: "#9C4E28"))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 4)
@@ -102,11 +102,11 @@ public struct IngredientClashView: View {
                 }
 
                 Text("Vitamin C Serum · Retinol Night Cream — both in AM Glow")
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
                 
                 Text("These two products are flagged because they appear in the same AM routine. L-ascorbic acid and retinol should not be used in the same sitting — split them AM/PM or remove one.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     .lineSpacing(3)
             }
@@ -124,14 +124,14 @@ public struct IngredientClashView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 Text("Normal timing (reference)")
-                    .font(.system(size: 17, weight: .bold))
+                    .scaledFont(size: 17, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
                 Text("Timing OK")
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(Color(hex: "#2F4A24"))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -140,11 +140,11 @@ public struct IngredientClashView: View {
             }
             
             Text("AM Vitamin C · PM Retinol — when split correctly")
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
             
             Text("When Vitamin C stays AM and Retinol stays PM, this is only a timing caution — not an active same-routine clash. Keep them split.")
-                .font(.system(size: 14, weight: .regular))
+                .scaledFont(size: 14, weight: .regular)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .lineSpacing(3)
         }
@@ -160,14 +160,14 @@ public struct IngredientClashView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center) {
                 Text("Cleanser + moisturizer")
-                    .font(.system(size: 17, weight: .bold))
+                    .scaledFont(size: 17, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
                 Text("Compatible")
-                    .font(.system(size: 12, weight: .semibold))
+                    .scaledFont(size: 12, weight: .semibold)
                     .foregroundStyle(Color(hex: "#2F4A24"))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
@@ -176,11 +176,11 @@ public struct IngredientClashView: View {
             }
             
             Text("Gentle Cleanser · Daily Moisturizer")
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
             
             Text("Non-stripping cleanse plus a bland moisturizer supports combination and acne-prone skin. No active clash.")
-                .font(.system(size: 14, weight: .regular))
+                .scaledFont(size: 14, weight: .regular)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .lineSpacing(3)
         }
@@ -201,13 +201,13 @@ public struct IngredientClashView: View {
                         .frame(width: 18, height: 18)
                         .accessibilityHidden(true)
                     Text("Clash Resolution Guide")
-                        .font(.system(size: 18, weight: .bold))
+                        .scaledFont(size: 18, weight: .bold)
                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
                         .accessibilityAddTraits(.isHeader)
                 }
                 
                 Text("How to safely separate Vitamin C & Retinoids:")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
                 
                 VStack(alignment: .leading, spacing: 12) {
@@ -254,7 +254,7 @@ public struct IngredientClashView: View {
     private func recommendationStep(number: String, title: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text(number)
-                .font(.system(size: 14, weight: .bold))
+                .scaledFont(size: 14, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.surfaceAccent)
                 .frame(width: 24, height: 24)
                 .background(AppTheme.Semantic.inkPrimary)
@@ -262,11 +262,11 @@ public struct IngredientClashView: View {
             
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 
                 Text(detail)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     .lineSpacing(2)
             }

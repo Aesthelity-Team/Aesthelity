@@ -14,13 +14,14 @@ struct ManualProductsSection: View {
                 Button { showsEntry = true } label: {
                     Label("Add product", systemImage: "plus")
                 }
+                .tint(Constants.semanticInkAccent)
                 .accessibilityIdentifier("manual-add")
             }
             if let error = store.loadError {
-                Text(error).font(.footnote).foregroundStyle(.red)
+                Text(error).font(.footnote).foregroundStyle(Color(hex: "#B3302C"))
             } else if store.products.isEmpty {
                 Text("Add a product and its ingredient label. Entries are saved on this device.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
             ForEach(store.products) { product in
                 Button { selectedProduct = product } label: {
@@ -32,6 +33,7 @@ struct ManualProductsSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(Constants.semanticSurfaceCanvas, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Constants.semanticLineHairline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manual-product-\(product.id.uuidString)")
@@ -78,7 +80,7 @@ struct ManualProductDetailView: View {
                     }
                     Section("Library") {
                         if library.isLoading { ProgressView("Loading saved status…") }
-                        if let message = library.message { Text(message).foregroundStyle(.red) }
+                        if let message = library.message { Text(message).foregroundStyle(Color(hex: "#B3302C")) }
                         Button(library.contains(product.libraryDetail) ? "Remove from Library" : "Save to Library") {
                             Task { await library.toggle(product.libraryDetail) }
                         }
@@ -101,7 +103,7 @@ struct ManualProductDetailView: View {
                             .accessibilityIdentifier("manual-edit")
                         Button("Delete from this device", role: .destructive) { confirmsDelete = true }
                             .accessibilityIdentifier("manual-delete")
-                        if let deleteError { Text(deleteError).foregroundStyle(.red) }
+                        if let deleteError { Text(deleteError).foregroundStyle(Color(hex: "#B3302C")) }
                     } footer: {
                         Text("Deleting the device entry keeps any saved Library copy. Use Remove from Library above to remove that copy too.")
                     }

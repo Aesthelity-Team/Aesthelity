@@ -32,7 +32,7 @@ struct AccountDataView: View {
                     }
                     if (try? ProtectedAPIConfiguration.baseURL()) == nil {
                         Text("Account storage is awaiting a secure backend connection. Your data remains on this device.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                     if busy { ProgressView("Contacting your account…") }
                     if let message { Text(message).accessibilityIdentifier("account-transfer-message") }
@@ -46,14 +46,14 @@ struct AccountDataView: View {
                     Button("Load from account") { transfer(load: true) }
                         .disabled(busy || localLoadError != nil)
                         .accessibilityIdentifier("account-load")
-                    if let error = localLoadError { Text(error).foregroundStyle(.red) }
+                    if let error = localLoadError { Text(error).foregroundStyle(Color(hex: "#B3302C")) }
                 }
                 Section {
                     Text(scope == .profile
                          ? "Loading replaces your local skin profile only after confirmation."
                          : "Loading replaces your local routines only after confirmation. Product details already attached to saved steps travel with the routine. Your product library stays on this device.")
                     Text("Automatic cloud synchronization is off. Saving replaces the previous account copy of this data.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
             }
             .navigationTitle(scope == .profile ? "Profile account storage" : "Routine account storage")

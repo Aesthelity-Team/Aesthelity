@@ -77,3 +77,17 @@ class BatchGetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IdentityCacheBudgetTests(unittest.TestCase):
+    def test_verification_cache_failure_never_falls_back_to_per_document_reads(self):
+        from unittest.mock import Mock
+        db = Mock()
+        db.get_all.side_effect = TimeoutError()
+        store = FirestoreStore(db)
+        self.assertEqual(store.get_identities(["identity-one", "identity-two"]), {})
+        db.get_all.assert_called_once()
+        self.assertEqual(db.get_all.call_args.kwargs, {"timeout": 2, "retry": None})
+        self.assertFalse(db.collection.return_value.document.return_value.get.called)
+        store.put_identities({"identity-one": {"ingredientID": "water"}})
+        db.batch.return_value.commit.assert_called_once_with(timeout=2, retry=None)

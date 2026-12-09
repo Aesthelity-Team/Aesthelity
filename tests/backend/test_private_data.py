@@ -110,5 +110,34 @@ class IsolationHTTPTests(unittest.TestCase):
         status, body = self.request('GET')
         self.assertEqual(status, 503); self.assertNotIn('infrastructure secret', json.dumps(body))
 
+    def test_analysis_backup_accepts_larger_records_without_increasing_other_limits(self):
+        data = {'response': {'findings': [{'explanation': 'x' * 150_000}]}}
+        payload = {'contractVersion': 1, 'data': data}
+        status, body = self.request('PUT', kind='analyses', data=payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(body['record']['data'], data)
+        status, body = self.request('GET', kind='analyses')
+        self.assertEqual(status, 200)
+        self.assertEqual(body['record']['data'], data)
+        before = copy.deepcopy(self.db.rows)
+        self.assertEqual(self.request('PUT', kind='routines', data=payload)[0], 413)
+        self.assertEqual(self.db.rows, before)
+
+    def test_oversized_analysis_is_rejected_without_overwriting_saved_data(self):
+        from Backend.private_data import MAX_ANALYSIS_DATA_BYTES
+        self.request('PUT', kind='analyses', data={'contractVersion': 1, 'data': {'value': 'saved'}})
+        before = copy.deepcopy(self.db.rows)
+        status, body = self.request('PUT', kind='analyses', data={
+            'contractVersion': 1, 'data': {'value': 'x' * MAX_ANALYSIS_DATA_BYTES},
+        })
+        self.assertEqual(status, 413)
+        self.assertEqual(body['error']['code'], 'RECORD_TOO_LARGE')
+        self.assertEqual(self.db.rows, before)
+
+    def test_larger_analysis_records_still_reject_spoofed_identity(self):
+        payload = {'contractVersion': 1, 'data': {'value': 'x' * 150_000, 'uid': 'bob'}}
+        self.assertEqual(self.request('PUT', kind='analyses', data=payload)[0], 400)
+        self.assertEqual(self.db.rows, {})
+
 
 if __name__ == '__main__': unittest.main()

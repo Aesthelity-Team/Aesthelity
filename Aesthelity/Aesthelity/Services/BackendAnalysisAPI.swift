@@ -90,11 +90,12 @@ struct AnalysisResponsePayload: Codable {
     let limitations: [String]
     let displayLabel: String?
     var coverage: AnalysisCoveragePayload? = nil
+    var ingredientVerification: IngredientVerificationPayload? = nil
     let summary: String?
 
     fileprivate enum CodingKeys: String, CodingKey {
         case contractVersion, ruleVersion, period, activeCatalogVersion, outcome
-        case completeness, productIDs, findings, limitations, displayLabel, coverage, summary
+        case completeness, productIDs, findings, limitations, displayLabel, coverage, summary, ingredientVerification
     }
 
     var hasCompleteCoverage: Bool {
@@ -114,7 +115,8 @@ struct AnalysisResponsePayload: Codable {
     }
 
     var checkStatusLabel: String {
-        hasIncompleteAssessment ? "Incomplete check" : "Complete check"
+        guard hasIncompleteAssessment else { return "Complete check" }
+        return assessmentLevel == "limited" ? "Checked with limitations" : "Incomplete check"
     }
 
     var showsNoFindings: Bool {
@@ -154,6 +156,7 @@ extension AnalysisResponsePayload {
         findings = try values.decode([AnalysisFindingPayload].self, forKey: .findings)
         limitations = try values.decode([String].self, forKey: .limitations)
         coverage = try values.decodeIfPresent(AnalysisCoveragePayload.self, forKey: .coverage)
+        ingredientVerification = try values.decodeIfPresent(IngredientVerificationPayload.self, forKey: .ingredientVerification)
         if outcome == .known(.unknown), values.contains(.displayLabel), try values.decodeNil(forKey: .displayLabel) {
             throw DecodingError.dataCorruptedError(
                 forKey: .displayLabel, in: values, debugDescription: "Unknown results must omit displayLabel."
@@ -202,7 +205,7 @@ struct AnalysisFindingPayload: Codable, Equatable {
 
     var outcomeTitle: String {
         guard case .known(let value) = outcome else { return "Unknown" }
-        return value.rawValue.capitalized
+        return value == .unknown ? coverageTitle : value.rawValue.capitalized
     }
 
     var severityLabel: String? {
@@ -212,7 +215,8 @@ struct AnalysisFindingPayload: Codable, Equatable {
     }
 
     var badgeLabel: String? {
-        isSupported ? severityLabel : "Unknown"
+        if isSupported { return severityLabel }
+        return outcome == .known(.unknown) ? "Not assessed" : "Unknown"
     }
 
     func affectedProductNames(_ names: [String: String]) -> String {
@@ -257,6 +261,8 @@ struct AnalysisFindingPayload: Codable, Equatable {
             return "This ingredient name matches more than one record."
         case "allergy-id-not-in-canonical-records":
             return "We couldn’t match a recorded allergy to a verified ingredient."
+        case "analysis-knowledge-limited":
+            return "These ingredients are identified, but some checks lack information about them."
         default:
             return outcome == .known(.unknown) && ruleStatus == .known(.approved) ? reason : nil
         }
@@ -287,13 +293,204 @@ struct AnalysisCoveragePayload: Codable {
     let unknownIngredientCount: Int
     let missingReferenceCount: Int
     let limitations: [String]
+    /// Identified ingredients missing information for one or more scoped checks.
+    var analysisKnowledgeGapCount: Int? = nil
     /// True when none of our saved interaction rules apply, so nothing was checked.
     var noApplicableRules: Bool? = nil
     /// What the recorded-allergy check covered. Counts only. Absent when no allergies are recorded.
     var allergyCheck: AllergyCheckPayload? = nil
 
+    var checks: [String: AnalysisCheckCoveragePayload]? = nil
+    var identifiedIngredientCount: Int? = nil
+    var limitedIngredients: [AnalysisLimitedIngredientPayload]? = nil
+    var unidentifiedRows: [AnalysisUnidentifiedRowPayload]? = nil
+    /// "full", "limited" (checks ran, some information missing) or "minimal" (a core check could not run).
+    /// Absent in older saved analyses; never assumed to be "full".
+    var assessmentLevel: String? = nil
+
+    /// Says only what the counts support.
+    var identitySummary: String {
+        if unknownIngredientCount > 0 {
+            return "\(unknownIngredientCount) ingredient\(unknownIngredientCount == 1 ? "" : "s") could not be identified."
+        }
+        if let identified = identifiedIngredientCount {
+            return identified > 0 ? "All ingredient identities were confirmed." : "No ingredients could be identified."
+        }
+        return "No unidentified ingredients were reported."  // older payloads lack the identified count
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case status, unknownIngredientCount, missingReferenceCount, limitations, noApplicableRules, allergyCheck
+        case checks, identifiedIngredientCount, limitedIngredients, unidentifiedRows, assessmentLevel
+        case status, unknownIngredientCount, missingReferenceCount, limitations, noApplicableRules, allergyCheck, analysisKnowledgeGapCount
+    }
+}
+
+struct AnalysisCheckCoveragePayload: Codable {
+    let status: String
+    let requested: Bool
+    let scope: String
+    let assessedIngredientIDs: [String]
+    let unassessedIngredientIDs: [String]
+
+    var statusLabel: String {
+        if !requested { return "Not requested" }
+        switch status {
+        case "assessed": return "Checked within the stated scope"
+        case "partial": return "Partly checked"
+        case "not_applicable": return "Not applicable to this routine"
+        case "unavailable": return "Could not be completed"
+        default: return "Not checked"
+        }
+    }
+
+    var isGap: Bool { requested && ["partial", "not_assessed", "unavailable"].contains(status) }
+
+    static func title(_ key: String) -> String {
+        switch key {
+        case "identity": return "Ingredient identity"
+        case "recordedAllergens": return "Recorded allergens"
+        case "interactions": return "Interactions"
+        case "skinProfile": return "Skin profile guidance"
+        default: return key
+        }
+    }
+}
+
+struct AnalysisLimitedIngredientPayload: Codable {
+    let ingredientID: String
+    let canonicalName: String
+    let productIDs: [String]
+    let checks: [String]
+    /// no-knowledge-record, not-yet-researched, provider-unavailable or rule-check-unavailable. Absent in older payloads.
+    var reason: String? = nil
+}
+
+struct AnalysisUnidentifiedRowPayload: Codable {
+    let productID: String
+    let index: Int
+    let originalText: String
+}
+
+/// One identified ingredient whose checks lack information, with every product it appears in.
+/// Built from `coverage.limitedIngredients` and, for older saved analyses, from per-ingredient
+/// `coverage.analysis-knowledge-limited` findings, so repeated names collapse into one entry.
+struct KnowledgeLimitation: Identifiable, Equatable {
+    let id: String
+    let name: String
+    var productIDs: [String]
+    var checks: [String]
+    var reason: String
+
+    static let knowledgeRuleID = "coverage.analysis-knowledge-limited"
+
+    var checksText: String {
+        checks.isEmpty ? "Some checks" : checks.map(AnalysisCheckCoveragePayload.title).joined(separator: ", ")
+    }
+
+    var reasonText: String {
+        switch reason {
+        case "not-yet-researched": return "Information about this ingredient hasn’t been gathered yet."
+        case "provider-unavailable": return "The information service was unavailable during this check."
+        case "rule-check-unavailable": return "The rule check could not run this time."
+        default: return "No reviewed rule or verified source covers this yet."
+        }
+    }
+
+    var nextStep: String {
+        switch reason {
+        case "not-yet-researched": return "Analyze again later to include it."
+        case "provider-unavailable", "rule-check-unavailable": return "Try the analysis again later."
+        default: return "Nothing to fix on your side. This check has less information for this ingredient."
+        }
+    }
+}
+
+extension AnalysisResponsePayload {
+    /// Distinct identified ingredients with limited analysis information, never a list of duplicates.
+    var knowledgeLimitations: [KnowledgeLimitation] {
+        var order: [String] = []
+        var byID: [String: KnowledgeLimitation] = [:]
+        func add(_ id: String, _ name: String, _ products: [String], _ checks: [String], _ reason: String) {
+            let key = id.lowercased()
+            if var existing = byID[key] {
+                existing.productIDs += products.filter { !existing.productIDs.contains($0) }
+                existing.checks += checks.filter { !existing.checks.contains($0) }
+                byID[key] = existing
+            } else {
+                order.append(key)
+                byID[key] = KnowledgeLimitation(id: id, name: name, productIDs: Self.uniqueValues(products),
+                                                checks: Self.uniqueValues(checks), reason: reason)
+            }
+        }
+        for item in coverage?.limitedIngredients ?? [] {
+            add(item.ingredientID, item.canonicalName, item.productIDs, item.checks, item.reason ?? "no-knowledge-record")
+        }
+        if coverage?.limitedIngredients == nil {
+            // Older saved analyses: one finding per ingredient row. The new aggregate finding is skipped here
+            // because its detail is in limitedIngredients.
+            for finding in findings where finding.ruleID == KnowledgeLimitation.knowledgeRuleID {
+                for id in finding.ingredientIDs {
+                    let name = finding.ingredientIDs.count == 1 ? (finding.originalText ?? finding.ingredientLabel) : id
+                    add(id, name, finding.productIDs, [], "no-knowledge-record")
+                }
+            }
+        }
+        return order.compactMap { byID[$0] }
+    }
+
+    var knowledgeSummary: String? {
+        let count = knowledgeLimitations.count
+        guard count > 0 else { return nil }
+        return "Analysis information is limited for \(count) ingredient\(count == 1 ? "" : "s")."
+    }
+
+    /// Coverage gaps other than limited ingredient information, which the summary already groups.
+    var otherCoverageGaps: [AnalysisFindingPayload] {
+        findings.filter { $0.isCoverageOnly && $0.ruleID != KnowledgeLimitation.knowledgeRuleID }
+    }
+
+    /// "full", "limited" or "minimal". Older saved analyses are derived from their findings and never read as full
+    /// unless they were complete.
+    var assessmentLevel: String {
+        if let level = coverage?.assessmentLevel { return level }
+        if !hasIncompleteAssessment { return "full" }
+        let onlyKnowledgeGaps = otherCoverageGaps.isEmpty && !knowledgeLimitations.isEmpty
+            && (coverage?.unknownIngredientCount ?? 0) == 0 && completeness != .known(.complete)
+        return onlyKnowledgeGaps ? "limited" : "minimal"
+    }
+
+    /// The overall heading when nothing was flagged. Describes what the analysis achieved.
+    var limitedHeading: String {
+        assessmentLevel == "limited" ? Self.limitedTitle : Self.incompleteTitle
+    }
+
+    static let limitedTitle = "Routine checked with some limitations"
+
+    fileprivate static func uniqueValues(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        return values.filter { seen.insert($0).inserted }
+    }
+}
+
+extension AnalysisFindingPayload {
+    var isCoverageOnly: Bool {
+        !isSupported && (categoryID == "coverage-gap" || ruleID.hasPrefix("coverage."))
+    }
+
+    /// Title for a finding that is a gap in the check rather than a result. Never "Unknown ingredient" for an
+    /// identified one.
+    var coverageTitle: String {
+        if ruleID == KnowledgeLimitation.knowledgeRuleID { return "Limited analysis information" }
+        switch reasonCode ?? reason {
+        case "normalization-unknown", "normalization-uncertain", "canonical-name-not-found", "canonical-name-ambiguous":
+            return "Ingredient not identified"
+        case "partial-list", "unavailable-list", "empty-ingredient-list":
+            return "Ingredient list incomplete"
+        case "allergy-status-unknown", "allergy-id-not-in-canonical-records":
+            return "Allergy information needed"
+        default:
+            return "Not fully assessed"
+        }
     }
 }
 
@@ -500,7 +697,7 @@ struct BackendAnalysisAPI {
 
         let result = try decoder.decode(AnalysisResponsePayload.self, from: analysisData)
         guard result.contractVersion == 1,
-              result.activeCatalogVersion == aliasCatalog.version else {
+              result.activeCatalogVersion == aliasCatalog.version || result.ingredientVerification != nil else {
             throw BackendAnalysisAPIError.catalogVersionMismatch(
                 expected: aliasCatalog.version,
                 received: result.activeCatalogVersion
@@ -542,8 +739,10 @@ struct BackendAnalysisAPI {
     func baseURL() throws -> URL {
         let configured = Bundle.main.object(forInfoDictionaryKey: "AesthelityAPIBaseURL") as? String
             ?? "http://127.0.0.1:8765"
-        guard let url = URL(string: configured), url.scheme == "http",
-              ["127.0.0.1", "localhost", "[::1]"].contains(url.host ?? ""),
+        guard let url = URL(string: configured),
+              url.scheme == "https" || (url.scheme == "http"
+                  && ["127.0.0.1", "localhost", "[::1]"].contains(url.host ?? "")),
+              url.host != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
             throw BackendAnalysisAPIError.badURL
         }

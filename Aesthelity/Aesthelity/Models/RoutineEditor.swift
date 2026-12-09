@@ -12,7 +12,7 @@ public struct RoutineProductSnapshot: Equatable, Codable {
     public let brand: String?
     public let ingredientNames: [String]
     public let listStatus: String
-    let normalizedIngredients: [NormalizedIngredient]
+    var normalizedIngredients: [NormalizedIngredient]
     let category: DemoProductCategory?
     let isFictional: Bool?
 
@@ -25,6 +25,17 @@ public struct RoutineProductSnapshot: Equatable, Codable {
         ingredientNames = product.ingredients
         listStatus = product.ingredientListStatus.rawValue
         normalizedIngredients = []
+    }
+
+    init(detail product: ProductDetailItem) {
+        reference = product.catalogId.map { .catalog($0) } ?? .manual(product.id)
+        name = product.title
+        brand = product.brand
+        ingredientNames = product.ingredients
+        listStatus = product.ingredientListStatus.rawValue
+        normalizedIngredients = []
+        category = DemoProductCategory(rawValue: product.category == .spf ? "sunscreen" : product.category.rawValue.lowercased())
+        isFictional = nil
     }
 
     init(_ product: ManualProduct) {
@@ -68,6 +79,14 @@ public struct RoutineProductSnapshot: Equatable, Codable {
 
 enum RoutineEditor {
     static let maximumSteps = 8
+
+    static func draft(_ routine: RoutineRecord, name: String, period: RoutinePeriod, steps: [RoutineStepItem]) -> RoutineRecord {
+        var result = routine
+        result.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.period = period
+        result.steps = numbered(steps)
+        return result
+    }
 
     static func validationErrors(name: String, steps: [RoutineStepItem]) -> [String] {
         var errors: [String] = []

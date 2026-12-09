@@ -245,6 +245,26 @@ struct SignOutDataTests {
         (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 
+    @Test func oversizedAnalysisBackupHasActionableErrorAndKeepsLocalCopy() async throws {
+        try await withDirectory { directory in
+            let routineID = UUID()
+            let saved = try analysis(for: routineID)
+            let store = AnalysisStore(directory: directory)
+            try store.save(saved)
+            let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
+                                         token: { "valid-token" }, transport: { request in
+                reply(request, Data(#"{"error":{"code":"RECORD_TOO_LARGE","message":"Too large"}}"#.utf8), status: 413)
+            })
+            do {
+                try await api.save(saved, kind: "analyses", id: routineID.uuidString)
+                Issue.record("Expected oversized backup to fail")
+            } catch {
+                #expect(error as? APIClientError == .recordTooLarge)
+            }
+            #expect(store.load(routineID: routineID)?.routineID == routineID)
+        }
+    }
+
     @Test func saveAllSavesTheProfileAndTheRoutinesToTheAccount() async throws {
         let profile = SkinProfile(skinType: .oily, concerns: [.acneProne], setupStatus: .completed)
         let routine = RoutineRecord(name: "Morning", period: .am)
@@ -486,6 +506,7 @@ struct SignOutDataTests {
         try await withDirectory { directory in
             let profileStore = SkinProfileStore(fileURL: directory.appendingPathComponent("profile.json"))
             let routineStore = RoutineStore(fileURL: directory.appendingPathComponent("routines.json"))
+            try profileStore.save(.skipped)
             let saved = SkinProfile(skinType: .dry, concerns: [.barrierRepair], setupStatus: .completed)
             let document = RoutineStorageDocument(routines: [RoutineRecord(name: "Morning", period: .am)])
             let api = try restoreAPI(profile: saved, document: document, calls: { _ in })
@@ -495,6 +516,29 @@ struct SignOutDataTests {
             #expect(restored)
             #expect(profileStore.profile == saved)
             #expect(routineStore.routines.map(\.name) == ["Morning"])
+        }
+    }
+
+    @Test func automaticRestoreKeepsAProfileThatWasExplicitlyClearedOnThisPhone() async throws {
+        try await withDirectory { directory in
+            let profileStore = SkinProfileStore(fileURL: directory.appendingPathComponent("profile.json"))
+            let routineStore = RoutineStore(fileURL: directory.appendingPathComponent("routines.json"))
+            try profileStore.save(.skipped)
+            let suite = "SignOutDataTests.profile-cleared.\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suite)!
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let status = AccountBackupStatus(defaults: defaults)
+            status.markProfileClearedOnPhone(for: "alice")
+            var requested: [String] = []
+            let api = try restoreAPI(
+                profile: SkinProfile(skinType: .dry, concerns: [.barrierRepair], setupStatus: .completed),
+                document: RoutineStorageDocument(routines: []),
+                calls: { requested.append($0) })
+
+            await AccountBackup.restoreIfLocalIsEmpty(profile: profileStore, routines: routineStore, using: api, status: status)
+
+            #expect(profileStore.profile == .skipped)
+            #expect(!requested.contains(where: { $0.hasSuffix("/profile/skinProfile") }))
         }
     }
 

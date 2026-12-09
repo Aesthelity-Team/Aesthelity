@@ -43,6 +43,7 @@ from Backend.agent.matching import RISKY_NAME, _finalize, _is_risky, _lookup
 from Backend.agent.timeouts import RESEARCH_CALL_SECONDS
 from Backend.agent.verify_product_lists import fetch_page_text, make_post
 from Backend.ingredient_catalog import name_key
+from Backend.agent.evidence import verified_claims, CLAIM_POLICY
 
 COLLECTION = "ingredientKnowledge"
 DEFAULT_MODEL = "claude-haiku-5-5"
@@ -54,9 +55,8 @@ MAX_ACTION_CHARS = 120
 MAX_FINDINGS = 6
 MAX_LABELS = 8
 DEFAULT_MAX_AGE_DAYS = 30
-# Notes written by these older playbook versions are still good. research-v2 only added a short
-# "what to change" line and tighter wording, so v1 notes stay in use instead of being researched again.
-COMPATIBLE_VERSIONS = {"research-v1"}
+# Earlier versions did not bind the literal claim to its canonical ingredient.
+COMPATIBLE_VERSIONS = set()
 DEFAULT_MAX_INGREDIENTS = 6
 DEFAULT_SEARCHES = 3
 DEFAULT_DOMAINS = (
@@ -337,7 +337,7 @@ def _only(values: Any, allowed: tuple[str, ...]) -> list[str]:
     return [v for v in values if isinstance(v, str) and v in allowed] if isinstance(values, list) else []
 
 
-def validate_facts(raw: Mapping[str, Any], seen: set[str], fetch: Fetch) -> list[dict[str, Any]]:
+def validate_facts(raw: Mapping[str, Any], seen: set[str], fetch: Fetch, ingredient_name: str | None = None) -> list[dict[str, Any]]:
     """Keep only well-formed, wording-safe, source-verified facts."""
     candidates = []
     for fact in (raw.get("facts") if isinstance(raw.get("facts"), list) else [])[:MAX_FACTS]:
@@ -386,15 +386,13 @@ def validate_facts(raw: Mapping[str, Any], seen: set[str], fetch: Fetch) -> list
         kept = []
         for source in fact["sources"]:
             page = pages.get(source["url"])
-            if page is None:
-                kept.append({**source, "checked": False})
-            elif _quote_on_page(source["quote"], page):
+            if page is not None and _quote_on_page(source["quote"], page):
                 kept.append({**source, "checked": True})
         if not kept:
             continue
         confidence = fact["confidence"] if any(s["checked"] for s in kept) else "low"
         verified.append({**fact, "sources": kept, "confidence": confidence})
-    return verified
+    return verified_claims(verified, ingredient_name) if ingredient_name else verified
 
 
 def validate_labels(raw: Mapping[str, Any], wanted: set[str], seen: set[str], fetch: Fetch) -> list[dict[str, Any]]:
@@ -546,7 +544,7 @@ class Researcher:
             {"ingredient": name, "alsoKnownAs": aliases[:6], "skinTypes": list(SKIN_TYPES), "concerns": list(CONCERNS)},
             INGREDIENT_TOOL,
         )
-        return validate_facts(raw, seen, _memoized(self.fetch))
+        return validate_facts(raw, seen, _memoized(self.fetch), ingredient_name=name)
 
     def profile_ingredient(self, name: str, aliases: list[str], catalog_names: list[str]) -> dict[str, Any]:
         """Source-backed profile of one ingredient. Raises ResearchError when the run failed."""
@@ -611,6 +609,38 @@ class FirestoreStore:
     def get_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
         return batch_get(self.db, COLLECTION, keys)
 
+    def fetch_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """One bounded batch read for analysis knowledge. Raises on failure so the caller does not cache an outage
+        as "missing", and never falls back to one read per document."""
+        if not keys:
+            return {}
+        refs = [self.db.collection(COLLECTION).document(key) for key in keys]
+        return {snapshot.id: snapshot.to_dict() or {} for snapshot in self.db.get_all(refs, timeout=5, retry=None)
+                if snapshot.exists}
+
+    def get_identities(self, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """One bounded cache read for verification; never retry per document."""
+        if not keys:
+            return {}
+        try:
+            refs = [self.db.collection(COLLECTION).document(key) for key in keys]
+            return {snapshot.id: snapshot.to_dict() for snapshot in self.db.get_all(refs, timeout=2, retry=None)
+                    if snapshot.exists}
+        except Exception:
+            return {}
+
+    def put_identities(self, docs: dict[str, dict[str, Any]]) -> None:
+        """One bounded batch write of validated identity metadata, not aliases."""
+        if not docs:
+            return
+        try:
+            batch = self.db.batch()
+            for key, doc in docs.items():
+                batch.set(self.db.collection(COLLECTION).document(key), doc)
+            batch.commit(timeout=2, retry=None)
+        except Exception:
+            return
+
     def put(self, key: str, doc: dict[str, Any]) -> None:
         try:
             self.db.collection(COLLECTION).document(key).set(doc)  # replaces any older note
@@ -645,13 +675,17 @@ def routine_ingredients(
     for product in products:
         product_id = product["productID"]
         for row in product.get("ingredients", []):
-            text = row.get("originalText")
+            if row.get("status") == "excluded":
+                continue
+            text = row.get("originalText") or row.get("original_text")
             if not isinstance(text, str) or not text.strip():
                 continue
-            kind, ids, _ = _lookup(reference, text) if reference is not None else ("unknown", [], None)
-            record = reference.records.get(ids[0]) if kind == "resolved" and len(ids) == 1 else None
+            verified_id = row.get("ingredientID") if row.get("status") == "matched" else None
+            kind, ids, _ = _lookup(reference, text) if reference is not None and "status" not in row else ("unknown", [], None)
+            record = reference.records.get(verified_id) if verified_id and reference is not None else (
+                reference.records.get(ids[0]) if reference is not None and kind == "resolved" and len(ids) == 1 else None)
             if record is not None:
-                key, name = "ref-" + record["id"], str(record.get("name") or text)
+                key, name = "ref-" + record["id"], str(record.get("canonicalName") or record.get("name") or text)
                 classes = set(record.get("classes", []))
                 notable = (_is_risky(record, text) or bool(classes & (ACTIVE_CLASSES | {"fragrance", "fragrance-allergen"}))
                            or name_key(name) in allergen_keys)
@@ -660,7 +694,8 @@ def routine_ingredients(
             if not name_key(text):
                 continue
             entry = found.setdefault(key, {"key": key, "name": name, "aliases": [], "products": set(),
-                                           "classes": classes, "notable": notable, "resolved": record is not None})
+                                           "classes": classes, "notable": notable, "resolved": record is not None,
+                                           "ingredientID": record["id"] if record else None})
             entry["products"].add(product_id)
             if text.strip() not in entry["aliases"] and len(entry["aliases"]) < 8:
                 entry["aliases"].append(text.strip())
@@ -671,70 +706,247 @@ def _priority(entry: Mapping[str, Any]) -> tuple[int, str]:
     return (0 if entry["classes"] & ACTIVE_CLASSES else 1, entry["name"])
 
 
+def empty_retry_age() -> timedelta:
+    """How long a research run that verified nothing is remembered in this process before it may be retried.
+    Kept in memory only: an empty result adds no reusable knowledge, so it is never written."""
+    return timedelta(hours=_int_env("AESTHELITY_RESEARCH_EMPTY_RETRY_HOURS", 6, 1, 24 * 30))
+
+
+class KnowledgeCache:
+    """Process-wide, versioned read-through cache for `ref-<ingredientID>` knowledge documents.
+
+    Key: (research playbook version, library key). Scope: one backend process, shared by all requests.
+    - A found document is kept `found_ttl` seconds (AESTHELITY_KNOWLEDGE_CACHE_SECONDS, default 600). Whether it is
+      still fresh enough to use is decided on every use by its own `researchedAt`, so this TTL only bounds how long
+      another instance's newer write can go unseen.
+    - A missing document is kept `missing_ttl` seconds (default 120), so one absent document is not fetched again on
+      every request, but a document written elsewhere shows up soon.
+    - A research run that verified nothing is remembered for `empty_retry_age()` and never persisted.
+    - A failed read is never cached: an outage is not proof that no knowledge exists.
+    - A failed research provider is skipped for `provider_backoff` seconds (default 60), then tried again.
+    - A process restart empties everything; the next request rereads only what it needs.
+    Concurrent requests that need the same uncached research share one in-flight run, and only that run writes.
+    """
+
+    def __init__(self, *, found_ttl: float | None = None, missing_ttl: float = 120.0, provider_backoff: float = 60.0,
+                 clock: Callable[[], float] | None = None):
+        import threading
+        import time
+
+        self.found_ttl = float(_int_env("AESTHELITY_KNOWLEDGE_CACHE_SECONDS", 600, 0, 86_400)) if found_ttl is None else found_ttl
+        self.missing_ttl, self.provider_backoff = missing_ttl, provider_backoff
+        self.clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._entries: dict[tuple[str, str], tuple[float, str, Any]] = {}
+        self._inflight: dict[tuple[str, str], Any] = {}
+        self._provider_down_until = 0.0
+        self.counters = {"documentReads": 0, "readBatches": 0, "writes": 0, "researchCalls": 0, "coalesced": 0}
+
+    def _get(self, version: str, key: str) -> tuple[str, Any] | None:
+        entry = self._entries.get((version, key))
+        if entry is None:
+            return None
+        if entry[0] <= self.clock():
+            self._entries.pop((version, key), None)
+            return None
+        return entry[1], copy.deepcopy(entry[2])
+
+    def lookup(self, store: Any, version: str, keys: list[str]) -> tuple[dict[str, tuple[str, Any]], bool]:
+        """{key: (kind, doc)} for kind in found/missing/empty, and whether every needed read succeeded.
+        Only cache misses are read, once, in one bounded batch."""
+        out: dict[str, tuple[str, Any]] = {}
+        misses = []
+        with self._lock:
+            for key in dict.fromkeys(keys):
+                hit = self._get(version, key)
+                if hit is None:
+                    misses.append(key)
+                else:
+                    out[key] = hit
+        if not misses or store is None:
+            return out, True
+        try:
+            fetch = getattr(store, "fetch_many", None) or store.get_many
+            docs = fetch(misses)
+        except Exception:
+            return out, False
+        now = self.clock()
+        with self._lock:
+            self.counters["documentReads"] += len(misses)  # Firestore bills each requested document, found or not
+            self.counters["readBatches"] += 1
+            for key in misses:
+                doc = docs.get(key)
+                if doc is None:
+                    self._entries[(version, key)] = (now + self.missing_ttl, "missing", None)
+                    out[key] = ("missing", None)
+                else:
+                    self._entries[(version, key)] = (now + self.found_ttl, "found", copy.deepcopy(doc))
+                    out[key] = ("found", doc)
+        return out, True
+
+    def remember_empty(self, version: str, key: str, age: timedelta) -> None:
+        with self._lock:
+            self._entries[(version, key)] = (self.clock() + age.total_seconds(), "empty", None)
+
+    def put(self, store: Any, version: str, key: str, doc: dict[str, Any]) -> None:
+        if store is not None:
+            store.put(key, doc)
+            with self._lock:
+                self.counters["writes"] += 1
+        with self._lock:
+            self._entries[(version, key)] = (self.clock() + self.found_ttl, "found", copy.deepcopy(doc))
+
+    def provider_down(self) -> bool:
+        return self.clock() < self._provider_down_until
+
+    def mark_provider_down(self) -> None:
+        with self._lock:
+            self._provider_down_until = self.clock() + self.provider_backoff
+
+    def run_once(self, version: str, key: str, work: Callable[[], Any], *, timeout: float) -> tuple[Any, bool]:
+        """(result, leader). The first caller runs `work`; concurrent callers for the same key wait for that result
+        instead of starting their own. Only the leader may write what it produced."""
+        from concurrent.futures import Future
+
+        with self._lock:
+            future = self._inflight.get((version, key))
+            leader = future is None
+            if leader:
+                future = Future()
+                self._inflight[(version, key)] = future
+                self.counters["researchCalls"] += 1
+            else:
+                self.counters["coalesced"] += 1
+        if not leader:
+            try:
+                return future.result(timeout=timeout), False
+            except Exception:
+                return None, False
+        try:
+            result = work()
+            future.set_result(result)
+            return result, True
+        except BaseException as error:
+            future.set_exception(error)
+            raise
+        finally:
+            with self._lock:
+                self._inflight.pop((version, key), None)
+
+
 class Knowledge:
-    """Library lookups plus research for what is missing or old."""
+    """Library lookups plus research for what is missing or old.
 
-    def __init__(self, store: Any, researcher: Any, *, now: Callable[[], datetime] = _now):
+    Lookup order for each unique ingredient: this request's results, the process cache, then one batched read of
+    the remaining cache misses, then (only where still missing, allowed and within budget) research by canonical
+    identity. Identity is never re-resolved here.
+    """
+
+    def __init__(self, store: Any, researcher: Any, *, now: Callable[[], datetime] = _now,
+                 cache: KnowledgeCache | None = None):
         self.store, self.researcher, self.now = store, researcher, now
+        self.cache = cache if cache is not None else KnowledgeCache()
 
-    def facts_for(
-        self, routine: Mapping[str, Mapping[str, Any]], *, limit: int | None = None
-    ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, int]]:
-        """(facts by ingredient key, stats). stats: reused, researched, failed, skipped.
+    def facts_for(self, routine, *, limit=None, required_kinds=None):
+        """Bounded reuse/research of verified subject-specific claims only.
 
-        `limit` is how many ingredients may be researched in this call (default: the
-        per-analysis setting). The seeding script passes a larger one.
+        Expired, unrelated, unchecked and empty evidence cannot close coverage. Only validated, changed claims are
+        written, once per ingredient. `stats["states"]` gives each looked-up key's knowledge state:
+        available, limited (looked up/researched, nothing usable for the needed checks), not-researched, or
+        unavailable (a provider or the library read failed).
         """
         version = playbook.load("research").version
-        wanted = sorted((e for e in routine.values() if e["notable"] and e["resolved"]), key=_priority)
-        stats = {"reused": 0, "researched": 0, "failed": 0, "skipped": 0, "stale": 0}
-        docs = self.store.get_many([e["key"] for e in wanted]) if self.store is not None else {}
-        facts: dict[str, list[dict[str, Any]]] = {}
-        todo: list[Mapping[str, Any]] = []
+        required_kinds = required_kinds or {}
+        eligible = sorted((entry for entry in routine.values() if entry["resolved"] and
+                           (entry["notable"] or entry.get("neededChecks"))), key=_priority)
+        wanted = eligible[:24]  # bounded keyed cache reads, never a collection scan
+        states: dict[str, str] = {entry["key"]: "not-researched" for entry in eligible[24:]}
+        stats = {"reused": 0, "researched": 0, "failed": 0, "skipped": len(eligible) - len(wanted),
+                 "stale": 0, "unverified": 0, "states": states}
+        docs, read_ok = self.cache.lookup(self.store, version, [entry["key"] for entry in wanted])
         now = self.now()
+        facts, todo = {}, []
         for entry in wanted:
-            doc = docs.get(entry["key"])
-            if _fresh(doc, version, now):
-                facts[entry["key"]] = doc.get("facts", [])
-                stats["reused"] += 1
-            else:
-                todo.append(entry)
-        limit = max_ingredients_per_analysis() if limit is None else limit
-        for entry in todo[limit:]:
-            old = docs.get(entry["key"])
-            if old and old.get("facts") is not None:
-                facts[entry["key"]] = old["facts"]  # an older note is better than none, and it is not a gap
-                stats["stale"] += 1
-            else:
-                stats["skipped"] += 1
-        todo = todo[:limit]
-
-        def work(entry: Mapping[str, Any]) -> tuple[Mapping[str, Any], list[dict[str, Any]] | None]:
-            try:
-                return entry, self.researcher.research_ingredient(entry["name"], entry["aliases"])
-            except Exception:
-                return entry, None
-
-        if todo and self.researcher is not None:
-            with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
-                outcomes = list(pool.map(work, todo))
-        else:
-            outcomes = [(entry, None) for entry in todo]
-        for entry, new_facts in outcomes:
-            if new_facts is None:
+            key = entry["key"]
+            kind, doc = docs.get(key, ("missing", None))
+            needed = required_kinds.get(key, set())
+            if kind == "empty":  # researched recently in this process; nothing verified
+                states[key] = "limited"
+                continue
+            current = verified_claims(doc.get("facts", []), entry["name"]) if kind == "found" and _fresh(doc, version, now) else []
+            if current:
+                facts[key] = current
+            if kind == "found" and _fresh(doc, version, now):
+                # Research is per ingredient, not per check: a fresh run is not repeated just because it lacks a
+                # claim kind. That kind stays limited until the document ages out.
+                if current and needed.issubset({fact["kind"] for fact in current}):
+                    stats["reused"] += 1
+                    states[key] = "available"
+                else:
+                    states[key] = "limited" if current or needed else "available"
+                    if current:
+                        stats["reused"] += 1
+                continue
+            if not read_ok and key not in docs:
+                states[key] = "unavailable"  # never research blind while the library cannot be read
                 stats["failed"] += 1
-                old = docs.get(entry["key"])
-                if old:  # a note that is old is better than none
-                    facts[entry["key"]] = old.get("facts", [])
+                continue
+            todo.append(entry)
+        limit = max_ingredients_per_analysis() if limit is None else max(0, limit)
+        stats["skipped"] += max(0, len(todo) - limit)
+        for entry in todo[limit:]:
+            states[entry["key"]] = "not-researched"
+        todo = todo[:limit]
+        if not todo:
+            return facts, stats
+        if self.researcher is None:
+            for entry in todo:
+                states[entry["key"]] = "not-researched"
+            return facts, stats
+
+        def research(entry):
+            if self.cache.provider_down():
+                raise ResearchError("unavailable", "provider backoff")
+            return self.researcher.research_ingredient(entry["name"], entry["aliases"])
+
+        def work(entry):
+            try:
+                raw, leader = self.cache.run_once(version, entry["key"], lambda: research(entry),
+                                                  timeout=RESEARCH_CALL_SECONDS)
+                return entry, raw, leader
+            except Exception:
+                self.cache.mark_provider_down()  # do not keep calling a failing provider in this or the next request
+                return entry, None, True
+
+        with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
+            outcomes = list(pool.map(work, todo))
+        for entry, raw, leader in outcomes:
+            key = entry["key"]
+            if raw is None:
+                stats["failed"] += 1
+                states[key] = "unavailable"
+                continue
+            checked = verified_claims(raw, entry["name"])
+            needed = required_kinds.get(key, set())
+            if not checked:
+                stats["unverified"] += 1
+                states[key] = "limited"
+                if leader:
+                    self.cache.remember_empty(version, key, empty_retry_age())
                 continue
             stats["researched"] += 1
-            facts[entry["key"]] = new_facts
-            if self.store is not None:
-                self.store.put(entry["key"], {
-                    "key": entry["key"], "name": entry["name"], "aliases": entry["aliases"],
-                    "version": version, "researchedAt": self.now().isoformat(timespec="seconds"),
-                    "facts": new_facts,
-                })
+            facts[key] = checked
+            states[key] = "available" if needed.issubset({fact["kind"] for fact in checked}) else "limited"
+            if not leader:
+                continue  # the run that produced this result already wrote it
+            # Write only validated, reusable claims. The prior document is the one already read above (no extra
+            # read-before-write); since it was stale or missing, the refreshed researchedAt must be stored even when
+            # the claims are unchanged, or every later request would research again.
+            self.cache.put(self.store, version, key, {
+                "key": key, "name": entry["name"], "aliases": entry["aliases"],
+                "ingredientID": entry.get("ingredientID"), "version": version, "claimPolicy": CLAIM_POLICY,
+                "provenance": "ai-research-source-verified",  # never marked as internally reviewed
+                "researchedAt": self.now().isoformat(timespec="seconds"), "facts": checked})
         return facts, stats
 
     def identify(self, labels: list[str]) -> tuple[list[dict[str, Any]], bool]:
@@ -808,6 +1020,8 @@ def select_notes(
         note["action"] = fact.get("action", "")
         note["productIDs"] = sorted(product_ids)
         note["ingredients"] = ingredients
+        note["ingredientIDs"] = [entry["ingredientID"] for entry in routine.values()
+                                 if entry.get("ingredientID") and entry["name"] in ingredients]
         old = chosen.get(identity)
         if old is None or _SEVERITY_RANK[note["severity"]] < _SEVERITY_RANK[old["severity"]]:
             chosen[identity] = note
@@ -816,7 +1030,7 @@ def select_notes(
         entry = routine.get(key)
         if entry is None:
             continue
-        for fact in entry_facts:
+        for fact in verified_claims(entry_facts, entry["name"]):
             if fact.get("emphasis") != "caution":
                 continue  # general information never changes the result
             if fact["kind"] == "interaction":
@@ -831,6 +1045,8 @@ def select_notes(
                     if len(together) < 2:
                         continue  # both are in one product, which was made to work that way
                     add(("pair", frozenset((key, other_key))), fact, together, [entry["name"], other["name"]])
+            elif fact["kind"] == "ingredient-note":
+                add(("ingredient", key, fact["text"]), fact, set(entry["products"]), [entry["name"]])
             elif fact["kind"] == "skin-fit":
                 types, wanted = fact.get("skinTypes", []), {name_key(c) for c in fact.get("concerns", [])}
                 if (skin_type and skin_type in types) or (concerns & wanted):
@@ -867,7 +1083,7 @@ def _finding_from_note(note: Mapping[str, Any], today: str) -> dict[str, Any]:
         "categoryID": "ai-research",
         "severity": note.get("severity", "low"),
         "productIDs": list(note.get("productIDs", [])),
-        "ingredientIDs": [],
+        "ingredientIDs": list(note.get("ingredientIDs", [])),
         "explanation": f"{note['title']}. {note['text']}",
         "reason": note["title"],
         "action": note.get("action", ""),
@@ -936,6 +1152,16 @@ def apply_research(
     stats = research.get("stats") or {}
     coverage["researchReusedCount"] = stats.get("reused", 0)
     coverage["researchNewCount"] = stats.get("researched", 0)
+    if stats.get("unverified", 0) > 0:
+        coverage["researchUnverifiedCount"] = stats["unverified"]
+    if stats.get("skipped", 0) > 0:
+        coverage["researchSkippedCount"] = stats["skipped"]
+        # Budget reached: the analysis is still complete and usable; these ingredients stay open knowledge gaps
+        # (they are not counted as "no concern") and are picked up by a later explicit analysis.
+        coverage.setdefault("limitations", []).append(
+            f"Supporting information was gathered for part of the routine; {stats['skipped']} "
+            "ingredient(s) were not looked up this time."
+        )
     if resolved_rows:
         coverage["researchIdentified"] = resolved_rows
         coverage["unknownIngredientCount"] = max(0, int(coverage.get("unknownIngredientCount", 0)) - len(resolved_rows))

@@ -52,4 +52,19 @@ struct AccountBackupStatus {
         guard let userId else { return }
         defaults.removeObject(forKey: erasedKey(for: userId))
     }
+
+    // MARK: Profile cleared on this phone
+
+    private func clearedProfileKey(for userId: String) -> String { "accountBackup.profileClearedOnPhone.v1.\(userId)" }
+
+    func markProfileClearedOnPhone(for userId: String?) {
+        guard let userId else { return }
+        defaults.set(true, forKey: clearedProfileKey(for: userId))
+    }
+
+    func profileClearedOnPhone(for userId: String?) -> Bool {
+        guard let userId else { return false }
+        return defaults.bool(forKey: clearedProfileKey(for: userId))
+    }
+
 }

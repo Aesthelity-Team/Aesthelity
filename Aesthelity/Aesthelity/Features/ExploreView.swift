@@ -38,11 +38,17 @@ public struct GuideCardView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(hex: "#A3B18A"))
                     .frame(width: 48, height: 48)
+                    .overlay {
+                        Image(systemName: "doc.text")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Constants.semanticInkAccent)
+                            .accessibilityHidden(true)
+                    }
                 
                 // Title & Read metadata
                 VStack(alignment: .leading, spacing: 4) {
                     Text(guide.title)
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold)
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
@@ -51,7 +57,7 @@ public struct GuideCardView: View {
                         .font(.caption)
                         .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
                     Text(guide.source)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
                         .fixedSize(horizontal: false, vertical: true)
                     Label("Read more on AAD", systemImage: "arrow.up.right.square")
@@ -75,7 +81,8 @@ public struct GuideCardView: View {
                 )
             )
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Constants.semanticLineHairline, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("explore-guide-\(guide.id.uuidString)")
@@ -95,15 +102,20 @@ public struct ExploreView: View {
     // Search & Filter State
     @State public var searchText: String
     @State public var selectedScope: ExploreSearchScope
+    @State private var showsMoreCatalogProducts = false
     @State public var selectedArticleDetail: ArticleDetailItem?
     @State public var selectedGuide: GuideItem?
     @State public var selectedProductDetail: ProductDetailItem?
+    @State public var selectedCatalogCategory: DemoProductCategory?
+    @State private var productForRoutineSheet: DemoProduct?
+    @State private var routineToastMessage: String?
+    @State private var didRequestInitialCatalogLoad = false
     
     // Guide and Catalog Sources
     @StateObject private var guideStore = ExploreGuideStore(
         cacheURL: ProductCatalogStore.usesBundledCatalogForTests ? nil : ExploreGuideStore.defaultCacheURL
     )
-    @StateObject private var productCatalog = ProductCatalogStore()
+    @StateObject private var productCatalog = ProductCatalogStore.shared
     private let suppliedCatalogProducts: [DemoProduct]?
     private let loadsLiveCatalog: Bool
 
@@ -115,7 +127,6 @@ public struct ExploreView: View {
     private let mutedInk = Color(red: 0.44, green: 0.31, blue: 0.22)
     private let accentInk = Color(red: 0.31, green: 0.34, blue: 0.56)
     private let lilacBorder = Color(red: 0.49, green: 0.51, blue: 0.74)
-    private let peachCardColor = Color(red: 1.00, green: 0.84, blue: 0.73)
     private let hairlineColor = Color(red: 0.85, green: 0.81, blue: 0.94)
     
     // Quick suggestion topics
@@ -129,6 +140,7 @@ public struct ExploreView: View {
         selectedArticleDetail: ArticleDetailItem? = nil,
         selectedGuide: GuideItem? = nil,
         selectedProductDetail: ProductDetailItem? = nil,
+        selectedCatalogCategory: DemoProductCategory? = nil,
         onSelectTab: ((Int) -> Void)? = nil,
         catalogProducts: [DemoProduct]? = nil
     ) {
@@ -139,6 +151,7 @@ public struct ExploreView: View {
         self._selectedArticleDetail = State(initialValue: selectedArticleDetail)
         self._selectedGuide = State(initialValue: selectedGuide)
         self._selectedProductDetail = State(initialValue: selectedProductDetail)
+        self._selectedCatalogCategory = State(initialValue: selectedCatalogCategory)
         self.onSelectTab = onSelectTab
         self.suppliedCatalogProducts = catalogProducts
         self.loadsLiveCatalog = catalogProducts == nil && !ProductCatalogStore.usesBundledCatalogForTests
@@ -159,8 +172,18 @@ public struct ExploreView: View {
         ExploreGuideCatalog.search(guides, query: searchText)
     }
     
+    /// Catalog matches for the current query and category chip, verified products first.
+    /// Local filtering only: typing, scope and category changes never fetch.
+    var catalogMatches: [DemoProduct] {
+        ProductCatalogSearch.filter(availableCatalogProducts, query: searchText, category: selectedCatalogCategory)
+    }
+
     public var filteredProducts: [ProductDetailItem] {
-        ProductCatalogSearch.details(availableCatalogProducts, query: searchText)
+        catalogMatches.map(ProductDetailItem.init(demoProduct:))
+    }
+
+    private var showsCatalogResults: Bool {
+        CatalogPresentation.showsCatalogResults(scope: selectedScope, query: searchText)
     }
 
     private var availableCatalogProducts: [DemoProduct] {
@@ -246,7 +269,7 @@ public struct ExploreView: View {
                                 quickTopicsSection
                                 if !guides.isEmpty { featuredGuideCard }
                             }
-                            guideCardsList
+                            if guides.count > 1 { guideCardsList }
                         } else {
                             if (selectedScope == .all || selectedScope == .products)
                                 && (productCatalog.isLoading || productCatalog.message != nil) {
@@ -256,27 +279,50 @@ public struct ExploreView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 20)
+                    .padding(.top, 16)
                     .padding(.bottom, showsTabBar ? 24 : 36)
                     .frame(width: viewport.size.width, alignment: .leading)
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                 .accessibilityIdentifier("explore-scroll")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) {
+                    if let toast = routineToastMessage {
+                        CatalogRoutineToast(message: toast)
+                            .padding(.bottom, 16)
+                            .accessibilityIdentifier("explore-routine-toast")
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: routineToastMessage)
             
                 // Bottom Tab Bar
                 if showsTabBar {
                     exploreTabBar
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
                 }
             }
             .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Constants.semanticSurfaceCanvas)
+        .background(Constants.semanticSurfaceBase)
         .task {
+            // Returning from a product detail rebuilds this screen; only the first
+            // appearance asks the shared store (which also applies its own cache).
+            let loadProducts = !didRequestInitialCatalogLoad
+            didRequestInitialCatalogLoad = true
             async let articles: Void = refreshArticles()
-            async let products: Void = refreshProducts()
-            _ = await (articles, products)
+            if loadProducts { await refreshProducts() }
+            await articles
+        }
+        .sheet(item: $productForRoutineSheet) { product in
+            CatalogAddToRoutineSheet(product: product) { period in
+                routineToastMessage = CatalogPresentation.addToRoutine(product, period: period, handler: nil)
+                productForRoutineSheet = nil
+                Task {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    routineToastMessage = nil
+                }
+            }
         }
         .refreshable {
             async let articles: Void = refreshArticles(force: true)
@@ -297,8 +343,8 @@ public struct ExploreView: View {
     }
 
     private func refreshProducts(force: Bool = false) async {
-        guard loadsLiveCatalog, force || productCatalog.products == nil else { return }
-        await productCatalog.load()
+        guard loadsLiveCatalog else { return }
+        await productCatalog.load(force: force)
     }
 
     private var productCatalogStatus: some View {
@@ -336,13 +382,11 @@ public struct ExploreView: View {
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Explore")
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
+            PrimaryTabTitle(title: "Explore")
             
             Text("Learn skincare science and routine basics.")
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.30))
+                .scaledFont(size: 15, weight: .regular)
+                .foregroundStyle(Constants.semanticInkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -355,7 +399,7 @@ public struct ExploreView: View {
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             
             TextField("Search guides and products", text: $searchText)
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -396,7 +440,7 @@ public struct ExploreView: View {
                     }
                 }) {
                     Text(scope.rawValue)
-                        .font(.system(size: 13, weight: selectedScope == scope ? .semibold : .medium))
+                        .scaledFont(size: 13, weight: selectedScope == scope ? .semibold : .medium)
                         .foregroundStyle(selectedScope == scope ? Color.white : accentInk)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -422,7 +466,7 @@ public struct ExploreView: View {
     private var quickTopicsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Popular Searches")
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
                 .foregroundStyle(mutedInk)
             
             ExploreTopicLayout(spacing: 8) {
@@ -437,7 +481,7 @@ public struct ExploreView: View {
                                 .font(.system(size: 10))
                                 .foregroundStyle(accentInk)
                             Text(topic)
-                                .font(.system(size: 13, weight: .medium))
+                                .scaledFont(size: 13, weight: .medium)
                                 .foregroundStyle(brandInk)
                         }
                         .padding(.horizontal, 12)
@@ -464,7 +508,7 @@ public struct ExploreView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("FEATURED ARTICLE")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .tracking(0.8)
                         .foregroundStyle(mutedInk)
                     Spacer()
@@ -474,12 +518,12 @@ public struct ExploreView: View {
                 }
                 
                 Text(guides.first?.title ?? "")
-                    .font(.system(size: 22, weight: .bold))
+                    .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(brandInk)
                     .lineSpacing(2)
                 
                 Text(guides.first?.source ?? "")
-                    .font(.system(size: 13, weight: .medium))
+                    .scaledFont(size: 13, weight: .medium)
                     .foregroundStyle(accentInk)
                 Label("Read more on AAD", systemImage: "arrow.up.right.square")
                     .font(.subheadline.weight(.semibold))
@@ -487,9 +531,10 @@ public struct ExploreView: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(peachCardColor)
+            .background(Color(red: 1.00, green: 0.84, blue: 0.73))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 3)
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Constants.semanticLineHairline, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
     }
@@ -498,11 +543,11 @@ public struct ExploreView: View {
     private var guideCardsList: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("AAD Articles")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(brandInk)
             
             VStack(spacing: 12) {
-                ForEach(guides) { guide in
+                ForEach(isSearching || selectedScope != .all ? guides : Array(guides.dropFirst())) { guide in
                     GuideCardView(guide: guide) {
                         openGuide(guide)
                     }
@@ -517,13 +562,13 @@ public struct ExploreView: View {
             // Results Summary
             HStack {
                 Text(isSearching ? "Results for \"\(trimmedQuery)\"" : selectedScope.rawValue)
-                    .font(.system(size: 16, weight: .bold))
+                    .scaledFont(size: 16, weight: .bold)
                     .foregroundStyle(brandInk)
                 
                 Spacer()
                 
                 Text("\(totalResultsCount) found")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(accentInk)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -535,10 +580,15 @@ public struct ExploreView: View {
                     )
             }
             
+            if showsCatalogResults {
+                CatalogCategoryChips(products: availableCatalogProducts, selectedCategory: $selectedCatalogCategory)
+                    .padding(.horizontal, -20)
+            }
+
             if totalResultsCount == 0 {
                 if productCatalog.isLoading && (selectedScope == .all || selectedScope == .products) {
                     Text("Checking the product catalog for matches…")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(AppTheme.Semantic.inkSecondary)
                 } else {
                     emptySearchState
                 }
@@ -546,10 +596,13 @@ public struct ExploreView: View {
                 // Section: Guides
                 if (selectedScope == .all || selectedScope == .guides) && !filteredGuides.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Guides (\(filteredGuides.count))")
-                            .accessibilityIdentifier("explore-guides-heading")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(brandInk)
+                        // The summary row already names a single-scope list; only All needs section headings.
+                        if selectedScope == .all {
+                            Text("Guides (\(filteredGuides.count))")
+                                .accessibilityIdentifier("explore-guides-heading")
+                                .scaledFont(size: 16, weight: .bold)
+                                .foregroundStyle(brandInk)
+                        }
                         
                         ForEach(filteredGuides) { guide in
                             GuideCardView(guide: guide) {
@@ -559,16 +612,27 @@ public struct ExploreView: View {
                     }
                 }
                 
-                // Section: Products
-                if (selectedScope == .all || selectedScope == .products) && !filteredProducts.isEmpty {
+                // Section: Products (shared catalog card)
+                if showsCatalogResults && !catalogMatches.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Products (\(filteredProducts.count))")
-                            .accessibilityIdentifier("explore-products-heading")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(brandInk)
+                        if selectedScope == .all {
+                            Text("Products (\(catalogMatches.count))")
+                                .accessibilityIdentifier("explore-products-heading")
+                                .scaledFont(size: 16, weight: .bold)
+                                .foregroundStyle(brandInk)
+                        }
                         
-                        ForEach(filteredProducts) { product in
-                            productSearchCard(for: product)
+                        let products = catalogMatches
+                        let verified = products.filter(ProductCatalogSearch.isVerified)
+                        if !isSearching, !verified.isEmpty, verified.count < products.count {
+                            ForEach(verified) { product in catalogCard(for: product) }
+                            DisclosureGroup("More products (\(products.count - verified.count))", isExpanded: $showsMoreCatalogProducts) {
+                                ForEach(products.filter { !ProductCatalogSearch.isVerified($0) }) { product in
+                                    catalogCard(for: product)
+                                }
+                            }
+                        } else {
+                            ForEach(products) { product in catalogCard(for: product) }
                         }
                     }
                 }
@@ -586,58 +650,18 @@ public struct ExploreView: View {
         }
     }
     
-    // MARK: - Product Search Card
-    private func productSearchCard(for product: ProductDetailItem) -> some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                selectedProductDetail = product
-            }
-        }) {
-            HStack(spacing: 14) {
-                // Peach rounded square icon
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(peachCardColor)
-                    .frame(width: 44, height: 44)
-                    .overlay(
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 16))
-                            .foregroundStyle(mutedInk)
-                    )
-                
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(product.title)
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(brandInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                    
-                    Text("\(product.brand) · \(product.category.rawValue.capitalized)")
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(accentInk)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(product.routineSnapshot?.provenance ?? "Catalog product")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Text("Ingredients: \(product.ingredientListStatus.rawValue)")
-                        .font(.caption).foregroundStyle(.secondary)
+    // MARK: - Catalog Product Card (shared with the catalog screen)
+    private func catalogCard(for product: DemoProduct) -> some View {
+        CatalogProductCard(
+            product: product,
+            identifier: "explore-product-\(product.id)",
+            onSelect: {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    selectedProductDetail = ProductDetailItem(demoProduct: product)
                 }
-                
-                Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(lilacBorder)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(lilacBorder, lineWidth: 1.2)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("explore-product-\(product.catalogId ?? product.id.uuidString)")
+            },
+            onAddToRoutine: { productForRoutineSheet = product }
+        )
     }
     
     // MARK: - Empty Search State
@@ -648,13 +672,13 @@ public struct ExploreView: View {
                 .foregroundStyle(accentInk.opacity(0.7))
                 .padding(.top, 24)
             
-            Text("No results for \"\(trimmedQuery)\"")
+            Text(isSearching ? "No results for \"\(trimmedQuery)\"" : "No products in this category")
                 .accessibilityIdentifier("explore-empty-results")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(brandInk)
             
             Text("Try searching for SPF, Vitamin C, Niacinamide, Retinol, or Cleanser.")
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
@@ -662,10 +686,11 @@ public struct ExploreView: View {
             Button(action: {
                 withAnimation(.easeInOut(duration: 0.15)) {
                     searchText = ""
+                    selectedCatalogCategory = nil
                 }
             }) {
-                Text("Clear Search")
-                    .font(.system(size: 14, weight: .semibold))
+                Text(selectedCatalogCategory == nil ? "Clear Search" : "Reset Filters")
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -720,7 +745,7 @@ public struct ExploreView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(mutedInk)
                     }
                     .frame(maxWidth: .infinity)
@@ -761,7 +786,7 @@ public struct ExploreView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? accentInk : mutedInk)
                 
                 if isSelected {

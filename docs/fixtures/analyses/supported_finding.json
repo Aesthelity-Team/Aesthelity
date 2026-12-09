@@ -93,9 +93,57 @@
     "status": "complete",
     "unknownIngredientCount": 0,
     "missingReferenceCount": 0,
+    "analysisKnowledgeGapCount": 0,
     "limitations": [
       "Only currently approved reference records were considered."
-    ]
+    ],
+    "checks": {
+      "identity": {
+        "status": "assessed",
+        "requested": true,
+        "scope": "Catalog identity of submitted ingredient rows; packaging is excluded.",
+        "assessedIngredientIDs": [
+          "glycolic-acid",
+          "retinol"
+        ],
+        "unassessedIngredientIDs": []
+      },
+      "recordedAllergens": {
+        "status": "not_applicable",
+        "requested": true,
+        "scope": "Presence of explicitly recorded allergens only; this does not predict other allergies.",
+        "assessedIngredientIDs": [
+          "glycolic-acid",
+          "retinol"
+        ],
+        "unassessedIngredientIDs": []
+      },
+      "interactions": {
+        "status": "assessed",
+        "requested": true,
+        "scope": "Applicable reviewed rules/references and verified source claims only; not all possible interactions.",
+        "assessedIngredientIDs": [
+          "glycolic-acid",
+          "retinol"
+        ],
+        "unassessedIngredientIDs": []
+      },
+      "skinProfile": {
+        "status": "not_applicable",
+        "requested": false,
+        "scope": "Verified claims applicable to the supplied skin profile; no skin conclusion when not assessed.",
+        "assessedIngredientIDs": [],
+        "unassessedIngredientIDs": []
+      }
+    },
+    "identifiedIngredientCount": 2,
+    "unidentifiedRows": [],
+    "limitedIngredients": [],
+    "assessmentLevel": "full",
+    "researchRan": true,
+    "researchedFindingCount": 0,
+    "researchReusedCount": 0,
+    "researchNewCount": 0
   },
   "limitations": [
     "Informational only. This is not a diagnosis or a safety guarantee."

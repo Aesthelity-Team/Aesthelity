@@ -69,7 +69,7 @@ class PersistenceTests(unittest.TestCase):
         self.db = FakeFirestore()
         self.reference = reference_index()
         self.rows = ground_ai_suggestions(
-            ["niacinimide", "Aqua", "isobutyl mystery", "blurred txt", "maybe niacinamide?"],
+            ["niacinimide", "Aqua", "4-Isobutylresorcinol", "blurred txt", "maybe niacinamide?"],
             [
                 ai_row(0, "identified", "Niacinamide"),
                 ai_row(1, "identified", "Water"),
@@ -154,9 +154,9 @@ class PersistenceTests(unittest.TestCase):
         self.assertEqual(confirmed["resolutionStatus"], "identified")
         self.assertNotEqual(unresolved_id, confirmed["id"])
 
-    def test_cosing_only_in_mixed_list_is_partial_coverage(self):
-        mixed = [row for row in self.rows if row["originalText"] in {"Aqua", "isobutyl mystery"}]
-        self.assertEqual(coverage_for_rows(mixed), "partial")
+    def test_cosing_only_in_mixed_list_has_complete_identity_coverage(self):
+        mixed = [row for row in self.rows if row["originalText"] in {"Aqua", "4-Isobutylresorcinol"}]
+        self.assertEqual(coverage_for_rows(mixed), "complete")
         persist_matching_result(
             self.db,
             product_id="p-mix",
@@ -166,7 +166,7 @@ class PersistenceTests(unittest.TestCase):
             owner_uid="user-a",
         )
         product = self.db.docs[("productIngredients", "p-mix")]
-        self.assertEqual(product["coverage"], "partial")
+        self.assertEqual(product["coverage"], "complete")
 
     def test_owner_isolation_for_manual_products(self):
         persist_matching_result(

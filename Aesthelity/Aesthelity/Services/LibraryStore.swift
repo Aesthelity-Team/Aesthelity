@@ -34,8 +34,9 @@ struct LibrarySnapshot: Codable {
             title: name ?? "Saved product", subtitle: subtitle ?? "", brand: brand ?? "",
             category: category == "sunscreen" ? .spf : ProductCategory.allCases.first { $0.rawValue.lowercased() == category?.lowercased() } ?? .serum,
             isSaved: true, productDescription: productDescription, ingredients: ingredients ?? [],
-            ingredientListStatus: ingredientListStatus ?? .unavailable, spf: spf, catalogId: catalogID)
+            ingredientListStatus: ingredientListStatus ?? .unavailable, spf: spf, catalogId: catalogID ?? (sourceType == "catalog" ? id : nil))
         item.savedLibraryID = id
+        item.routineSnapshot = RoutineProductSnapshot(detail: item)
         return item
     }
 }
@@ -87,6 +88,20 @@ final class LibraryStore: ObservableObject {
     }
 
     func reload() async {
+        #if DEBUG
+        // Explicit saved-Library fixtures for offline routine UI journeys, never the full catalog.
+        if ProcessInfo.processInfo.arguments.contains("--rt02-ui-testing"),
+           ProcessInfo.processInfo.arguments.contains("--rt02-library-fixtures"),
+           let catalog = try? DemoCatalog.load() {
+            let savedIDs: Set<String> = ["cleanser_gel", "cleanser_oil", "serum_retinol", "treatment_exfoliant", "mask_partial"]
+            records = catalog.products.filter { savedIDs.contains($0.id) }.map {
+                LibraryRecord(id: $0.id, ownerUID: "ui-fixture", data: LibrarySnapshot(ProductDetailItem(demoProduct: $0)))
+            }
+            hasLoaded = true
+            message = nil
+            return
+        }
+        #endif
         let version = generation
         let revision = UUID()
         loadRevision = revision
@@ -100,6 +115,8 @@ final class LibraryStore: ObservableObject {
             records = loaded
             hasLoaded = true
             message = nil
+            // Reuse this response: no extra fetches, and only persist routines that changed.
+            try RoutineStore.shared.restoreMissingIngredientSnapshots(from: loaded.map(\.detail))
         } catch is CancellationError {} catch {
             guard version == generation, revision == loadRevision else { return }
             message = error.localizedDescription

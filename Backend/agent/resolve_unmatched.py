@@ -284,7 +284,7 @@ def resolve_unmatched_rows(
         text = row.get("originalText")
         # "uncertain" and "ambiguous" rows (an earlier step suggested something but nothing was confirmed) are asked
         # about too: a misspelling such as LINANOOL arrives as uncertain, not unmatched.
-        if row.get("mapping") in {"unmatched", "uncertain", "ambiguous"} and _worth_asking(text):
+        if not row.get("excluded") and row.get("mapping") in {"unmatched", "uncertain", "ambiguous"} and _worth_asking(text):
             wanted.setdefault(text, []).append((product_id, row))
     if not wanted:
         print("AI resolve: no unmatched names to resolve")

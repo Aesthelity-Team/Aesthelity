@@ -67,11 +67,11 @@ public struct ScanSavedView: View {
                     // 1. Header Section
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Sample scan")
-                            .font(.system(size: 28, weight: .bold))
+                            .scaledFont(size: 28, weight: .bold)
                             .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
                         
                         Text("UI preview · \(productTitle) · \(brand)")
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                     }
                     .padding(.top, 4)
@@ -84,11 +84,11 @@ public struct ScanSavedView: View {
                             .padding(.bottom, 2)
                         
                         Text("Not saved")
-                            .font(.system(size: 20, weight: .bold))
+                            .scaledFont(size: 20, weight: .bold)
                             .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
                         
                         Text("This sample did not add \(productTitle)\nto your Library.")
-                            .font(.system(size: 14, weight: .regular))
+                            .scaledFont(size: 14, weight: .regular)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                             .multilineTextAlignment(.center)
                             .lineSpacing(2)
@@ -104,11 +104,11 @@ public struct ScanSavedView: View {
                     // 3. Sample status. Not a compatibility verdict.
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Not analyzed")
-                            .font(.system(size: 16, weight: .bold))
+                            .scaledFont(size: 16, weight: .bold)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         
                         Text("Sample scan only. Not a compatibility result.")
-                            .font(.system(size: 13, weight: .regular))
+                            .scaledFont(size: 13, weight: .regular)
                             .foregroundStyle(Color(red: 0.49, green: 0.51, blue: 0.65))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,7 +146,7 @@ public struct ScanSavedView: View {
                     // 5. Sample list. These rows are not saved products.
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Sample list")
-                            .font(.system(size: 17, weight: .bold))
+                            .scaledFont(size: 17, weight: .bold)
                             .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
                             .padding(.top, 6)
                         
@@ -160,18 +160,18 @@ public struct ScanSavedView: View {
                                 
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(productTitle)
-                                        .font(.system(size: 15, weight: .bold))
+                                        .scaledFont(size: 15, weight: .bold)
                                         .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
                                     
                                     Text("Sample · Not analyzed")
-                                        .font(.system(size: 13, weight: .regular))
+                                        .scaledFont(size: 13, weight: .regular)
                                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.30))
                                 }
                                 
                                 Spacer()
                                 
                                 Text("Preview")
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .scaledFont(size: 12, weight: .semibold)
                                     .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 5)
@@ -197,6 +197,7 @@ public struct ScanSavedView: View {
             // Bottom Tab Bar (if standalone)
             if showsTabBar {
                 scanTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -230,7 +231,7 @@ public struct ScanSavedView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         
                         Capsule()
@@ -275,7 +276,7 @@ public struct ScanSavedView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                 
                 if isSelected {

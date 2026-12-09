@@ -32,9 +32,12 @@ from analysis_engine.ai_analysis import (  # noqa: E402
     PROMPT_VERSION as ANALYSIS_VERSION,
     analyze_normalized_routine,
 )
+from analysis_engine.coverage import refresh_check_coverage
 from analysis_engine.evaluate import _validate_routine  # noqa: E402
 from analysis_engine.product_input import (  # noqa: E402
     _catalog_members,
+    _parse_ingredient_row,
+    ProductInputError,
     load_alias_catalog,
 )
 from Backend.agent.explanations import (
@@ -58,7 +61,7 @@ from Backend.agent.matching import (
     recognized_mode_enabled,
     summary_note,
 )
-from Backend.agent.research import FirestoreStore, Researcher, research_note
+from Backend.agent.research import FirestoreStore, KnowledgeCache, Researcher, research_note
 from Backend.agent.resolve_unmatched import (
     AnthropicResolveProvider,
     ai_resolve_enabled,
@@ -66,7 +69,6 @@ from Backend.agent.resolve_unmatched import (
     apply_ai_resolved,
     describe_unmatched,
     expand_split_rows,
-    resolve_unmatched_rows,
 )
 from Backend.agent.profiles import Profiles, attach_concerns, profiles_enabled
 from Backend.private_data import PrivateDataStore, PrivateDataError
@@ -88,8 +90,12 @@ from Backend.agent.ai_normalization import (  # noqa: E402
     PROMPT_VERSION as AI_PROMPT_VERSION,
     OpenRouterNormalizationProvider,
     catalog_issue_status_rows,
+    catalog_rows_for_texts,
     coverage_for_rows,
     match_ingredients,
+    resolve_rows_with_fallback,
+    verified_proposal,
+    CORRECTION_POLICY_VERSION,
 )
 from Backend.agent.anthropic_provider import (  # noqa: E402
     analysis_provider_from_environment,
@@ -170,6 +176,79 @@ def _camel_product(document_id: str, raw: dict[str, Any]) -> dict[str, Any]:
         "spf": raw["spf"],
         "verifiedOn": raw["verified_on"],
     }
+
+
+def _barcode_key(value: Any) -> str | None:
+    if not isinstance(value, str) or len(value) not in (12, 13, 14):
+        return None
+    if not value.isascii() or not value.isdecimal():
+        return None
+    checksum = sum(int(digit) * (1 if i % 2 == 0 else 3)
+                   for i, digit in enumerate(reversed(value)))
+    if checksum % 10 != 0:
+        return None
+    # Treat EAN-13's leading-zero form as the same UPC-A code printed on pack.
+    return value[1:] if len(value) == 13 and value.startswith("0") else value
+
+
+def _barcode_index(products: Mapping[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    index: dict[str, list[dict[str, Any]]] = {}
+    for product_id, product in products.items():
+        value = product.get("barcode")
+        if value is None and product_id.startswith("obf-"):
+            value = product_id.removeprefix("obf-")
+        if key := _barcode_key(value):
+            index.setdefault(key, []).append(product)
+    return index
+
+
+PRODUCT_CATEGORIES = frozenset({"cleanser", "serum", "treatment", "moisturizer", "sunscreen", "toner", "mist", "mask"})
+
+
+def _load_product_snapshot(path: Path) -> tuple[str, dict[str, dict[str, Any]]]:
+    """Load an explicitly configured, pre-reviewed catalog once, with no database access."""
+    with path.open("rb") as file:
+        data = file.read(5_000_001)
+    if len(data) > 5_000_000:
+        raise ValueError("Catalog snapshot exceeds five megabytes.")
+    payload = json.loads(data)
+    if not isinstance(payload, dict) or payload.get("contractVersion") != 1:
+        raise ValueError("Invalid catalog snapshot contract.")
+    version, rows = payload.get("snapshotVersion"), payload.get("products")
+    if not isinstance(version, str) or not version.strip() or len(version) > 128:
+        raise ValueError("Catalog snapshot must have a version.")
+    if not isinstance(rows, list) or not rows or len(rows) > 2_000:
+        raise ValueError("Catalog snapshot must contain 1–2,000 products.")
+    by_id = {}
+    fields = ("name", "brand", "category", "subtype", "source_url", "source_ref", "verified_on")
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("Invalid catalog snapshot product.")
+        product_id = row.get("id")
+        ingredients, provenance = row.get("ingredients"), row.get("provenance")
+        coverage = row.get("ingredient_list_status")
+        if (not isinstance(product_id, str) or not product_id.strip() or product_id in by_id
+                or "/" in product_id or product_id in {".", ".."}
+                or any(not isinstance(row.get(k), str) or not row[k].strip() for k in fields)
+                or row["category"] not in PRODUCT_CATEGORIES
+                or row.get("is_fictional") is not False
+                or coverage not in ("complete", "partial", "unavailable")
+                or not isinstance(ingredients, list)
+                or (coverage == "unavailable") != (not ingredients)
+                or any(not isinstance(s, str) or not s.strip() for s in ingredients)
+                or not isinstance(provenance, dict)
+                or any(not isinstance(provenance.get(k), str) for k in ("kind", "verification_method", "note"))
+                or not provenance["verification_method"].strip()
+                or (row.get("spf") is not None and type(row["spf"]) is not int)):
+            raise ValueError("Catalog snapshot requires unique, valid, verified real products.")
+        source = urlparse(row["source_url"])
+        if source.scheme != "https" or not source.hostname or source.username or source.password:
+            raise ValueError("Catalog snapshot requires a valid HTTPS source URL.")
+        product = _camel_product(product_id, row)
+        if row.get("barcode") is not None:
+            product["barcode"] = row["barcode"]
+        by_id[product_id] = product
+    return version.strip(), dict(sorted(by_id.items()))
 
 
 def _error_body(code: str, message: str, request_id: str | None = None) -> dict[str, Any]:
@@ -259,11 +338,21 @@ def _profiles(server: Any) -> Profiles | None:
     return profiles
 
 
+def _knowledge_cache(server: Any) -> KnowledgeCache:
+    """One process-wide analysis-knowledge cache, shared by every request this server handles."""
+
+    if getattr(server, "knowledge_cache", None) is None:
+        server.knowledge_cache = KnowledgeCache()
+    return server.knowledge_cache
+
+
 def _agent_team(server: Any) -> AgentTeam:
     return AgentTeam(
         guesser=_best_guess_provider(server),
         researcher=_researcher(server),
         store=_knowledge_store(server),
+        cache=_knowledge_cache(server),
+        background=getattr(server, "background_research", _research_in_background),
     )
 
 
@@ -291,6 +380,8 @@ def _recorded_allergies(allergies: Mapping[str, Any]) -> dict[str, Any]:
 
 def _mark_unresolved(rows: list[dict[str, Any]], reason: str) -> None:
     for row in rows:
+        if row.get("excluded") is True:
+            continue
         row["mapping"] = "unmatched"
         row["status"] = "unknown"
         row["ingredientID"] = None
@@ -330,30 +421,40 @@ def _unverified_analysis_row(
 
 
 def _row_for_stored_mapping(
-    incoming: Mapping[str, Any], resolved: Mapping[str, Any]
+    incoming: Mapping[str, Any], resolved: Mapping[str, Any], catalog=None, reference=None
 ) -> dict[str, Any]:
-    """Keep the stored mapping. Re-resolving the label must not replace it.
-
-    Uncertain, ambiguous, and unmatched rows stay unverified even when the
-    label is a catalog name. A confirmed ID is kept only when the active
-    catalog resolves that same label to the same ID. Any other confirmed ID
-    is flagged and is not analyzed as either identity.
-    """
-
-    text = incoming["original_text"]
-    mapping = incoming["mapping"]
-    if mapping != "confirmed":
-        return _unverified_analysis_row(
-            text,
-            mapping,
-            suggested_id=incoming.get("suggested_id"),
-            candidate_ids=incoming.get("candidate_ids") or (),
-        )
+    """Accept independently verified server identities; retain review holds/conflicts."""
+    text, mapping = incoming["original_text"], incoming["mapping"]
+    if incoming.get("review_required") is True:
+        out = _unverified_analysis_row(text, mapping if mapping != "confirmed" else "unmatched",
+                                      suggested_id=incoming.get("suggested_id"),
+                                      candidate_ids=incoming.get("candidate_ids") or (),
+                                      reason="explicit-identity-review-required")
+        out["reviewRequired"] = True
+        return out
     resolved_id = resolved.get("ingredientID") if resolved.get("mapping") == "confirmed" else None
-    if resolved_id is not None and resolved_id == incoming["ingredient_id"]:
+    if mapping == "confirmed":
+        # A saved AI correction is a proposal again, not a trusted client ID.
+        # Re-run the same catalog/text-support policy to avoid repeating AI.
+        if resolved_id is None and catalog is not None:
+            identity = incoming["ingredient_id"]
+            approved = next((item for item in catalog.get("ingredients", []) if item["id"] == identity), None)
+            record = reference.records.get(identity) if reference is not None else None
+            name = approved["name"] if approved else (record or {}).get("canonicalName")
+            accepted = verified_proposal(text, name, catalog, reference)
+            if accepted is not None and accepted.get("ingredientID") == identity:
+                return catalog_issue_status_rows([accepted])[0]
+        if resolved_id is not None and resolved_id == incoming["ingredient_id"]:
+            return dict(resolved)
+        reason = "conflicting-confirmed-id" if resolved_id is not None else "unconfirmed-ingredient-id"
+        out = _unverified_analysis_row(text, "unmatched", reason=reason)
+        out.update(reviewRequired=True, claimedIngredientID=incoming["ingredient_id"],
+                   serverIngredientID=resolved_id)
+        return out
+    if resolved_id is not None or resolved.get("excluded") is True or resolved.get("mapping") == "ambiguous":
         return dict(resolved)
-    reason = "conflicting-confirmed-id" if resolved_id is not None else "unconfirmed-ingredient-id"
-    return _unverified_analysis_row(text, "unmatched", reason=reason)
+    return _unverified_analysis_row(text, mapping, suggested_id=incoming.get("suggested_id"),
+                                    candidate_ids=incoming.get("candidate_ids") or ())
 
 
 def _formulation_entries(
@@ -391,30 +492,29 @@ def _normalization_for_products(
     ai_notes: list[dict[str, Any]] | None = None,
     ai_profiles: Any = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    built: list[tuple[dict[str, Any], list[dict[str, Any]], bool]] = []
-    versions_match: list[bool] = []
+    built = []
+    flat, occurrences = [], []
+    # Resolve distinct originals once, with one existing bounded DB fallback budget.
+    unique_texts = list(dict.fromkeys(row["original_text"] for product in products for row in product["ingredients"]))
+    deterministic = catalog_rows_for_texts(unique_texts, catalog, reference, db=db)
+    by_text = dict(zip(unique_texts, deterministic))
     for product in products:
         texts = [row["original_text"] for row in product["ingredients"]]
-        resolved = resolve_ingredient_texts(texts, catalog, reference, db=db)
-        rows = [
-            _row_for_stored_mapping(incoming, resolved_row)
-            for incoming, resolved_row in zip(product["ingredients"], resolved, strict=True)
-        ]
-        matches = type(product["catalogVersion"]) is int and product["catalogVersion"] == catalog_version
-        versions_match.append(matches)
-        if not matches:
-            _mark_unresolved(rows, "stale-or-missing-catalog-version")
-        built.append((product, rows, matches))
-    if (ai_resolver is not None or ai_profiles is not None) and ai_notes is not None:
-        pairs = [
-            (product["productID"], row)
-            for product, rows, matches in built if matches
-            for row in rows
-        ]
-        ai_notes.extend(resolve_unmatched_rows(
-            pairs, catalog=catalog, reference=reference, provider=ai_resolver, store=ai_store,
-            profiles=ai_profiles,
-        ))
+        rows = []
+        for index, incoming in enumerate(product["ingredients"]):
+            row = _row_for_stored_mapping(incoming, by_text[incoming["original_text"]], catalog, reference)
+            row.update(index=index, originalText=incoming["original_text"])
+            rows.append(row)
+            flat.append(row)
+            occurrences.append({"productID": product["productID"], "rowIndex": index,
+                                "nearbyText": texts[max(0, index - 1):index] + texts[index + 1:index + 2]})
+        built.append((product, rows, True))
+    verified, fallback_status, fallback_model, _run = resolve_rows_with_fallback(
+        flat, catalog, reference, provider=ai_resolver, cache=ai_store, occurrences=occurrences)
+    offset = 0
+    for product, rows, _ in built:
+        rows[:] = verified[offset:offset + len(rows)]
+        offset += len(rows)
     converted: list[dict[str, Any]] = []
     formulations: list[dict[str, Any]] = []
     for product, rows, matches in built:
@@ -425,14 +525,29 @@ def _normalization_for_products(
             expand_split_rows(rows),
             catalog,
             list_status=product["listStatus"],
+            reference=reference,
         ))
     envelope = analysis_normalization(
         converted,
-        catalog_version=catalog_version if versions_match and all(versions_match) else None,
+        catalog_version=catalog_version,
         reference_catalog_version=getattr(reference, "version", None),
         provider_status="ok",
     )
-    return analysis_routine_normalization([envelope]), formulations
+    normalization = analysis_routine_normalization([envelope])
+    normalization["verificationProviderStatus"] = fallback_status
+    normalization["verificationAttempted"] = any(row.get("fallbackAttempted") for row in verified)
+    normalization["verificationModel"] = fallback_model
+    normalization["ingredientVerification"] = {
+        "contractVersion": 1, "activeCatalogVersion": catalog_version,
+        "resolverVersion": CORRECTION_POLICY_VERSION, "providerStatus": fallback_status,
+        "referenceCatalogVersion": getattr(reference, "version", None),
+        "products": [{"productID": product["productID"], "listStatus": product["listStatus"],
+                      "coverage": coverage_for_rows(rows),
+                      "status": "ok" if fallback_status == "ok" else (
+                          "degraded" if any(row.get("mapping") == "confirmed" for row in rows) else "failed"),
+                      "ingredients": catalog_issue_status_rows(rows)} for product, rows, _ in built],
+    }
+    return normalization, formulations
 
 
 LIST_CACHE_VERSION = "list-v2"
@@ -516,6 +631,27 @@ def _research_in_background(work: Any) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def _preserve_matching_gaps(result, required_gaps, original_coverage):
+    """Optional research cannot override verified identity/list gaps.
+
+    Knowledge gaps are deliberately not preserved here: they are recomputed from the final data by
+    refresh_check_coverage, so a gap that enrichment actually filled does not stay attached, and one that is
+    still open is reported again from the evidence itself."""
+    if not required_gaps:
+        return result
+    present = {finding.get("findingID") for finding in result.get("findings", [])}
+    result.setdefault("findings", []).extend(
+        finding for finding in required_gaps if finding.get("findingID") not in present)
+    result["completeness"] = "incomplete"
+    coverage = result.setdefault("coverage", {})
+    coverage["status"] = "incomplete"
+    for key in ("unknownIngredientCount",):
+        coverage[key] = original_coverage.get(key, 0)
+    result.pop("displayLabel", None)
+    result["summary"] = "The assessment has unresolved identity or ingredient list gaps. Review coverage details."
+    return result
+
+
 def _public_analysis_body(
     result: Mapping[str, Any],
     *,
@@ -576,6 +712,26 @@ def _public_analysis_body(
             })
     coverage = dict(result.get("coverage") or {})
     coverage["status"] = completeness
+    limited = coverage.get("limitedIngredients") or []
+    if limited and not any(item.get("ruleID") == "coverage.analysis-knowledge-limited" for item in findings):
+        # ONE finding for every identified ingredient whose checks lack information (older app versions render
+        # each finding as a card). Identity is not in question; the per-ingredient detail is in coverage.
+        count = len(limited)
+        findings.append({
+            "findingID": str(uuid4()),
+            "ruleID": "coverage.analysis-knowledge-limited",
+            "ruleStatus": "system-coverage",
+            "outcome": "unknown",
+            "categoryID": "coverage-gap",
+            "productIDs": sorted({pid for item in limited for pid in item.get("productIDs", [])}),
+            "ingredientIDs": [item["ingredientID"] for item in limited],
+            "explanation": (f"Analysis information is limited for {count} identified ingredient{'s' if count != 1 else ''}, "
+                            "so some checks could not be completed for "
+                            f"{'them' if count != 1 else 'it'}. Their identities are not in question."),
+            "reason": "Some checks lack information for identified ingredients.",
+            "reasonCode": "analysis-knowledge-limited",
+            "limitations": ["A check without information is not a safety conclusion."],
+        })
     if outcome == "unknown":
         summary = "The assessment is incomplete. Review the coverage details. This is not a safety result."
     elif outcome == "noFindings" and coverage.get("noApplicableRules"):
@@ -612,6 +768,8 @@ def _public_analysis_body(
         "limitations": list(result.get("limitations") or []),
         "summary": summary,
     }
+    if result.get("ingredientVerification") is not None:
+        body["ingredientVerification"] = result["ingredientVerification"]
     # The green label is only for routines where approved rules ran. "No saved rules apply" has none.
     if outcome == "noFindings" and completeness == "complete" and not coverage.get("noApplicableRules"):
         body["displayLabel"] = "No recorded conflicts"
@@ -649,6 +807,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send(200, {**catalog, "catalogSource": catalog_source})
         elif route.path.startswith("/api/v1/ingredients/"):
             self._get_ingredient(unquote(route.path.rsplit("/", 1)[-1]))
+        elif route.path.startswith("/api/v1/barcodes/"):
+            self._get_barcode(unquote(route.path.removeprefix("/api/v1/barcodes/")))
         elif route.path == "/api/v1/products":
             self._list_products()
         elif route.path.startswith("/api/v1/products/"):
@@ -834,15 +994,12 @@ class APIHandler(BaseHTTPRequestHandler):
             _reject_oversized_routine(products)
             reference = self._reference_index()
             ai_notes: list[dict[str, Any]] = []
-            ai_resolver = _resolve_provider(self.server) if ai_resolve_enabled() else None
-            if ai_resolve_enabled() and ai_resolver is None and _profiles(self.server) is None:
-                print("AI resolve skipped: no AI provider is set up (AESTHELITY_AI_PROVIDER, ANTHROPIC_API_KEY)")
             normalization, formulations = _normalization_for_products(
                 products, catalog, reference, catalog_version, self.server.db,
-                ai_resolver=ai_resolver, ai_store=_knowledge_store(self.server), ai_notes=ai_notes,
-                ai_profiles=_profiles(self.server) if ai_resolve_enabled() else None,
+                ai_resolver=getattr(self.server, "ai_provider", None) or normalization_provider_from_environment(),
+                ai_store=_knowledge_store(self.server),
             )
-            records = canonical_records(catalog)
+            records = canonical_records(catalog, reference)
             _contract, references = load_approved_analysis_records(self.server.db, 1)
             result = analyze_normalized_routine(
                 normalization,
@@ -851,6 +1008,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     "recordedAllergies": _recorded_allergies(allergies),
                     "coapplication": coapplication or "unknown",
                     "formulationContext": formulations,
+                    "skinProfile": (payload.get("researchContext") or {}).get("skin", {}),
                 },
                 records,
                 references,
@@ -858,14 +1016,21 @@ class APIHandler(BaseHTTPRequestHandler):
             )
             if result.get("analysisProviderStatus") not in (None, "ok", "normalization_unavailable"):
                 print(f"AI analysis step did not complete: {result.get('analysisProviderStatus')}")
+            required_gaps = [dict(finding) for finding in result.get("findings", [])
+                             if finding.get("ruleID") == "coverage.unresolved-input"]
+            original_coverage = dict(result.get("coverage", {}))
             result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
             result = _agent_team(self.server).run(
                 result, payload=payload, products=products, reference=reference,
-                allergy_status=allergies["status"],
+                allergy_status=allergies["status"], allow_research=not normalization.get("verificationAttempted"),
             )
+            result["verificationProviderStatus"] = normalization["verificationProviderStatus"]
+            result["ingredientVerification"] = normalization["ingredientVerification"]
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             # Last, so nothing above can hide it: a recorded allergen is always flagged.
             result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
+            result = _preserve_matching_gaps(result, required_gaps, original_coverage)
+            result = refresh_check_coverage(result)
             if recognized_mode_enabled():
                 if result.get("completeness") != "complete":
                     for reason in explain_gray(result, allergy_status=allergies["status"]):
@@ -1019,6 +1184,22 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send(400, _error_body("INVALID_REQUEST", str(error)))
             return
 
+        reviewed = payload.get("reviewedIngredients")
+        parsed_review = None
+        if reviewed is not None:
+            try:
+                if not isinstance(reviewed, list) or len(reviewed) != len(texts):
+                    raise ProductInputError("reviewedIngredients must match the submitted rows.")
+                parsed_review = [_parse_ingredient_row(row, index) for index, row in enumerate(reviewed)]
+                if any("index" in row and (type(row["index"]) is not int or row["index"] != index)
+                       for index, row in enumerate(reviewed)):
+                    raise ProductInputError("Reviewed indices must match the submitted row order.")
+                if any(row["original_text"] != text for row, text in zip(parsed_review, texts)):
+                    raise ProductInputError("Reviewed originalText must match the submitted rows.")
+            except ProductInputError as error:
+                self._send(400, _error_body("INVALID_REQUEST", str(error)))
+                return
+
         persist_flag = payload.get("persist", False)
         if persist_flag is not True and persist_flag is not False:
             self._send(400, _error_body("INVALID_REQUEST", "persist must be true or false when provided."))
@@ -1079,11 +1260,18 @@ class APIHandler(BaseHTTPRequestHandler):
         failure_code = None
         if ai_flag is True:
             provider = getattr(self.server, "ai_provider", None) or normalization_provider_from_environment()
-            rows, provider_status, model, run_status = match_ingredients(
-                texts, catalog, reference, provider=provider, db=self.server.db
-            )
+            if parsed_review is None:
+                rows, provider_status, model, run_status = match_ingredients(
+                    texts, catalog, reference, provider=provider, db=self.server.db, cache=_knowledge_store(self.server)
+                )
+            else:
+                rows = catalog_rows_for_texts(texts, catalog, reference, db=self.server.db)
+                rows = [{**_row_for_stored_mapping(incoming, row, catalog, reference), "index": index}
+                        for index, (incoming, row) in enumerate(zip(parsed_review, rows))]
+                rows, provider_status, model, run_status = resolve_rows_with_fallback(
+                    rows, catalog, reference, provider=provider, cache=_knowledge_store(self.server))
             prompt_version = AI_PROMPT_VERSION
-            if run_status == "failed":
+            if run_status != "ok":
                 failure_code = provider_status
                 provider_status = provider_status or "ai-unavailable"
         else:
@@ -1095,6 +1283,10 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._send(400, _error_body("INVALID_REQUEST", str(error)))
                 return
 
+        if ai_flag is False and parsed_review is not None:
+            rows = [{**_row_for_stored_mapping(incoming, row, catalog, reference), "index": index}
+                    for index, (incoming, row) in enumerate(zip(parsed_review, rows))]
+            rows = catalog_issue_status_rows(rows)
         coverage = coverage_for_rows(rows)
         body = {
             "contractVersion": 1,
@@ -1128,6 +1320,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     provider_status=provider_status,
                     run_status=run_status,
                     failure_code=failure_code,
+                    list_status=list_status,
                 )
             except IngredientPersistenceError as error:
                 code = str(error)
@@ -1174,6 +1367,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     rows,
                     catalog,
                     list_status=list_status,
+                    reference=reference,
                 )
             except AnalysisInputAdapterError as error:
                 self._send(400, _error_body("INVALID_REQUEST", str(error)))
@@ -1182,7 +1376,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 [product],
                 catalog_version=catalog["version"],
                 reference_catalog_version=body["referenceCatalogVersion"],
-                provider_status=provider_status or "ok",
+                provider_status="ok",
                 model=model,
                 prompt_version=prompt_version,
             )
@@ -1200,7 +1394,49 @@ class APIHandler(BaseHTTPRequestHandler):
             "ingredient": {key: value for key, value in record.items() if key not in {"name", "aliasKeys"}},
         })
 
+    def _get_barcode(self, barcode: str) -> None:
+        # This route is snapshot-only and never uses the analysis demo bypass.
+        verifier = getattr(self.server, "token_verifier", None)
+        if verifier is None:
+            def verifier(token: str) -> Mapping[str, Any]:
+                from firebase_admin import auth
+                return auth.verify_id_token(token, app=self.server.firebase_app, check_revoked=True)
+
+        claims = verified_firebase_claims(self.headers.get("Authorization"), verifier)
+        firebase = claims.get("firebase") if claims else None
+        if not claims or (isinstance(firebase, Mapping) and firebase.get("sign_in_provider") == "anonymous"):
+            self._send(401, _error_body("UNAUTHENTICATED", "Sign in is required."))
+            return
+
+        key = _barcode_key(barcode)
+        if key is None:
+            self._send(400, _error_body("INVALID_BARCODE", "Enter a valid retail barcode."))
+            return
+        # Product document IDs are the scanned barcode digits without padding. This is
+        # a single-document lookup and does not require loading a QA snapshot or
+        # scanning the products collection.
+        try:
+            document = self.server.db.collection("products").document(key).get()
+            if not document.exists:
+                self._send(200, {"contractVersion": 1, "barcodeKey": key, "status": "missing"})
+                return
+            product = _camel_product(document.id, document.to_dict() or {})
+        except Exception as error:
+            print(f"Firestore barcode lookup failed: {type(error).__name__}: {error}")
+            self._send(500, _error_body("INTERNAL_ERROR", "The barcode product could not be loaded."))
+            return
+
+        result = {"contractVersion": 1, "barcodeKey": key}
+        result["status"] = "matched" if product["ingredientListStatus"] == "complete" else "partial"
+        result["product"] = product
+        self._send(200, result)
+
     def _list_products(self) -> None:
+        snapshot = getattr(self.server, "product_snapshot", None)
+        if snapshot is not None:
+            version, products = snapshot
+            self._send(200, {"contractVersion": 1, "snapshotVersion": version, "products": list(products.values())})
+            return
         try:
             documents = sorted(self.server.db.collection("products").stream(), key=lambda doc: doc.id)
             products = [_camel_product(document.id, document.to_dict() or {}) for document in documents]
@@ -1242,7 +1478,11 @@ class APIHandler(BaseHTTPRequestHandler):
 class AnalysisHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], *, db: Any, app: Any, catalog: dict[str, Any], database_id: str, demo_mode: bool):
+    def __init__(
+        self, address: tuple[str, int], *, db: Any, app: Any, catalog: dict[str, Any],
+        database_id: str, demo_mode: bool,
+        product_snapshot: tuple[str, dict[str, dict[str, Any]]] | None = None,
+    ):
         super().__init__(address, APIHandler)
         self.db = db
         self.firebase_app = app
@@ -1250,10 +1490,20 @@ class AnalysisHTTPServer(ThreadingHTTPServer):
         self.database_id = database_id
         self.demo_mode = demo_mode
         self.reference_index = None
+        self.product_snapshot = product_snapshot
+        self.product_barcodes = _barcode_index(product_snapshot[1]) if product_snapshot is not None else None
 
 
 def main() -> None:
     load_backend_env()
+    snapshot_file = os.environ.get("AESTHELITY_PRODUCT_SNAPSHOT_PATH")
+    if snapshot_file is not None:
+        try:
+            product_snapshot = _load_product_snapshot(Path(snapshot_file))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Configured product snapshot could not be loaded: {exc}") from exc
+    else:
+        product_snapshot = None
     project_id = os.environ.get("FIREBASE_PROJECT_ID", "aesthelity-2026")
     database_id = os.environ.get("FIRESTORE_DATABASE_ID", "ogdb")
     host = os.environ.get("AESTHELITY_API_HOST", "127.0.0.1")
@@ -1277,9 +1527,11 @@ def main() -> None:
     db = firestore.client(app=app, database_id=database_id)
     server = AnalysisHTTPServer(
         (host, port), db=db, app=app, catalog=catalog,
-        database_id=database_id, demo_mode=demo_mode,
+        database_id=database_id, demo_mode=demo_mode, product_snapshot=product_snapshot,
     )
     server.reference_index = reference_index
+    if product_snapshot is not None:
+        print(f"Product catalog: local snapshot {product_snapshot[0]} ({len(product_snapshot[1])} products)")
     print(f"API listening at http://{host}:{port}")
     print(f"Firestore: project={project_id}, database={database_id}, collection=products")
     print(

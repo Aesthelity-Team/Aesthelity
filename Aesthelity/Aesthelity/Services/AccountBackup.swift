@@ -65,7 +65,10 @@ enum AccountBackup {
         var restored = false
         if profile.loadError == nil,
            let saved = await fetchForRestore(
-               isEmpty: { profile.profile.setupStatus == .notStarted },
+               isEmpty: {
+                   !status.profileClearedOnPhone(for: api.identity.uid)
+                       && profile.profile.setupStatus != .completed
+               },
                fetch: { try await api.load("profile", id: "skinProfile", as: SkinProfile.self) },
                validate: AccountDataValidation.profile,
                using: api

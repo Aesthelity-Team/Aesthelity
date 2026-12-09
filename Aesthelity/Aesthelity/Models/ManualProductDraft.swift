@@ -77,7 +77,12 @@ struct ManualProductDraft: Equatable {
         }
         for (index, entry) in entries.enumerated() {
             let reason: ValidationError.Reason
-            if !(entry.name ?? "").unicodeScalars.contains(where: CharacterSet.letters.contains) {
+            let name = entry.name ?? ""
+            // A barcode row can be sent to Review for explicit classification.
+            // This permits transport; it does not identify or exclude it locally.
+            let isBarcodeText = [8, 12, 13, 14].contains(name.count)
+                && name.utf8.allSatisfy { $0 >= 48 && $0 <= 57 }
+            if !name.unicodeScalars.contains(where: CharacterSet.letters.contains) && !isBarcodeText {
                 reason = .missingLetters
             } else if (entry.name ?? "").count > Self.maximumIngredientLength {
                 reason = .tooLong
@@ -113,5 +118,19 @@ struct ManualProductDraft: Equatable {
             }
         }
         return stack.isEmpty
+    }
+}
+
+extension ManualProductDraft {
+    /// The ingredients read from a scanned label, one per line, for the person to check, correct and name.
+    /// Nil when the scan found no ingredient names, so there is nothing to review.
+    /// The list is not marked complete: a camera can miss a line, so the person says when it is the full list.
+    static func fromScan(_ output: LabelScanOutput) -> ManualProductDraft? {
+        let names = output.parsedIngredientCandidates
+        guard !names.isEmpty else { return nil }
+        var draft = ManualProductDraft()
+        draft.rawIngredientList = names.joined(separator: "\n")
+        draft.listAttestedComplete = false
+        return draft
     }
 }

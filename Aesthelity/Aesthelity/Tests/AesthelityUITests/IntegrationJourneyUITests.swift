@@ -8,6 +8,93 @@ final class IntegrationJourneyUITests: XCTestCase {
     }
 
     @MainActor
+    private func launchRoutineEditorFixture() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["--pd02-ui-testing", "--pd02-reset-products", "--rt02-ui-testing", "--seed-routines"]
+        app.launch()
+        XCTAssertTrue(app.buttons["home.editRoutine"].waitForExistence(timeout: 10))
+        return app
+    }
+
+    @MainActor
+    func testRoutineEditorProtectsTabExitsAndOpensLibraryOnlyPicker() {
+        let app = launchRoutineEditorFixture()
+        app.buttons["home.editRoutine"].tap()
+        let name = app.textFields["routine-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText(" Changed\n")
+        app.buttons["tab.explore"].tap()
+        let warning = app.alerts["Save your routine changes?"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons["Keep editing"].tap()
+        XCTAssertTrue((name.value as? String ?? "").contains("Changed"))
+        app.buttons["tab.library"].tap()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons["Save changes"].tap()
+        app.buttons["tab.home"].tap()
+        app.buttons["home.editRoutine"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue((name.value as? String ?? "").contains("Changed"))
+        let add = app.buttons["routine-add-product"]
+        reveal(add, in: app)
+        add.tap()
+        XCTAssertTrue(app.staticTexts["Your Library"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Live catalog"].exists)
+        XCTAssertFalse(app.staticTexts["Bundled fictional catalog"].exists)
+        app.buttons["routine-picker-explore"].tap()
+        XCTAssertTrue(app.buttons["explore-scope-products"].waitForExistence(timeout: 5))
+        XCTAssertFalse(warning.exists)
+    }
+
+    @MainActor
+    func testRoutineSheetSwipeWarnsAndKeepsDraft() {
+        let app = launchRoutineEditorFixture()
+        app.buttons["Manage routines"].tap()
+        let card = app.buttons["routine-card-AM Glow"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        let name = app.textFields["routine-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText(" Draft\n")
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+        top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        let warning = app.alerts["Save your routine changes?"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons["Keep editing"].tap()
+        XCTAssertTrue((name.value as? String ?? "").contains("Draft"))
+        app.buttons["Routines"].tap()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons["Exit without saving"].tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testNewRoutineSeeMoreKeepsInvalidDraftUntilExplicitDiscard() {
+        let app = launchRoutineEditorFixture()
+        app.buttons["Manage routines"].tap()
+        app.buttons["routine-create"].firstMatch.tap()
+        let name = app.textFields["routine-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Unfinished routine\n")
+        let add = app.buttons["routine-add-product"]
+        reveal(add, in: app)
+        add.tap()
+        app.buttons["routine-picker-explore"].tap()
+        let warning = app.alerts["Save your routine changes?"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons["Save changes"].tap()
+        XCTAssertTrue(app.staticTexts["routine-validation"].waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Unfinished routine")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        warning.buttons["Exit without saving"].tap()
+        XCTAssertFalse(app.buttons["routine-card-Unfinished routine"].exists)
+    }
+
+    @MainActor
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, upwards: Bool = false) {
         for _ in 0..<12 {
             if element.exists && element.isHittable { return }
@@ -21,7 +108,7 @@ final class IntegrationJourneyUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
         app.launchArguments = ["--pf01-ui-testing", "--pf01-reset-profile",
-                               "--rt02-ui-testing", "--reset-routines"]
+                               "--rt02-ui-testing", "--rt02-library-fixtures", "--reset-routines"]
         app.launch()
         XCTAssertTrue(app.buttons["profile-get-started"].waitForExistence(timeout: 10))
         app.buttons["profile-get-started"].tap()
@@ -90,13 +177,13 @@ final class IntegrationJourneyUITests: XCTestCase {
 
     @MainActor
     private func verifyAnalysisAndRetry(_ app: XCUIApplication, name: String, partial: Bool) {
-        let analysis = app.buttons[">> View analysis"]
+        let analysis = app.buttons["home.viewRoutineAnalysis"]
         reveal(analysis, in: app)
         analysis.tap()
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
         let screen = app.scrollViews["routine-analysis-scroll"]
         XCTAssertTrue(screen.waitForExistence(timeout: 5))
-        let order = screen.staticTexts[partial ? "Layering order is uncertain" : "Suggested layering order"].firstMatch
+        let order = screen.staticTexts["Suggested layering order"].firstMatch
         reveal(order, in: app)
         XCTAssertTrue(order.exists)
         let firstProduct = partial ? "1. Gentle Gel Cleanser (Fictional)" : "1. Retinol Night Serum (Fictional)"
@@ -117,6 +204,7 @@ final class IntegrationJourneyUITests: XCTestCase {
         }
         capture("Analysis failure preserves \(name)", app: app)
         app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Analysis failed. Open analysis to retry."].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -166,4 +254,25 @@ final class IntegrationJourneyUITests: XCTestCase {
         verifyAnalysisAndRetry(app, name: "QA skipped journey", partial: true)
         verifyRelaunch(app, name: "QA skipped journey", skipped: true)
     }
+    @MainActor
+    func testConfidenceFooterOpensCorrectRoutineWithLargeText() {
+        let app = launchFresh()
+        finishProfile(app, skipped: true)
+        createRoutine(app, name: "Confidence navigation")
+        app.terminate()
+        app.launchArguments = ["--pf01-ui-testing", "--rt02-ui-testing",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let link = app.buttons["home.viewRoutineAnalysis"]
+        reveal(link, in: app)
+        XCTAssertTrue(link.label.contains("Confidence navigation"))
+        XCTAssertTrue(app.staticTexts["Not analyzed"].exists)
+        capture("Confidence footer at largest text", app: app)
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Confidence navigation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["routine-analysis-scroll"].exists)
+        XCTAssertFalse(app.otherElements["analysis-confidence-rating"].exists)
+        capture("Correct routine analysis at largest text", app: app)
+    }
+
 }

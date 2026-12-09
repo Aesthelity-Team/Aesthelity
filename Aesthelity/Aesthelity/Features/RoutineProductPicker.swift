@@ -6,8 +6,8 @@ struct RoutineProductPicker: View {
     @State private var query = ""
     let steps: [RoutineStepItem]
     let onSelect: (RoutineStepItem) -> Void
-    @StateObject private var liveCatalog = ProductCatalogStore()
-    private let catalog = Result { try DemoCatalog.load() }
+    @ObservedObject private var library = LibraryStore.shared
+    let onSeeMore: () -> Void
 
     private func matches(_ product: RoutineProductSnapshot) -> Bool {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,36 +30,30 @@ struct RoutineProductPicker: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(liveCatalog.products == nil ? "Bundled fictional catalog" : "Live catalog") {
-                    if liveCatalog.isLoading { ProgressView("Loading catalog…") }
-                    if let message = liveCatalog.message { Text(message).font(.caption) }
-                    if let products = liveCatalog.products {
-                        let matches = products.map(RoutineProductSnapshot.init).filter(matches)
-                        if matches.isEmpty { Text("No catalog products match your search.") }
-                        ForEach(matches, id: \.reference) { row($0) }
-                    } else {
-                        switch catalog {
-                        case .success(let catalog):
-                            let products = catalog.products.map(RoutineProductSnapshot.init).filter(matches)
-                            if products.isEmpty { Text("No catalog products match your search.") }
-                            ForEach(products, id: \.reference) { row($0) }
-                        case .failure:
-                            Text("The catalog could not be loaded. Close this picker and try again.")
-                        }
+                Section("Your Library") {
+                    if library.isLoading { ProgressView("Loading your Library…") }
+                    if let message = library.message {
+                        Text(message).font(.caption)
+                        Button("Retry Library") { Task { await library.reload() } }
                     }
-                }
-                Section("Manual products on this device") {
-                    if let error = store.loadError { Text(error).foregroundStyle(.red) }
-                    let products = store.products.map(RoutineProductSnapshot.init).filter(matches)
-                    if products.isEmpty { Text("No saved manual products match your search.") }
+                    if let error = store.loadError { Text(error).foregroundStyle(Color(hex: "#B3302C")) }
+                    let products = RoutineLibraryProducts.snapshots(manual: store.products, saved: library.records).filter(matches)
+                    if products.isEmpty {
+                        Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "Save products to your Library or add a manual product to find them here."
+                            : "No Library products match your search.")
+                    }
                     ForEach(products, id: \.reference) { row($0) }
+                }
+                Section {
+                    Button(action: onSeeMore) {
+                        Label("See more in Explore", systemImage: "arrow.up.right")
+                    }
+                    .accessibilityIdentifier("routine-picker-explore")
                 }
             }
             .task {
-                if !ProductCatalogStore.usesBundledCatalogForTests { await liveCatalog.load() }
-            }
-            .refreshable {
-                if !ProductCatalogStore.usesBundledCatalogForTests { await liveCatalog.load() }
+                if !library.hasLoaded && !library.isLoading { await library.reload() }
             }
             .searchable(text: $query, prompt: "Product name or brand")
             .navigationTitle("Add a product")
@@ -98,6 +92,16 @@ struct RoutineProductPicker: View {
     }
 }
 
+/// Library-only selection; prefer current manual data when the same product is also saved online.
+enum RoutineLibraryProducts {
+    static func snapshots(manual: [ManualProduct], saved: [LibraryRecord]) -> [RoutineProductSnapshot] {
+        var seen = Set<RoutineProductReference>()
+        return (manual.map(RoutineProductSnapshot.init) + saved.map { $0.detail.resolvedRoutineSnapshot })
+            .filter { seen.insert($0.reference).inserted }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+}
+
 struct RoutineIngredientInfo: View {
     let product: RoutineProductSnapshot
 
@@ -116,7 +120,7 @@ struct RoutineIngredientInfo: View {
             }
             .font(.caption)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(AppTheme.Semantic.inkSecondary)
     }
 }
 

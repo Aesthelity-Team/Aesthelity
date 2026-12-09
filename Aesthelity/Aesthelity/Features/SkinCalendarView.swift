@@ -86,7 +86,7 @@ public struct CalendarTabBar: View {
                         .accessibilityHidden(true)
 
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(hex: "#6F4E37"))
                     }
                     .frame(maxWidth: .infinity)
@@ -129,7 +129,7 @@ public struct CalendarTabBar: View {
                     .accessibilityHidden(true)
 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(hex: "#50578F") : Color(hex: "#6F4E37"))
 
                 if isSelected {
@@ -208,7 +208,7 @@ struct SkinCalendarView: View {
                     
                     if let problem = store.loadError {
                         Text(problem)
-                            .font(.system(size: 13, weight: .regular))
+                            .scaledFont(size: 13, weight: .regular)
                             .foregroundStyle(inkSecondary)
                     }
                     
@@ -258,7 +258,7 @@ struct SkinCalendarView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .accessibilityHidden(true)
                     Text(backTitle)
-                        .font(.system(size: 16, weight: .regular))
+                        .scaledFont(size: 16, weight: .regular)
                 }
                 .foregroundStyle(inkSecondary)
                 .frame(minHeight: 44)
@@ -268,12 +268,12 @@ struct SkinCalendarView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Skin Calendar")
-                    .font(.system(size: 32, weight: .bold))
+                    .scaledFont(size: 32, weight: .bold)
                     .foregroundStyle(brandBrown)
                     .accessibilityAddTraits(.isHeader)
                 
                 Text("Track reactions, glow days, and routine consistency.")
-                    .font(.system(size: 15, weight: .regular))
+                    .scaledFont(size: 15, weight: .regular)
                     .foregroundStyle(inkSecondary)
             }
         }
@@ -291,7 +291,7 @@ struct SkinCalendarView: View {
             // Month title with previous / next month arrows
             HStack(spacing: 8) {
                 Text(month.title)
-                    .font(.system(size: 22, weight: .bold))
+                    .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(inkPrimary)
                 Spacer()
                 monthArrow(systemImage: "chevron.left", label: "Previous month", enabled: canGoBack) {
@@ -307,7 +307,7 @@ struct SkinCalendarView: View {
             HStack(spacing: 0) {
                 ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, day in
                     Text(day)
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                         .foregroundStyle(inkPrimary)
                         .frame(maxWidth: .infinity)
                 }
@@ -377,7 +377,7 @@ struct SkinCalendarView: View {
                     }
                     
                     Text("\(cell.number)")
-                        .font(.system(size: 16, weight: isSelected ? .bold : (isToday ? .semibold : .regular)))
+                        .scaledFont(size: 16, weight: isSelected ? .bold : (isToday ? .semibold : .regular))
                         .foregroundStyle(
                             !isAvailable ? Color(hex: "#BDB8C7") :
                                 (isSelected ? Color.white : inkPrimary)
@@ -410,13 +410,13 @@ struct SkinCalendarView: View {
     private var recentLogsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Recent logs")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(brandBrown)
                 .accessibilityAddTraits(.isHeader)
             
             if store.entries.isEmpty {
                 Text("No logs yet. Tap a day on the calendar to add your first one.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(inkSecondary)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -456,21 +456,21 @@ struct SkinCalendarView: View {
                 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(size: 16, weight: .bold)
                         .foregroundStyle(brandBrown)
                     
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(inkSecondary)
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                 }
                 
                 Spacer()
                 
                 Text(badgeText)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(inkSecondary)
-                    .lineLimit(1)
+                    .adaptiveLineLimit(1)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
                     .background(softHighlightCircle)
@@ -622,7 +622,7 @@ struct SkinLogView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .accessibilityHidden(true)
                     Text(backTitle)
-                        .font(.system(size: 16, weight: .regular))
+                        .scaledFont(size: 16, weight: .regular)
                 }
                 .foregroundStyle(inkSecondary)
                 .frame(minHeight: 44)
@@ -632,12 +632,12 @@ struct SkinLogView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(day.displayText) Log")
-                    .font(.system(size: 32, weight: .bold))
+                    .scaledFont(size: 32, weight: .bold)
                     .foregroundStyle(brandBrown)
                     .accessibilityAddTraits(.isHeader)
                 
                 Text(day == JournalDay(Date()) ? "Track how your skin felt today." : "Track how your skin felt on this day.")
-                    .font(.system(size: 15, weight: .regular))
+                    .scaledFont(size: 15, weight: .regular)
                     .foregroundStyle(inkSecondary)
             }
         }
@@ -648,7 +648,7 @@ struct SkinLogView: View {
     private var skinMoodSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Skin mood")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(brandBrown)
             
             VStack(alignment: .leading, spacing: 12) {
@@ -669,7 +669,7 @@ struct SkinLogView: View {
             
             if otherSelected {
                 TextField("Describe how your skin felt", text: $otherText)
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(inkAccent)
                     .padding(14)
                     .background(Color.white)
@@ -704,7 +704,7 @@ struct SkinLogView: View {
             withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) { action() }
         }) {
             Text(title)
-                .font(.system(size: 15, weight: .medium))
+                .scaledFont(size: 15, weight: .medium)
                 .foregroundStyle(isSelected ? Color.white : brandBrown)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
@@ -723,12 +723,12 @@ struct SkinLogView: View {
     private var productsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Products used")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(brandBrown)
             
             if availableProducts.isEmpty {
                 Text("Add products to a current routine and they will show up here to check off.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(inkSecondary)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10, alignment: .leading)],
@@ -759,8 +759,8 @@ struct SkinLogView: View {
                         .accessibilityHidden(true)
                 }
                 Text(product.name)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(2)
+                    .scaledFont(size: 13, weight: .medium)
+                    .adaptiveLineLimit(2)
                     .multilineTextAlignment(.leading)
             }
             .foregroundStyle(isSelected ? sageGreenText : inkSecondary)
@@ -782,11 +782,11 @@ struct SkinLogView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Journal note")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(brandBrown)
                 Spacer()
                 Text("\(noteText.count)/\(JournalEntry.maximumNotesLength)")
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(noteText.count > JournalEntry.maximumNotesLength ? errorRed : inkSecondary)
             }
             
@@ -795,7 +795,7 @@ struct SkinLogView: View {
                     .fill(Color.white)
                 
                 TextEditor(text: $noteText)
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(inkAccent)
                     .scrollContentBackground(.hidden)
                     .padding(14)
@@ -813,14 +813,14 @@ struct SkinLogView: View {
         VStack(spacing: 14) {
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(errorRed)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             
             Button(action: saveLogAction) {
                 Text("Save skin log")
-                    .font(.system(size: 16, weight: .bold))
+                    .scaledFont(size: 16, weight: .bold)
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
@@ -832,7 +832,7 @@ struct SkinLogView: View {
             if hasSavedEntry {
                 Button(action: { showDeleteConfirm = true }) {
                     Text("Delete entry")
-                        .font(.system(size: 14, weight: .medium))
+                        .scaledFont(size: 14, weight: .medium)
                         .foregroundStyle(errorRed)
                         .padding(.vertical, 6)
                 }
@@ -938,7 +938,7 @@ struct SkinJournalView: View {
                     
                     if let problem = store.loadError {
                         Text(problem)
-                            .font(.system(size: 13, weight: .regular))
+                            .scaledFont(size: 13, weight: .regular)
                             .foregroundStyle(inkSecondary)
                     }
                     
@@ -998,7 +998,7 @@ struct SkinJournalView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .accessibilityHidden(true)
                         Text(backTitle)
-                            .font(.system(size: 16, weight: .regular))
+                            .scaledFont(size: 16, weight: .regular)
                     }
                     .foregroundStyle(inkSecondary)
                     .frame(minHeight: 44)
@@ -1021,7 +1021,7 @@ struct SkinJournalView: View {
                             .font(.system(size: 15, weight: .semibold))
                             .accessibilityHidden(true)
                         Text("Calendar")
-                            .font(.system(size: 14, weight: .medium))
+                            .scaledFont(size: 14, weight: .medium)
                     }
                     .foregroundStyle(inkAccent)
                     .padding(.horizontal, 14)
@@ -1039,12 +1039,12 @@ struct SkinJournalView: View {
             
             VStack(alignment: .leading, spacing: 6) {
                 Text("Skin Journal")
-                    .font(.system(size: 32, weight: .bold))
+                    .scaledFont(size: 32, weight: .bold)
                     .foregroundStyle(brandBrown)
                     .accessibilityAddTraits(.isHeader)
                 
                 Text("Your recent skin notes and condition history.")
-                    .font(.system(size: 15, weight: .regular))
+                    .scaledFont(size: 15, weight: .regular)
                     .foregroundStyle(inkSecondary)
             }
         }
@@ -1057,16 +1057,16 @@ struct SkinJournalView: View {
         return VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Today")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(brandBrown)
                 
                 Spacer()
                 
                 if let entry, !entry.moodLabels.isEmpty {
                     Text(entry.moodLabels.joined(separator: " / "))
-                        .font(.system(size: 12, weight: .medium))
+                        .scaledFont(size: 12, weight: .medium)
                         .foregroundStyle(brandBrown)
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 5)
                         .background(Color.white.opacity(0.35))
@@ -1080,14 +1080,14 @@ struct SkinJournalView: View {
             Text(entry == nil
                  ? "No entry yet. How does your skin feel today?"
                  : (entry?.notes.isEmpty == false ? entry?.notes ?? "" : "No note added."))
-                .font(.system(size: 14, weight: .regular))
+                .scaledFont(size: 14, weight: .regular)
                 .foregroundStyle(brandBrown)
                 .lineSpacing(4)
             
             HStack {
                 if let entry, !entry.products.isEmpty {
                     Text(entry.products.count == 1 ? "1 product used" : "\(entry.products.count) products used")
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(brandBrown)
                 }
                 
@@ -1095,7 +1095,7 @@ struct SkinJournalView: View {
                 
                 Button(action: { presentedDay = today }) {
                     Text(entry == nil ? "Log today" : "Edit")
-                        .font(.system(size: 13, weight: .semibold))
+                        .scaledFont(size: 13, weight: .semibold)
                         .foregroundStyle(brandBrown)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 7)
@@ -1125,12 +1125,12 @@ struct SkinJournalView: View {
     private var recentEntriesSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Recent entries")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(brandBrown)
             
             if store.entries.isEmpty {
                 Text("Your journal is empty. Log how your skin feels today, or pick a day on the calendar.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(inkSecondary)
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1162,13 +1162,13 @@ struct SkinJournalView: View {
                 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.day.displayText)
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(size: 16, weight: .semibold)
                         .foregroundStyle(brandBrown)
                     
                     Text(entry.summary)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(inkSecondary)
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                 }
                 
                 Spacer()

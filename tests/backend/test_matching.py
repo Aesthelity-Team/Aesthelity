@@ -142,7 +142,10 @@ class NoRuleTierTests(unittest.TestCase):
     def test_engine_alone_is_gray_when_no_rule_applies(self):
         before, _ = self.run_flow([("Water", "matched", "Water")])
         self.assertEqual(before["analysisProviderStatus"], "no_relevant_references")
-        self.assertEqual(before["completeness"], "incomplete")
+        # A single reviewed ingredient has nothing to interact with, so nothing is missing; but no rule ran,
+        # so the engine result never carries the green label.
+        self.assertNotIn("displayLabel", before)
+        self.assertEqual(before["coverage"]["checks"]["interactions"]["status"], "not_applicable")
 
     def test_no_rule_applied_is_complete_but_never_green_and_never_safe(self):
         _, after = self.run_flow([("Water", "matched", "Water")])

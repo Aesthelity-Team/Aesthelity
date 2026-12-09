@@ -101,6 +101,10 @@ struct AesthelityApp: App {
             .environmentObject(manualProductStore)
             .environmentObject(authService)
             .environmentObject(syncService)
+            // Replaces the system blue, which is too faint on the cream background.
+            .tint(AppTheme.Semantic.inkAccent)
+            // About 200% text, the largest size the layouts are built for.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .onOpenURL { url in
                 _ = GIDSignIn.sharedInstance.handle(url)
             }

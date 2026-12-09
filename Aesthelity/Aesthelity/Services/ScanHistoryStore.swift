@@ -1,8 +1,6 @@
 import Foundation
 
-/// Remembers whether the person deleted their scan history from Settings.
-/// Scanning is still a preview, so the history is the sample list on the Scan screen;
-/// once deleted it stays hidden.
+/// Retains the legacy cleared flag while sample scan history is removed from the app UI.
 struct ScanHistoryStore {
     static let clearedKey = "scanHistory.cleared.v1"
     private let defaults: UserDefaults

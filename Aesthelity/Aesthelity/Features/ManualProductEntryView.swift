@@ -4,7 +4,7 @@ import FirebaseAuth
 struct ManualProductEntryView: View {
     @EnvironmentObject private var store: ManualProductStore
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = ManualProductDraft()
+    @State private var draft: ManualProductDraft
     @State private var attemptedSubmission = false
     @State private var preparedProduct: ManualProduct?
     @State private var coverage: String?
@@ -17,14 +17,24 @@ struct ManualProductEntryView: View {
     private let api = BackendAnalysisAPI()
     private let original: ManualProduct?
     @State private var productID: UUID
+    /// True when the ingredients came from a scanned label.
+    private let startedFromScan: Bool
+    /// Called once the product has been saved, just before this screen closes.
+    private let onSaved: (() -> Void)?
 
-    init(product: ManualProduct? = nil) {
+    /// `product` opens an existing product for editing. `prefill` starts a new product with values already
+    /// filled in, as when ingredients were scanned from a label.
+    init(product: ManualProduct? = nil, prefill: ManualProductDraft = ManualProductDraft(), onSaved: (() -> Void)? = nil) {
         original = product
         _productID = State(initialValue: product?.id ?? UUID())
+        startedFromScan = product == nil && prefill != ManualProductDraft()
+        self.onSaved = onSaved
         if let product {
             _draft = State(initialValue: ManualProductDraft(name: product.name, brand: product.brand ?? "",
                 category: product.category, rawIngredientList: product.rawIngredientList,
                 listAttestedComplete: product.listAttestedComplete))
+        } else {
+            _draft = State(initialValue: prefill)
         }
     }
 
@@ -35,6 +45,14 @@ struct ManualProductEntryView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if startedFromScan {
+                    Section {
+                        Text("These ingredients were read from your label photo. Check them against the label, fix anything the camera misread, and add the product name.")
+                            .font(.footnote)
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                            .accessibilityIdentifier("manual-from-scan-note")
+                    }
+                }
                 Section("Product") {
                     TextField("Product name", text: $draft.name)
                         .accessibilityIdentifier("manual-name")
@@ -70,11 +88,11 @@ struct ManualProductEntryView: View {
                 if !loadingNormalizer && normalizer == nil {
                     Section {
                         Text("On-device ingredient catalog could not be loaded. Matching still tries the backend first.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                 }
                 if let message = store.loadError {
-                    Section { Text(message).foregroundStyle(.red) }
+                    Section { Text(message).foregroundStyle(Color(hex: "#B3302C")) }
                 }
                 Section {
                     Button("Review ingredients", action: review)
@@ -93,7 +111,7 @@ struct ManualProductEntryView: View {
                             if let matchingNote {
                                 Text(matchingNote)
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                     .accessibilityIdentifier("manual-matching-note")
                             }
                         } header: {
@@ -106,7 +124,7 @@ struct ManualProductEntryView: View {
                     Section {
                         if let saveError {
                             Text(saveError)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color(hex: "#B3302C"))
                                 .accessibilityIdentifier("manual-save-error")
                         }
                         Button(isSaving ? "Saving…" : "Save product on this device") { save(product) }
@@ -156,7 +174,7 @@ struct ManualProductEntryView: View {
         ForEach(Array(errors.filter { $0.field == field }.enumerated()), id: \.offset) { _, error in
             Text(error.entryIndex.map { "Ingredient \($0 + 1) (\(error.input.trimmingCharacters(in: .whitespacesAndNewlines))): \(error.message)" } ?? error.message)
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color(hex: "#B3302C"))
                 .accessibilityIdentifier("manual-error-\(String(describing: field))")
         }
     }
@@ -164,11 +182,11 @@ struct ManualProductEntryView: View {
     private func coverageLabel(_ value: String) -> String {
         switch value {
         case "complete":
-            return "Complete — every ingredient was identified in the approved catalog."
+            return "Complete — every ingredient was identified."
         case "partial":
             return "Partial — some ingredients were identified; others are best guesses or unknown."
         default:
-            return "Unknown — no approved-catalog matches yet, or matching did not complete."
+            return "Unknown — no ingredient identities were verified, or matching did not complete."
         }
     }
 
@@ -184,18 +202,6 @@ struct ManualProductEntryView: View {
         }
         let entries = IngredientLabelParser.entriesForValidation(in: draft.rawIngredientList)
         let names = entries.compactMap(\.name)
-        if let original, draft.rawIngredientList == original.rawIngredientList {
-            var updated = original
-            updated.name = ManualProductDraft.preparedPublic(draft.name)
-            let brand = ManualProductDraft.preparedPublic(draft.brand)
-            updated.brand = brand.isEmpty ? nil : brand
-            updated.category = draft.category
-            updated.listAttestedComplete = draft.listAttestedComplete
-            preparedProduct = updated
-            coverage = original.ingredients.allSatisfy { $0.mapping == .confirmed } ? "complete" : "partial"
-            matchingNote = "Reusing the existing ingredient review."
-            return
-        }
         let productID = self.productID
         let preparedBrand = ManualProductDraft.preparedPublic(draft.brand)
         isResolving = true
@@ -210,11 +216,9 @@ struct ManualProductEntryView: View {
                     sourceType: "manual",
                     ai: true,
                     format: "analysis-input",
-                    listStatus: "complete"
+                    listStatus: draft.listAttestedComplete ? "complete" : "partial"
                 )
-                let ingredients = response.ingredients
-                    .sorted { $0.index < $1.index }
-                    .map { $0.asNormalizedIngredient() }
+                let ingredients = try response.validatedIngredients(for: names)
                 preparedProduct = ManualProduct(
                     id: productID,
                     name: ManualProductDraft.preparedPublic(draft.name),
@@ -224,7 +228,7 @@ struct ManualProductEntryView: View {
                     ingredients: ingredients
                 )
                 coverage = response.coverage ?? "unknown"
-                if response.status == "failed" {
+                if response.status == "failed" || response.status == "degraded" {
                     matchingNote = "Matching did not complete (\(response.failureCode ?? response.providerStatus ?? "ai-unavailable")). Your list is still shown."
                 }
             } catch {
@@ -243,16 +247,7 @@ struct ManualProductEntryView: View {
                             rawIngredientList: product.rawIngredientList,
                             ingredients: product.ingredients
                         )
-                        let confirmed = product.ingredients.filter { $0.mapping == .confirmed }.count
-                        if product.ingredients.isEmpty {
-                            coverage = "unknown"
-                        } else if confirmed == product.ingredients.count {
-                            coverage = "complete"
-                        } else if confirmed == 0 {
-                            coverage = "unknown"
-                        } else {
-                            coverage = "partial"
-                        }
+                        coverage = product.ingredients.identityCoverage
                         matchingNote = "Using on-device catalog matching because the backend was unavailable."
                     }
                 } else {
@@ -273,7 +268,7 @@ struct ManualProductEntryView: View {
         Task {
             defer { isSaving = false }
             let persist: (() async throws -> IngredientResolveResponse)?
-            if original?.rawIngredientList != product.rawIngredientList && Auth.auth().currentUser != nil {
+            if Auth.auth().currentUser != nil {
                 persist = {
                     let texts = product.ingredients.map(\.originalText)
                     return try await api.resolveIngredients(
@@ -283,7 +278,8 @@ struct ManualProductEntryView: View {
                         sourceType: "manual",
                         ai: true,
                         format: "analysis-input",
-                        listStatus: "complete"
+                        listStatus: product.listAttestedComplete ? "complete" : "partial",
+                        reviewedIngredients: product.ingredients
                     )
                 }
             } else {
@@ -300,6 +296,7 @@ struct ManualProductEntryView: View {
                 if library.canModify && library.contains(result.product.libraryDetail) {
                     await library.replaceSaved(result.product.libraryDetail)
                 }
+                onSaved?()
                 dismiss()
             }
         }
@@ -325,15 +322,24 @@ struct ManualIngredientRows: View {
     var body: some View {
         ForEach(Array(ingredients.enumerated()), id: \.offset) { index, ingredient in
             VStack(alignment: .leading, spacing: 6) {
-                Text(ingredient.originalText)
+                Text(ingredient.canonicalName ?? ingredient.originalText)
+                if ingredient.correction != nil {
+                    Text("Corrected from \(ingredient.originalText)").font(.footnote).foregroundStyle(AppTheme.Semantic.inkSecondary)
+                }
+                if ingredient.analysisKnowledge == "limited" {
+                    Text("Analysis knowledge is limited.").font(.footnote).foregroundStyle(AppTheme.Semantic.inkSecondary)
+                }
+                if let reason = ingredient.exclusionReason {
+                    Text("Excluded packaging text: \(reason)").font(.footnote).foregroundStyle(AppTheme.Semantic.inkSecondary)
+                }
                 Text(statusLabel(for: ingredient))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     .accessibilityIdentifier("manual-status-\(index)")
                 if let warning = ingredient.warning {
                     Text(warning.message)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .accessibilityIdentifier("manual-warning-\(index)")
                 }
             }
@@ -341,6 +347,7 @@ struct ManualIngredientRows: View {
     }
 
     private func statusLabel(for ingredient: NormalizedIngredient) -> String {
+        if ingredient.isExcluded { return "Excluded packaging text" }
         switch ingredient.status {
         case .matched:
             return "Identified"

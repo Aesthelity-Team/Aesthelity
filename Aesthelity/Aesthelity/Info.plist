@@ -5,7 +5,7 @@
 	<key>AesthelityProtectedAPIBaseURL</key>
 	<string>$(AESTHELITY_PROTECTED_API_BASE_URL)</string>
 	<key>AesthelityAPIBaseURL</key>
-	<string>http://127.0.0.1:8765</string>
+	<string>$(AESTHELITY_API_BASE_URL)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -26,5 +26,7 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Aesthelity uses the camera to scan product barcodes and read ingredient labels on your device.</string>
 </dict>
 </plist>

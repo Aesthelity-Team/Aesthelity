@@ -176,15 +176,15 @@ public struct LibraryProductCard: View {
             ProductTubeThumbnailView()
             
             Text(product.title)
-                .font(.system(size: 15, weight: .bold))
+                .scaledFont(size: 15, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
-                .lineLimit(1)
+                .adaptiveLineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             
             Text(product.brand)
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                .lineLimit(1)
+                .adaptiveLineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(8)
@@ -213,11 +213,11 @@ public struct RecentSaveCard: View {
             
             VStack(alignment: .leading, spacing: 3) {
                 Text(save.title)
-                    .font(.system(size: 17, weight: .bold))
+                    .scaledFont(size: 17, weight: .bold)
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16)) // semanticInkPrimary
                 
                 Text(save.subtitle)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47)) // semanticInkSecondary
             }
             
@@ -229,7 +229,7 @@ public struct RecentSaveCard: View {
                     .font(.system(size: 13, weight: .semibold))
                     .accessibilityHidden(true)
                 Text(save.badgeText)
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
             }
             .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             .padding(.horizontal, 12)
@@ -267,9 +267,6 @@ public struct LibraryView: View {
     // Product Detail Navigation State
     @State public var selectedProductDetail: ProductDetailItem?
     
-    // Product Catalog Navigation State
-    @State public var showCatalogView: Bool = false
-    
     // Data Sources
     @State public var products: [LibraryProductItem] = [
         LibraryProductItem(id: ProductDatabase.sunBlockPostCareID, title: "Sun Block For...", brand: "HistoLab", category: .spf),
@@ -301,32 +298,11 @@ public struct LibraryView: View {
         selectedProductDetail: ProductDetailItem? = nil,
         onSelectTab: ((Int) -> Void)? = nil
     ) {
-        self.init(
-            initialCategory: initialCategory,
-            initialSearchText: initialSearchText,
-            showsTabBar: showsTabBar,
-            fullScreenFrame: fullScreenFrame,
-            selectedProductDetail: selectedProductDetail,
-            showCatalogView: false,
-            onSelectTab: onSelectTab
-        )
-    }
-
-    public init(
-        initialCategory: ProductCategory = .all,
-        initialSearchText: String = "",
-        showsTabBar: Bool = true,
-        fullScreenFrame: Bool = true,
-        selectedProductDetail: ProductDetailItem? = nil,
-        showCatalogView: Bool,
-        onSelectTab: ((Int) -> Void)? = nil
-    ) {
         self._selectedCategory = State(wrappedValue: initialCategory)
         self._searchText = State(wrappedValue: initialSearchText)
         self.showsTabBar = showsTabBar
         self.fullScreenFrame = fullScreenFrame
         self._selectedProductDetail = State(wrappedValue: selectedProductDetail)
-        self._showCatalogView = State(wrappedValue: showCatalogView)
         self.onSelectTab = onSelectTab
     }
     
@@ -396,35 +372,22 @@ public struct LibraryView: View {
                 },
                 onSelectTab: onSelectTab
             )
-        } else if showCatalogView {
-            ProductCatalogView(
-                onBack: {
-                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
-                        showCatalogView = false
-                    }
-                },
-                showsBackButton: true,
-                showsTabBar: showsTabBar,
-                fullScreenFrame: fullScreenFrame,
-                onSelectTab: onSelectTab
-            )
         } else {
             if fullScreenFrame {
                 mainContentVStack
                     .padding(0)
                     .frame(width: 390, height: 844, alignment: .topLeading)
-                    .background(Constants.semanticSurfaceCanvas)
+                    .background(Constants.semanticSurfaceBase)
             } else {
                 mainContentVStack
                     .padding(0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(Constants.semanticSurfaceCanvas)
+                    .background(Constants.semanticSurfaceBase)
             }
         }
         }
         .onChange(of: libraryAuth.apiSessionRevision) { _, _ in
             selectedProductDetail = nil
-            showCatalogView = false
         }
     }
 
@@ -436,14 +399,13 @@ public struct LibraryView: View {
                     // Top Section (Canvas surface)
                     VStack(alignment: .leading, spacing: 14) {
                         headerSection
-                        catalogBannerButton
                         categoryFilterRow
                         searchBar
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
                     .padding(.bottom, 16)
-                    .background(Constants.semanticSurfaceCanvas)
+                    .background(Constants.semanticSurfaceBase)
                     
                     // Warm Section (Want to try + Recent saves)
                     VStack(alignment: .leading, spacing: 20) {
@@ -462,6 +424,7 @@ public struct LibraryView: View {
             // Bottom Tab Bar
             if showsTabBar {
                 libraryTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
     }
@@ -469,7 +432,7 @@ public struct LibraryView: View {
     private var savedLibrarySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let message = library.message {
-                Text(message).foregroundStyle(.red)
+                Text(message).foregroundStyle(Color(hex: "#B3302C"))
                 Button("Retry") { Task { await library.reload() } }
             }
             let items = library.records.map { $0.detail }.filter {
@@ -494,65 +457,15 @@ public struct LibraryView: View {
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Library")
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11)) // #43281C
-                .accessibilityAddTraits(.isHeader)
+            PrimaryTabTitle(title: "Library")
             
             Text("Products organized by relationship.")
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47)) // semanticInkSecondary
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - 1b. Catalog Banner Button
-    private var catalogBannerButton: some View {
-        Button(action: {
-            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
-                showCatalogView = true
-            }
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(hex: "#7C83BC").opacity(0.18))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#50578F"))
-                }
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Product Catalog")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#1A1628"))
-                    Text("Browse all skincare formulas & ingredient guidance")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(hex: "#625478"))
-                }
-                
-                Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#7C83BC"))
-                    .accessibilityHidden(true)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("library.browseCatalogButton")
-    }
-    
     // MARK: - 2. Category Filter Row (Clickable buttons)
     private var categoryFilterRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -564,7 +477,7 @@ public struct LibraryView: View {
                         }
                     }) {
                         Text(category.rawValue)
-                            .font(.system(size: 13, weight: .medium))
+                            .scaledFont(size: 13, weight: .medium)
                             .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22)) // semanticInkBrand
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
@@ -602,7 +515,7 @@ public struct LibraryView: View {
                 .accessibilityHidden(true)
 
             TextField("Search your products...", text: $searchText)
-                .font(.system(size: 14, weight: .regular))
+                .scaledFont(size: 14, weight: .regular)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityIdentifier("library.searchField")
 
@@ -634,13 +547,13 @@ public struct LibraryView: View {
     private var wantToTrySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Want to try")
-                .font(.system(size: 20, weight: .bold))
+                .scaledFont(size: 20, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityAddTraits(.isHeader)
             
             if filteredProducts.isEmpty {
                 Text("No products match the selected filter.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.7))
                     .padding(.vertical, 16)
             } else {
@@ -669,13 +582,13 @@ public struct LibraryView: View {
     private var recentSavesSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Recent saves")
-                .font(.system(size: 20, weight: .bold))
+                .scaledFont(size: 20, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityAddTraits(.isHeader)
             
             if filteredRecentSaves.isEmpty {
                 Text("No saved products match the selected filter.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.7))
                     .padding(.vertical, 16)
             } else {
@@ -722,7 +635,7 @@ public struct LibraryView: View {
                         .accessibilityHidden(true)
 
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                     }
                     .frame(maxWidth: .infinity)
@@ -764,7 +677,7 @@ public struct LibraryView: View {
                     .accessibilityHidden(true)
 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
 
                 if isSelected {

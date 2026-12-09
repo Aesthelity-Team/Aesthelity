@@ -283,7 +283,7 @@ public struct ProductDetailView: View {
                     
                     // Action Buttons: "Save product", "Avoid", and "Add to routine"
                     if let message = library.message {
-                        Text(message).foregroundStyle(.red).padding(.horizontal, 20)
+                        Text(message).foregroundStyle(Color(hex: "#B3302C")).padding(.horizontal, 20)
                         Button("Retry saved status") { Task { await library.reload() } }
                             .disabled(library.isLoading || library.busy)
                     }
@@ -312,6 +312,7 @@ public struct ProductDetailView: View {
             // Bottom Tab Bar
             if showsTabBar {
                 productTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
     }
@@ -326,7 +327,7 @@ public struct ProductDetailView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .accessibilityHidden(true)
                 Text(backTitle)
-                    .font(.system(size: 16, weight: .regular))
+                    .scaledFont(size: 16, weight: .regular)
             }
             .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.58))
             .frame(minHeight: 44)
@@ -340,13 +341,13 @@ public struct ProductDetailView: View {
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(product.title)
-                .font(.system(size: 28, weight: .bold))
+                .scaledFont(size: 28, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("detail.title")
             
             Text(product.subtitle)
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 .accessibilityIdentifier("detail.subtitle")
         }
@@ -365,33 +366,25 @@ public struct ProductDetailView: View {
                 .accessibilityIdentifier("detail.saveButton")
                 
                 // Avoid Button (Secondary / Destructive)
-                LabeledButton(
-                    isAvoided ? "Avoided" : "Avoid",
-                    variant: isAvoided ? .destructive : .secondary
-                ) {
+                Button(isAvoided ? "Avoided" : "Avoid") {
                     withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                         isAvoided.toggle()
                     }
                 }
+                .buttonStyle(AppButtonStyle(variant: isAvoided ? .destructive : .secondary, isCapsule: true))
                 .accessibilityIdentifier("detail.avoidButton")
             }
 
-            // Add to Routine Quick Button
-            Button(action: {
+            Button {
                 showAddToRoutineSheet = true
-            }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .accessibilityHidden(true)
-                    Text("Add to Routine")
-                        .font(.system(size: 14, weight: .semibold))
-                }
-                .foregroundStyle(Color(hex: "#50578F"))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Color(hex: "#DFD8F5").opacity(0.85))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } label: {
+                Label("Add to Routine", systemImage: "plus.circle.fill")
+                    .scaledFont(size: 16, weight: .semibold)
+                    .foregroundStyle(Color(hex: "#50578F"))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color(hex: "#DFD8F5").opacity(0.85), in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("detail.addToRoutineButton")
@@ -401,28 +394,30 @@ public struct ProductDetailView: View {
     // MARK: - 4. Routine Fit Header Section
     private var routineFitHeaderSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("Add to routine")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
-                
-                Text("Having trouble updating?")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.58))
-            }
-            
             Text("Routine fit")
-                .font(.system(size: 20, weight: .bold))
+                .scaledFont(size: 20, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityIdentifier("detail.routineFitTitle")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     
+    /// Saved Library records may not include the catalog's routine-fit presentation.
+    /// Keep both periods visible without inventing a suitability assessment.
+    private var displayedRoutineFits: [RoutineFitItem] {
+        if !product.routineFits.isEmpty { return product.routineFits }
+        return [
+            RoutineFitItem(id: CatalogProductIdentity.uuid(forCatalogId: product.libraryID + ":am"),
+                routineName: "AM routine", note: "Follow the product label for morning use.", badgeText: "Label guidance"),
+            RoutineFitItem(id: CatalogProductIdentity.uuid(forCatalogId: product.libraryID + ":pm"),
+                routineName: "PM routine", note: "Follow the product label for evening use.", badgeText: "Label guidance")
+        ]
+    }
+
     // MARK: - 5. Routine Fit Cards Section
     private var routineFitCardsSection: some View {
         VStack(spacing: 12) {
-            ForEach(product.routineFits) { fit in
+            ForEach(displayedRoutineFits) { fit in
                 routineFitCard(for: fit)
             }
         }
@@ -434,15 +429,21 @@ public struct ProductDetailView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(red: 0.87, green: 0.85, blue: 0.96))
                 .frame(width: 48, height: 48)
+                .overlay {
+                    Image(systemName: fit.routineName.lowercased().contains("pm") || fit.routineName.lowercased().contains("night") || fit.routineName.lowercased().contains("evening") ? "moon.stars.fill" : "sun.max.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                        .accessibilityHidden(true)
+                }
             
             // Routine Name & Note
             VStack(alignment: .leading, spacing: 3) {
                 Text(fit.routineName)
-                    .font(.system(size: 16, weight: .bold))
+                    .scaledFont(size: 16, weight: .bold)
                     .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 
                 Text(fit.note)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             }
             
@@ -450,7 +451,7 @@ public struct ProductDetailView: View {
             
             // Badge Pill
             Text(fit.badgeText)
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
@@ -476,12 +477,12 @@ public struct ProductDetailView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ingredients")
-                        .font(.system(size: 20, weight: .bold))
+                        .scaledFont(size: 20, weight: .bold)
                         .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                         .accessibilityIdentifier("detail.ingredientsTitle")
                     
                     Text("Formulation breakdown & guidance")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 }
                 
@@ -515,7 +516,7 @@ public struct ProductDetailView: View {
                     .font(.system(size: 10))
                     .accessibilityHidden(true)
                 Text("\(product.ingredients.count) ingredients")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
             }
             .foregroundStyle(Color(hex: "#2E5224"))
             .padding(.horizontal, 8)
@@ -530,7 +531,7 @@ public struct ProductDetailView: View {
                     .font(.system(size: 10))
                     .accessibilityHidden(true)
                 Text("Partial formula")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
             }
             .foregroundStyle(Color(hex: "#625478"))
             .padding(.horizontal, 8)
@@ -545,7 +546,7 @@ public struct ProductDetailView: View {
                     .font(.system(size: 10))
                     .accessibilityHidden(true)
                 Text("Unavailable")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
             }
             .foregroundStyle(Color(hex: "#9E2A2B"))
             .padding(.horizontal, 8)
@@ -566,11 +567,11 @@ public struct ProductDetailView: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 Text("Ingredient Guidance")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text(text)
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(hex: "#3E3A4A"))
                     .lineSpacing(2)
             }
@@ -596,11 +597,11 @@ public struct ProductDetailView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Ingredient list unavailable")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(Color(hex: "#6D122B"))
                 
                 Text("The formulation for this product is not yet verified or provided. Routine clash detection cannot be confirmed.")
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(hex: "#6D122B").opacity(0.85))
                     .lineSpacing(2)
             }
@@ -628,7 +629,7 @@ public struct ProductDetailView: View {
                                 .frame(width: 6, height: 6)
                         }
                         Text(ingredient)
-                            .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                            .scaledFont(size: 12, weight: isActive ? .semibold : .regular)
                             .foregroundStyle(isActive ? Color(hex: "#1A1628") : Color(hex: "#3E3A4A"))
                     }
                     .padding(.horizontal, 10)
@@ -668,11 +669,11 @@ public struct ProductDetailView: View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
                 Text("Add to Routine")
-                    .font(.system(size: 20, weight: .bold))
+                    .scaledFont(size: 20, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text(product.title)
-                    .font(.system(size: 14, weight: .medium))
+                    .scaledFont(size: 14, weight: .medium)
                     .foregroundStyle(Color(hex: "#625478"))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
@@ -696,10 +697,10 @@ public struct ProductDetailView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("AM Routine")
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(size: 16, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             Text("Morning skincare routine")
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         
@@ -737,10 +738,10 @@ public struct ProductDetailView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text("PM Routine")
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(size: 16, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             Text("Evening skincare routine")
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         
@@ -770,7 +771,7 @@ public struct ProductDetailView: View {
                 showAddToRoutineSheet = false
             }) {
                 Text("Cancel")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Color(hex: "#625478"))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -793,7 +794,7 @@ public struct ProductDetailView: View {
                 subtitle: "\(product.brand) · \(product.category.rawValue)",
                 period: period,
                 productId: product.id,
-                product: product.routineSnapshot
+                product: product.resolvedRoutineSnapshot
             )
             withAnimation {
                 routineToastMessage = "Added \(product.title) to \(routineName)!"
@@ -816,7 +817,7 @@ public struct ProductDetailView: View {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? Color(hex: "#842029") : Color(hex: "#2E5224"))
             Text(message)
-                .font(.system(size: 13, weight: .semibold))
+                .scaledFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color(hex: "#1A1628"))
         }
         .padding(.horizontal, 16)
@@ -856,7 +857,7 @@ public struct ProductDetailView: View {
                         .accessibilityHidden(true)
 
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                     }
                     .frame(maxWidth: .infinity)
@@ -898,7 +899,7 @@ public struct ProductDetailView: View {
                     .accessibilityHidden(true)
 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
 
                 if isSelected {

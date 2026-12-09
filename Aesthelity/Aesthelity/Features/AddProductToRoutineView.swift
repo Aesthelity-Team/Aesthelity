@@ -109,7 +109,7 @@ public struct AddProductToRoutineView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .accessibilityHidden(true)
                         Text("Back")
-                            .font(.system(size: 15, weight: .medium))
+                            .scaledFont(size: 15, weight: .medium)
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
                     .frame(minHeight: 44)
@@ -119,7 +119,7 @@ public struct AddProductToRoutineView: View {
                 Spacer()
                 
                 Text("Add to routine")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                     .accessibilityAddTraits(.isHeader)
                 
@@ -128,7 +128,7 @@ public struct AddProductToRoutineView: View {
                 Button("Done") {
                     onCancel()
                 }
-                .font(.system(size: 15, weight: .medium))
+                .scaledFont(size: 15, weight: .medium)
                 .foregroundStyle(Color(hex: "#625478"))
             }
             .padding(.horizontal, 20)
@@ -142,7 +142,7 @@ public struct AddProductToRoutineView: View {
                     .accessibilityHidden(true)
 
                 TextField("Search products or brands...", text: $searchText)
-                    .font(.system(size: 15))
+                    .scaledFont(size: 15)
 
                 if !searchText.isEmpty {
                     Button(action: { searchText = "" }) {
@@ -170,16 +170,16 @@ public struct AddProductToRoutineView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 18))
-                        .foregroundStyle(Color(hex: "#D9534F"))
+                        .foregroundStyle(Color(hex: "#B3302C"))
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Already in this routine")
-                            .font(.system(size: 14, weight: .bold))
+                            .scaledFont(size: 14, weight: .bold)
                             .foregroundStyle(Color(hex: "#842029"))
 
                         Text("\(conflict) is already part of \(currentRoutineName).")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(Color(hex: "#842029").opacity(0.9))
                     }
 
@@ -235,7 +235,7 @@ public struct AddProductToRoutineView: View {
     private func slotPill(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
                 .foregroundStyle(isSelected ? Color.white : Color(hex: "#1A1628"))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -257,12 +257,12 @@ public struct AddProductToRoutineView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(product.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                     
                     if product.isSafe {
                         Text("Safe")
-                            .font(.system(size: 10, weight: .bold))
+                            .scaledFont(size: 10, weight: .bold)
                             .foregroundStyle(Color(hex: "#2E5224"))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
@@ -272,7 +272,7 @@ public struct AddProductToRoutineView: View {
                 }
                 
                 Text("\(product.brand) · \(product.category)")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Color(hex: "#625478"))
             }
             
@@ -289,7 +289,7 @@ public struct AddProductToRoutineView: View {
                 }
             }) {
                 Text(isAlreadyAdded ? "Added" : "Add")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(isAlreadyAdded ? Color(hex: "#625478") : Color(hex: "#50578F"))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
@@ -315,11 +315,11 @@ public struct AddProductToRoutineView: View {
             
             VStack(spacing: 6) {
                 Text("No products found")
-                    .font(.system(size: 18, weight: .bold))
+                    .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text("Nothing matches '\(searchText)'. Clear search or go back to keep your routine unchanged.")
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(Color(hex: "#625478"))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
@@ -365,7 +365,7 @@ public struct ChooseRoutineView: View {
             // Header
             HStack {
                 Text("Choose routine")
-                    .font(.system(size: 18, weight: .bold))
+                    .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                     .accessibilityAddTraits(.isHeader)
 
@@ -382,7 +382,7 @@ public struct ChooseRoutineView: View {
             }
             
             Text("Where should \(productTitle) go?")
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(Color(hex: "#625478"))
                 .frame(maxWidth: .infinity, alignment: .leading)
             
@@ -391,14 +391,14 @@ public struct ChooseRoutineView: View {
                     Button(action: { onSelectRoutine(rName) }) {
                         HStack {
                             Text(rName)
-                                .font(.system(size: 15, weight: .semibold))
+                                .scaledFont(size: 15, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
                             Spacer()
                             
                             if rName == currentRoutine {
                                 Text("Current")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .scaledFont(size: 11, weight: .bold)
                                     .foregroundStyle(Color(hex: "#50578F"))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
@@ -444,7 +444,7 @@ public struct RoutineUpdatedView: View {
                     .foregroundStyle(Color(hex: "#2E5224"))
                     .accessibilityHidden(true)
                 Text("Step added")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(Color(hex: "#2E5224"))
                 Spacer()
             }
@@ -475,12 +475,12 @@ public struct RoutineUpdatedView: View {
 
                 VStack(spacing: 8) {
                     Text("Routine updated")
-                        .font(.system(size: 22, weight: .bold))
+                        .scaledFont(size: 22, weight: .bold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                         .accessibilityAddTraits(.isHeader)
                     
                     Text("\(productTitle) is now step \(stepNumber) in \(routineName).")
-                        .font(.system(size: 15))
+                        .scaledFont(size: 15)
                         .foregroundStyle(Color(hex: "#625478"))
                         .multilineTextAlignment(.center)
                 }

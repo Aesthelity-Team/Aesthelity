@@ -44,6 +44,15 @@ extension AnalysisResponsePayload {
             let more = texts.count > 3 ? " and \(texts.count - 3) more" : ""
             hints.append("Check the spelling of \(shown)\(more) on the product label, or edit the product so we can identify it.")
         }
+        // Limited analysis information is not a spelling or list problem; only suggest what can actually help.
+        let reasons = Set(knowledgeLimitations.map(\.reason))
+        if !reasons.isDisjoint(with: ["provider-unavailable", "rule-check-unavailable"])
+            || otherCoverageGaps.contains(where: { $0.ruleID == "coverage.ai-analysis-unavailable" }) {
+            hints.append("Some information couldn’t be retrieved this time. Try the analysis again later.")
+        }
+        if reasons.contains("not-yet-researched") {
+            hints.append("Information about some ingredients is still being gathered. Analyze again later to include it.")
+        }
         return hints
     }
 

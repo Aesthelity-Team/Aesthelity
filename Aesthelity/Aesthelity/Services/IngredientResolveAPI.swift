@@ -20,6 +20,8 @@ struct IngredientResolveRequest: Encodable {
     let format: String?
     /// Only applied when `format` is `analysis-input` (`complete` | `partial` | `unavailable`).
     let listStatus: String?
+    /// Earlier reviewed rows are proposals only; the server revalidates every ID.
+    let reviewedIngredients: [NormalizedIngredient]?
 
     init(
         ingredients: [String],
@@ -28,7 +30,8 @@ struct IngredientResolveRequest: Encodable {
         persist: Bool = false,
         sourceType: String? = nil,
         format: String? = nil,
-        listStatus: String? = nil
+        listStatus: String? = nil,
+        reviewedIngredients: [NormalizedIngredient]? = nil
     ) {
         self.contractVersion = 1
         self.ingredients = ingredients
@@ -38,6 +41,7 @@ struct IngredientResolveRequest: Encodable {
         self.sourceType = sourceType
         self.format = format
         self.listStatus = listStatus
+        self.reviewedIngredients = reviewedIngredients
     }
 }
 
@@ -53,6 +57,72 @@ struct IngredientResolveResponse: Decodable, Equatable {
     let providerStatus: String?
     let ingredients: [IngredientResolveRow]
     let persisted: PersistenceReceipt?
+    /// Review and Save share row identity, shape and coverage validation.
+    func validatedIngredients(for texts: [String]) throws -> [NormalizedIngredient] {
+        let rows = ingredients.sorted { $0.index < $1.index }
+        guard contractVersion == 1, ["ok", "degraded", "failed"].contains(status ?? ""),
+              status != "ok" || failureCode == nil,
+              rows.count == texts.count, rows.map(\.index) == Array(texts.indices),
+              rows.map(\.originalText) == texts else { throw BackendAnalysisAPIError.invalidResponse }
+        for row in rows {
+            let candidates = row.candidateIDs ?? []
+            guard let mapping = NormalizedIngredient.Mapping(rawValue: row.mapping),
+                  [row.ingredientID, row.suggestedID].compactMap({ $0 }).allSatisfy(CanonicalIngredientID.isValid),
+                  candidates.allSatisfy(CanonicalIngredientID.isValid), Set(candidates).count == candidates.count else {
+                throw BackendAnalysisAPIError.invalidResponse
+            }
+            let valid: Bool
+            switch mapping {
+            case .confirmed: valid = row.ingredientID != nil && row.suggestedID == nil && candidates.isEmpty
+            case .uncertain: valid = row.ingredientID == nil && candidates.isEmpty
+            case .ambiguous: valid = row.ingredientID == nil && row.suggestedID == nil && candidates.count >= 2
+            case .unmatched: valid = row.ingredientID == nil && row.suggestedID == nil && candidates.isEmpty
+            }
+            guard valid, row.reviewRequired != true || mapping != .confirmed, row.excluded != true || (mapping == .unmatched && !(row.exclusionReason ?? "").isEmpty),
+                  row.excluded == true || row.exclusionReason == nil else {
+                throw BackendAnalysisAPIError.invalidResponse
+            }
+        }
+        let normalized = rows.map { $0.asNormalizedIngredient() }
+        guard coverage == normalized.identityCoverage,
+              status != "failed" || !normalized.contains(where: { $0.mapping == .confirmed }) else {
+            throw BackendAnalysisAPIError.invalidResponse
+        }
+        return normalized
+    }
+
+}
+
+/// Server-verified rows returned from routine analysis, scoped to its exact inputs.
+struct IngredientVerificationPayload: Codable {
+    struct Product: Codable {
+        let productID: String
+        let listStatus: String
+        let coverage: String
+        let status: String
+        let ingredients: [IngredientResolveRow]
+    }
+    let contractVersion: Int
+    let activeCatalogVersion: Int
+    let resolverVersion: String
+    let providerStatus: String
+    let products: [Product]
+
+    func validatedRows(for request: AnalysisRequestPayload, catalogVersion: Int) throws -> [String: [NormalizedIngredient]] {
+        guard contractVersion == 1, activeCatalogVersion == catalogVersion,
+              !resolverVersion.isEmpty, resolverVersion.count <= 128,
+              products.map(\.productID) == request.products.map(\.productID),
+              Set(products.map(\.productID)).count == products.count else { throw APIClientError.invalidResponse }
+        var result: [String: [NormalizedIngredient]] = [:]
+        for (product, expected) in zip(products, request.products) {
+            guard product.listStatus == expected.listStatus.rawValue else { throw APIClientError.invalidResponse }
+            let response = IngredientResolveResponse(contractVersion: 1, status: product.status, coverage: product.coverage,
+                failureCode: providerStatus == "ok" ? nil : providerStatus, providerStatus: providerStatus,
+                ingredients: product.ingredients, persisted: nil)
+            result[product.productID] = try response.validatedIngredients(for: expected.ingredients.map(\.originalText))
+        }
+        return result
+    }
 }
 
 /// A single Save attempt. Cloud and device storage are separate writes.
@@ -82,37 +152,18 @@ enum ManualProductSaving {
         if let persist {
             do {
                 let response = try await persist()
-                let rows = response.ingredients.sorted { $0.index < $1.index }
-                // Matching and persistence are independent: the backend can
-                // store unresolved rows even when its matching provider fails.
-                guard response.contractVersion == 1,
-                      response.status == "ok" || response.status == "failed",
-                      response.status == "failed" || response.failureCode == nil,
-                      response.persisted?.productPath == "productIngredients/\(reviewed.id.uuidString)",
-                      rows.count == reviewed.ingredients.count,
-                      rows.map(\.index) == Array(reviewed.ingredients.indices),
-                      rows.map(\.originalText) == reviewed.ingredients.map(\.originalText),
-                      rows.allSatisfy({ NormalizedIngredient.Mapping(rawValue: $0.mapping) != nil }) else {
+                guard response.persisted?.productPath == "productIngredients/\(reviewed.id.uuidString)" else {
                     throw BackendAnalysisAPIError.invalidResponse
                 }
-                let ingredients = rows.map { $0.asNormalizedIngredient() }
-                let confirmed = ingredients.filter { $0.mapping == .confirmed }.count
-                let expectedCoverage = confirmed == 0 ? "unknown"
-                    : (confirmed == ingredients.count ? "complete" : "partial")
-                // Reject invalid confirmed IDs instead of silently downgrading a claimed match.
-                guard zip(rows, ingredients).allSatisfy({ pair in
-                    pair.0.mapping != "confirmed" || pair.1.mapping == .confirmed
-                }),
-                      response.status != "failed" || confirmed == 0,
-                      response.coverage == expectedCoverage else {
-                    throw BackendAnalysisAPIError.invalidResponse
-                }
+                let ingredients = try response.validatedIngredients(for: reviewed.ingredients.map(\.originalText))
                 product.ingredients = ingredients
                 coverage = response.coverage
                 cloudSaved = true
                 matchingFailed = response.status == "failed"
                 if matchingFailed {
                     note = "Saved the unresolved ingredient rows on this device and to the cloud. Ingredient matching failed; the saved rows and coverage are shown here. Your entries are still here; try Save again to retry matching."
+                } else if response.status == "degraded" {
+                    note = "Saved on this device and to the cloud. Verified matches were preserved, but some rows could not be verified. Try Review ingredients again to retry matching."
                 } else if ingredients != reviewed.ingredients || coverage != reviewCoverage {
                     note = "Saved on this device and to the cloud. Matching changed since Review; the latest saved matches and coverage are shown here."
                 }
@@ -136,7 +187,7 @@ enum ManualProductSaving {
     }
 }
 
-struct IngredientResolveRow: Decodable, Equatable {
+struct IngredientResolveRow: Codable, Equatable {
     let index: Int
     let originalText: String
     let status: String?
@@ -150,6 +201,17 @@ struct IngredientResolveRow: Decodable, Equatable {
     let reason: String?
     let canonicalName: String?
 
+    var tier: String? = nil
+    var source: String? = nil
+    var correction: NormalizedIngredient.Correction? = nil
+    var analysisKnowledge: String? = nil
+    var excluded: Bool? = nil
+    var exclusionReason: String? = nil
+    var resolutionMethod: String? = nil
+    var resolverVersion: String? = nil
+    var resolutionCatalogVersion: String? = nil
+    var reviewRequired: Bool? = nil
+
     /// Maps a backend resolve row into the app's stored `NormalizedIngredient` shape.
     ///
     /// Display rules for the manual-entry review list:
@@ -158,6 +220,21 @@ struct IngredientResolveRow: Decodable, Equatable {
     /// - AI tentative without a catalog ID → unmatched + warning carrying the best guess
     /// - ambiguous / unmatched → keep existing warning style
     func asNormalizedIngredient() -> NormalizedIngredient {
+        var result = baseNormalizedIngredient()
+        result.canonicalName = canonicalName ?? normalizedName
+        result.tier = tier
+        result.source = source
+        result.correction = correction
+        result.analysisKnowledge = analysisKnowledge
+        result.resolutionMethod = resolutionMethod
+        result.resolverVersion = resolverVersion
+        result.resolutionCatalogVersion = resolutionCatalogVersion
+        result.reviewRequired = reviewRequired ?? false
+        if excluded == true { result.exclusionReason = exclusionReason }
+        return result
+    }
+
+    private func baseNormalizedIngredient() -> NormalizedIngredient {
         let mappingValue = NormalizedIngredient.Mapping(rawValue: mapping) ?? .unmatched
         let candidates = candidateIDs ?? []
         switch mappingValue {
@@ -239,7 +316,8 @@ extension BackendAnalysisAPI {
         sourceType: String? = "manual",
         ai: Bool = true,
         format: String? = nil,
-        listStatus: String? = nil
+        listStatus: String? = nil,
+        reviewedIngredients: [NormalizedIngredient]? = nil
     ) async throws -> IngredientResolveResponse {
         let root = try baseURL()
         let url = root
@@ -265,7 +343,8 @@ extension BackendAnalysisAPI {
             persist: persist,
             sourceType: persist ? sourceType : nil,
             format: format,
-            listStatus: listStatus
+            listStatus: listStatus,
+            reviewedIngredients: reviewedIngredients
         )
         request.httpBody = try encoder.encode(payload)
         let (data, response) = try await session.data(for: request)

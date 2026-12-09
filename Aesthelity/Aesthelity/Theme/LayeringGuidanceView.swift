@@ -7,10 +7,20 @@ struct LayeringGuidanceView: View {
     var body: some View {
         let guidance = LayeringGuidance.evaluate(steps, period: period)
         VStack(alignment: .leading, spacing: 12) {
-            Text(guidance.isIncomplete ? "Layering order is uncertain" : "Suggested layering order")
+            Text("Suggested layering order")
                 .font(.headline)
-            if guidance.isIncomplete {
-                Text("Your saved order is shown. We need more product information to suggest a complete sequence.")
+            if !steps.isEmpty && (guidance.hasInferredPlacements || guidance.isIncomplete) {
+                Label(guidance.isIncomplete
+                      ? "Best-effort order; some positions are unverified. Steps we cannot place keep their saved slots. Follow product directions."
+                      : "Best-effort order; some positions are estimated. Follow product directions.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .accessibilityIdentifier("layering-inferred-warning")
+            }
+            if steps.isEmpty {
+                Text("Add products to your routine to see layering guidance.")
+            } else if !guidance.isIncomplete && !guidance.hasInferredPlacements {
+                Text("Based on product types. A complete ingredient list is not required for this general order; ingredient compatibility is checked separately.")
             }
             ForEach(Array(guidance.steps.enumerated()), id: \.offset) { index, step in
                 VStack(alignment: .leading, spacing: 4) {
@@ -24,6 +34,10 @@ struct LayeringGuidanceView: View {
             Text(LayeringGuidance.disclaimer).font(.caption)
             if let sourceURL = LayeringGuidance.sourceURL {
                 Link("Source · American Academy of Dermatology", destination: sourceURL)
+                    .font(.caption)
+            }
+            if let sourceURL = LayeringGuidance.tonerSourceURL {
+                Link("Toner guidance · Cleveland Clinic", destination: sourceURL)
                     .font(.caption)
             }
         }

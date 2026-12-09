@@ -223,6 +223,7 @@ public struct ArticleDetailView: View {
             // Bottom Tab Bar
             if showsTabBar {
                 articleTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
     }
@@ -236,7 +237,7 @@ public struct ArticleDetailView: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 14, weight: .semibold))
                 Text("Explore")
-                    .font(.system(size: 16, weight: .regular))
+                    .scaledFont(size: 16, weight: .regular)
             }
             .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
         }
@@ -248,13 +249,13 @@ public struct ArticleDetailView: View {
     private var guideHeroCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(article.badge)
-                .font(.system(size: 12, weight: .bold))
+                .scaledFont(size: 12, weight: .bold)
                 .tracking(0.6)
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
             
             Text(article.title)
                 .accessibilityIdentifier("explore-guide-title")
-                .font(.system(size: 22, weight: .bold))
+                .scaledFont(size: 22, weight: .bold)
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -270,7 +271,7 @@ public struct ArticleDetailView: View {
     private var articleIntroSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(article.metadata)
-                .font(.system(size: 13, weight: .semibold))
+                .scaledFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
             
             Rectangle()
@@ -278,7 +279,7 @@ public struct ArticleDetailView: View {
                 .frame(height: 1)
             
             Text(article.introduction)
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
                 .lineSpacing(4)
                 .padding(.top, 2)
@@ -289,7 +290,7 @@ public struct ArticleDetailView: View {
     private var keyTipsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Key Tips")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
             
             VStack(spacing: 12) {
@@ -318,11 +319,11 @@ public struct ArticleDetailView: View {
             
             VStack(alignment: .leading, spacing: 3) {
                 Text(tip.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 
                 Text(tip.subtitle)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
             }
             
@@ -343,7 +344,7 @@ public struct ArticleDetailView: View {
     private var relatedProductsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Related Products")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
             
             VStack(spacing: 12) {
@@ -382,14 +383,14 @@ public struct ArticleDetailView: View {
                 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(product.title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                     
                     Text(product.resolvedDetail() == nil ? "This product is no longer available." : product.subtitle)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                 }
                 
                 Spacer()
@@ -434,7 +435,7 @@ public struct ArticleDetailView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                     }
                     .frame(maxWidth: .infinity)
@@ -481,7 +482,7 @@ public struct ArticleDetailView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                 
                 if isSelected {

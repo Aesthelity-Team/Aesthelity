@@ -426,3 +426,283 @@ struct AnalysisCoverageTests {
         #expect(payload.isLimitedCoverage == true)
     }
 }
+
+@MainActor
+struct RoutineConfidenceTests {
+    /// Generated from the wire contract, including duplicate occurrences and per-check ID scopes.
+    static func saved(listStatuses: [String] = ["complete", "complete"],
+                      rowIDs: [[String?]] = [["water", "niacinamide"], ["glycerin", "panthenol"]],
+                      knowledgeGaps: Set<String> = [], assisted: Bool = false,
+                      interactionsFailed: Bool = false, missingContext: Bool = false) throws -> SavedPersonalAnalysis {
+        let productIDs = listStatuses.indices.map { _ in UUID().uuidString }
+        var requestProducts: [[String: Any]] = []
+        var verifiedProducts: [[String: Any]] = []
+        var allIDs = Set<String>()
+        var unknown = 0
+        for i in listStatuses.indices {
+            let values = listStatuses[i] == "unavailable" ? [] : rowIDs[i]
+            let requestRows: [[String: Any]] = values.enumerated().map { index, id in
+                var row: [String: Any] = ["originalText": id ?? "Unrecognized label \(index)", "mapping": id == nil ? "unmatched" : "confirmed"]
+                if let id { row["ingredientID"] = id; allIDs.insert(id) } else { unknown += 1 }
+                return row
+            }
+            let verificationRows = requestRows.enumerated().map { index, value in
+                var row = value
+                row["index"] = index
+                row["resolutionMethod"] = assisted ? "ai-supported-correction" : "name"
+                row["source"] = assisted ? "ai" : "approved"
+                return row
+            }
+            requestProducts.append(["productID": productIDs[i], "listStatus": listStatuses[i], "ingredients": requestRows, "catalogVersion": 1])
+            let count = values.compactMap { $0 }.count
+            verifiedProducts.append(["productID": productIDs[i], "listStatus": listStatuses[i], "status": "ok",
+                "coverage": count == 0 ? "unknown" : count == values.count ? "complete" : "partial", "ingredients": verificationRows])
+        }
+        let expected = allIDs.count >= 2 || unknown > 0
+        let gaps = interactionsFailed ? allIDs : knowledgeGaps
+        let assessed = expected ? allIDs.subtracting(gaps).sorted() : []
+        func check(_ status: String, requested: Bool = true, assessed: [String] = [], unassessed: [String] = []) -> [String: Any] {
+            ["status": status, "requested": requested, "scope": "Fixture scope", "assessedIngredientIDs": assessed, "unassessedIngredientIDs": unassessed]
+        }
+        let checks = ["identity": check(allIDs.isEmpty ? "not_assessed" : unknown == 0 ? "assessed" : "partial", assessed: allIDs.sorted()),
+                      "interactions": check(!expected ? "not_applicable" : interactionsFailed ? "unavailable" : gaps.isEmpty && unknown == 0 ? "assessed" : "partial",
+                                            requested: expected, assessed: assessed, unassessed: expected ? gaps.sorted() : []),
+                      "skinProfile": check("not_applicable", requested: false),
+                      "recordedAllergens": check(missingContext ? "not_assessed" : "not_applicable")]
+        let incomplete = listStatuses.contains { $0 != "complete" } || unknown > 0 || !gaps.isEmpty || missingContext
+        let requestJSON: [String: Any] = ["contractVersion": 1, "period": "am", "products": requestProducts,
+            "recordedAllergies": ["status": missingContext ? "unknown" : "known", "ingredientIDs": []]]
+        let responseJSON: [String: Any] = ["contractVersion": 1, "ruleVersion": "fixture", "period": "am", "activeCatalogVersion": 1,
+            "outcome": "noFindings", "completeness": incomplete ? "incomplete" : "complete", "productIDs": productIDs, "findings": [], "limitations": [],
+            "coverage": ["status": incomplete ? "incomplete" : "complete", "unknownIngredientCount": unknown, "identifiedIngredientCount": allIDs.count,
+                "analysisKnowledgeGapCount": expected ? gaps.count : 0, "missingReferenceCount": 0, "limitations": [], "checks": checks,
+                "assessmentLevel": interactionsFailed ? "minimal" : incomplete ? "limited" : "full"],
+            "ingredientVerification": ["contractVersion": 1, "activeCatalogVersion": 1, "resolverVersion": "fixture-v1", "providerStatus": "ok", "products": verifiedProducts]]
+        let decoder = JSONDecoder()
+        return SavedPersonalAnalysis(schemaVersion: 1, routineID: UUID(),
+            request: try decoder.decode(AnalysisRequestPayload.self, from: JSONSerialization.data(withJSONObject: requestJSON)),
+            response: try decoder.decode(AnalysisResponsePayload.self, from: JSONSerialization.data(withJSONObject: responseJSON)),
+            productNames: Dictionary(uniqueKeysWithValues: productIDs.enumerated().map { ($0.element, "Product \($0.offset + 1)") }), savedAt: Date())
+    }
+
+    @Test func countsSeparateOccurrencesUniqueKnowledgeAndAIProvenance() throws {
+        let value = try Self.saved(rowIDs: [["water", "niacinamide"], ["water", "glycerin"]], knowledgeGaps: ["water"], assisted: true)
+        let evidence = try #require(RoutineConfidence.Evidence(value))
+        #expect(evidence.breakdown.assisted == 4)
+        #expect(evidence.breakdown.reliable == 0)
+        #expect(evidence.breakdown.unresolved == 0)
+        #expect(evidence.breakdown.identifiedUnique == 3)
+        #expect(evidence.breakdown.limitedUnique == 1)
+        #expect(evidence.breakdown.supportedUnique == 2)
+    }
+
+    @Test func unavailableProductIsCountedSeparatelyFromManyKnownRows() throws {
+        let value = try Self.saved(listStatuses: ["complete", "unavailable"], rowIDs: [["water", "niacinamide", "glycerin", "panthenol"], []])
+        let evidence = try #require(RoutineConfidence.Evidence(value))
+        #expect(evidence.breakdown.unavailableLists == 1)
+        #expect(evidence.breakdown.reliable == 4)
+    }
+
+    @Test func legacyMetadataIsUnavailableRatherThanZero() throws {
+        var value = try Self.saved()
+        var response = value.response
+        response.coverage = nil
+        value = SavedPersonalAnalysis(schemaVersion: 1, routineID: value.routineID, request: value.request,
+            response: response, productNames: value.productNames, savedAt: value.savedAt)
+        #expect(RoutineConfidence.Evidence(value) == nil)
+        #expect(RoutineConfidence.evaluate(value) == nil)
+    }
+
+    @Test func snapshotFreshnessIgnoresCompletionTicks() {
+        let id = UUID()
+        let first = RoutineStepItem(id: id, stepNumber: 1, title: "Cleanser", subtitle: "", state: .incomplete)
+        let completed = RoutineStepItem(id: id, stepNumber: 1, title: "Cleanser", subtitle: "Done", state: .complete)
+        #expect(PersonalAnalysisInput.confidenceKey([first]) == PersonalAnalysisInput.confidenceKey([completed]))
+        let changed = RoutineStepItem(id: id, stepNumber: 1, title: "Different product", subtitle: "", state: .incomplete)
+        #expect(PersonalAnalysisInput.confidenceKey([first]) != PersonalAnalysisInput.confidenceKey([changed]))
+    }
+    @Test func availableInformationRatingTable() throws {
+        #expect(try RoutineConfidence.evaluate(Self.saved())?.rating == .high)
+        #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["partial", "complete"]))?.rating == .moderate)
+        #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["complete", "unavailable"]))?.rating == .moderate)
+        #expect(try RoutineConfidence.evaluate(Self.saved(rowIDs: [[nil], [nil]]))?.rating == .limited)
+        #expect(try RoutineConfidence.evaluate(Self.saved(assisted: true))?.rating == .moderate)
+        #expect(try RoutineConfidence.evaluate(Self.saved(interactionsFailed: true))?.rating == .limited)
+    }
+
+    @Test func identifiedMajorityReceivesCreditDespiteUnresolvedRows() throws {
+        let quarter = try Self.saved(rowIDs: [["water", nil], ["glycerin", "panthenol"]])
+        let above = try Self.saved(rowIDs: [["water", nil], ["glycerin", "panthenol", nil]])
+        #expect(RoutineConfidence.evaluate(quarter)?.rating == .moderate)
+        #expect(RoutineConfidence.evaluate(above)?.rating == .moderate)
+    }
+
+    @Test func completedKnowledgeChecksReceiveCredit() throws {
+        let quarter = try Self.saved(knowledgeGaps: ["water"])
+        let above = try Self.saved(rowIDs: [["water", "niacinamide"], ["glycerin", "panthenol", "retinol"]], knowledgeGaps: ["water", "retinol"])
+        let bounded = try #require(RoutineConfidence.evaluate(quarter))
+        #expect(bounded.rating == .high)
+        #expect(bounded.breakdown.unresolved == 0)
+        #expect(bounded.reasons.contains { $0.code == .limitedKnowledge })
+        #expect(!bounded.reasons.contains { $0.code == .unresolvedIdentification })
+        #expect(RoutineConfidence.evaluate(above)?.rating == .moderate)
+    }
+
+    @Test func zeroDenominatorsAndMissingContextAreFeatureSpecific() throws {
+        let empty = try Self.saved(listStatuses: ["unavailable"], rowIDs: [[]])
+        #expect(RoutineConfidence.evaluate(empty)?.rating == .limited)
+        let single = try Self.saved(listStatuses: ["complete"], rowIDs: [["water"]], missingContext: true)
+        let value = try #require(RoutineConfidence.evaluate(single))
+        #expect(value.rating == .high)
+        #expect(value.breakdown.supportedUnique == 0)
+        #expect(value.breakdown.notAssessedUnique == 1)
+        #expect(value.contextLimitations.count >= 2)
+        #expect(try RoutineConfidence.evaluate(Self.saved(missingContext: true))?.rating == .high)
+    }
+
+    @Test func oneSupportedFindingCannotRescueUnassessableRoutine() throws {
+        let original = try Self.saved(interactionsFailed: true)
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original.response)) as? [String: Any])
+        json["outcome"] = "findings"
+        json["findings"] = [["ruleID": "fixture-supported", "categoryID": "interaction", "outcome": "caution", "ruleStatus": "supported",
+            "productIDs": original.request.products.map(\.productID), "ingredientIDs": [],
+            "explanation": "One supported finding", "reason": "Fixture", "limitations": []]]
+        let response = try JSONDecoder().decode(AnalysisResponsePayload.self, from: JSONSerialization.data(withJSONObject: json))
+        let saved = SavedPersonalAnalysis(schemaVersion: 1, routineID: original.routineID, request: original.request,
+            response: response, productNames: original.productNames, savedAt: original.savedAt)
+        #expect(RoutineConfidence.evaluate(saved)?.rating == .limited)
+        #expect(saved.response.findings.count == 1)
+    }
+
+    @Test func occurrenceAndUniqueCountsStayAccurateUnderPositivePolicy() throws {
+        let first: [String?] = (0..<50).map { $0 < 13 ? nil : "water" }
+        let second: [String?] = (0..<50).map { $0 < 13 ? nil : "glycerin" }
+        let unresolved = try Self.saved(rowIDs: [first, second])
+        #expect(RoutineConfidence.evaluate(unresolved)?.breakdown.unresolved == 26)
+        #expect(RoutineConfidence.evaluate(unresolved)?.rating == .moderate)
+        let ids = (0..<100).map { "ingredient-\($0)" }
+        let uniqueRows: [[String?]] = [Array(ids.prefix(50)), Array(ids.suffix(50))]
+        let exactly = try Self.saved(rowIDs: uniqueRows, knowledgeGaps: Set(ids.prefix(25)))
+        let above = try Self.saved(rowIDs: uniqueRows, knowledgeGaps: Set(ids.prefix(26)))
+        #expect(RoutineConfidence.evaluate(exactly)?.rating == .high)
+        #expect(RoutineConfidence.evaluate(above)?.rating == .high)
+    }
+
+    @Test func oneUnidentifiedProductCannotHideBehindOtherProductOccurrences() throws {
+        let many: [String?] = (0..<99).map { $0.isMultiple(of: 2) ? "water" : "glycerin" }
+        let saved = try Self.saved(rowIDs: [many, [nil]])
+        #expect(RoutineConfidence.evaluate(saved)?.rating == .moderate)
+    }
+
+    @Test func excludedPackagingCannotMakeAnEmptyProductLookWellSupported() throws {
+        let original = try Self.saved(rowIDs: [["water", "niacinamide"], [nil]])
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(original.response)) as? [String: Any])
+        var verification = try #require(json["ingredientVerification"] as? [String: Any])
+        var products = try #require(verification["products"] as? [[String: Any]])
+        var rows = try #require(products[1]["ingredients"] as? [[String: Any]])
+        rows[0]["excluded"] = true
+        rows[0]["exclusionReason"] = "Packaging text"
+        products[1]["ingredients"] = rows
+        verification["products"] = products
+        json["ingredientVerification"] = verification
+        var coverage = try #require(json["coverage"] as? [String: Any])
+        coverage["unknownIngredientCount"] = 0
+        coverage["status"] = "complete"
+        coverage["assessmentLevel"] = "full"
+        var checks = try #require(coverage["checks"] as? [String: [String: Any]])
+        checks["identity"]?["status"] = "assessed"
+        checks["interactions"]?["status"] = "assessed"
+        coverage["checks"] = checks
+        json["coverage"] = coverage
+        json["completeness"] = "complete"
+        let response = try JSONDecoder().decode(AnalysisResponsePayload.self, from: JSONSerialization.data(withJSONObject: json))
+        let saved = SavedPersonalAnalysis(schemaVersion: 1, routineID: original.routineID, request: original.request,
+            response: response, productNames: original.productNames, savedAt: original.savedAt)
+        let result = try #require(RoutineConfidence.evaluate(saved))
+        #expect(result.rating == .moderate)
+        #expect(result.breakdown.excluded == 1)
+        #expect(result.breakdown.unresolved == 0)
+        #expect(result.reasons.contains { $0.code == .unusableProduct })
+    }
+
+    @Test func broadIdentityCoverageWithLargeKnowledgeGapsRemainsUseful() throws {
+        let ids = (0..<20).map { "ingredient-\($0)" }
+        let rows: [[String?]] = [Array(ids.prefix(10)), Array(ids.suffix(10))]
+        let value = try #require(RoutineConfidence.evaluate(Self.saved(rowIDs: rows, knowledgeGaps: Set(ids.prefix(18)))))
+        #expect(value.rating == .moderate)
+        #expect(value.breakdown.limitedUnique == 18)
+        #expect(value.reasons.contains { $0.code == .limitedKnowledge })
+        #expect(value.summary.contains("completed 2 of 20"))
+        #expect(value.ruleVersion == 2)
+    }
+
+    @Test func mostlyUnidentifiedInputStillHasLowConfidence() throws {
+        let value = try #require(RoutineConfidence.evaluate(Self.saved(rowIDs: [["water", nil, nil, nil], ["glycerin", nil, nil, nil]])))
+        #expect(value.rating == .low)
+        #expect(value.breakdown.unresolved == 6)
+    }
+
+    @Test func highRequiresBroadCheckSupportAndDoesNotHideMissingLists() throws {
+        let ids = (0..<8).map { "ingredient-\($0)" }
+        let rows: [[String?]] = [Array(ids.prefix(4)), Array(ids.suffix(4))]
+        #expect(try RoutineConfidence.evaluate(Self.saved(rowIDs: rows, knowledgeGaps: Set(ids.prefix(3))))?.rating == .high)
+        #expect(try RoutineConfidence.evaluate(Self.saved(rowIDs: rows, knowledgeGaps: Set(ids.prefix(4))))?.rating == .moderate)
+        #expect(try RoutineConfidence.evaluate(Self.saved(listStatuses: ["complete", "unavailable"]))?.rating == .moderate)
+    }
+
+    @Test func sharedFreshnessAndNotAnalyzedState() throws {
+        let value = try Self.saved()
+        #expect(RoutineConfidence.state(saved: nil, routineID: value.routineID, request: value.request,
+            names: value.productNames, catalogVersion: 1, steps: []) == .notAnalyzed)
+        let shared = RoutineConfidence.state(saved: value, routineID: value.routineID, request: value.request,
+            names: value.productNames, catalogVersion: 1, steps: [])
+        #expect(shared == .rated(try #require(RoutineConfidence.evaluate(value))))
+        var changed = value.request
+        changed.researchContext = ResearchContext(productNames: value.productNames, skin: .init(skinType: "Dry", concerns: []), allergenNames: [])
+        #expect(RoutineConfidence.state(saved: value, routineID: value.routineID, request: changed,
+            names: value.productNames, catalogVersion: 1, steps: []) == .needsUpdating)
+        var snapshotBound = value
+        snapshotBound.confidenceInputKey = Data([1, 2, 3])
+        #expect(RoutineConfidence.state(saved: snapshotBound, routineID: value.routineID, request: value.request,
+            names: value.productNames, catalogVersion: 1, steps: []) == .needsUpdating)
+    }
+
+}
+
+
+import XCTest
+import SwiftUI
+
+@MainActor
+final class RoutineConfidenceLayoutTests: XCTestCase {
+    func testExpandedBreakdownAtLargestDynamicType() throws {
+        let saved = try RoutineConfidenceTests.saved(listStatuses: ["partial", "complete"], knowledgeGaps: ["water"])
+        let confidence = try XCTUnwrap(RoutineConfidence.evaluate(saved))
+        let normal = UIHostingController(rootView: RoutineConfidenceBreakdown(confidence: confidence, initiallyExpanded: true))
+        let large = UIHostingController(rootView: RoutineConfidenceBreakdown(confidence: confidence, initiallyExpanded: true)
+            .environment(\.dynamicTypeSize, .accessibility5))
+        let width: CGFloat = 390
+        let normalSize = normal.sizeThatFits(in: CGSize(width: width, height: 20000))
+        let largeSize = large.sizeThatFits(in: CGSize(width: width, height: 20000))
+        XCTAssertGreaterThan(largeSize.height, normalSize.height)
+        XCTAssertLessThan(largeSize.height, 20000)
+        let renderer = ImageRenderer(content: RoutineConfidenceBreakdown(confidence: confidence, initiallyExpanded: true)
+            .environment(\.dynamicTypeSize, .accessibility5)
+            .frame(width: width).fixedSize(horizontal: false, vertical: true))
+        var rendered: UIImage?
+        renderer.render(rasterizationScale: 1) { size, draw in
+            rendered = UIGraphicsImageRenderer(size: size).image { context in
+                context.cgContext.translateBy(x: 0, y: size.height)
+                context.cgContext.scaleBy(x: 1, y: -1)
+                draw(context.cgContext)
+            }
+        }
+        let image = try XCTUnwrap(rendered)
+        let pixels = try XCTUnwrap(image.cgImage?.dataProvider?.data) as Data
+        XCTAssertGreaterThan(Set(pixels).count, 8, "The rendered breakdown must contain visible content.")
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "Expanded confidence breakdown - largest Dynamic Type"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

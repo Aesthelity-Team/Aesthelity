@@ -3,6 +3,72 @@ import Testing
 @testable import Aesthelity
 
 struct LibraryIntegrationTests {
+    @MainActor @Test func unsavedExitRequiresExplicitChoiceAndSuccessfulSave() {
+        let guardrail = RoutineEditorExitGuard()
+        var exits = 0
+        var saves = 0
+        guardrail.request(hasChanges: true) { exits += 1 }
+        #expect(guardrail.showingPrompt && exits == 0)
+        guardrail.keepEditing()
+        #expect(!guardrail.showingPrompt && exits == 0)
+        guardrail.request(hasChanges: true) { exits += 1 }
+        guardrail.save { saves += 1; return false }
+        #expect(exits == 0 && saves == 1)
+        guardrail.request(hasChanges: true) { exits += 1 }
+        guardrail.save { saves += 1; return true }
+        #expect(exits == 1 && saves == 2)
+        guardrail.request(hasChanges: true) { exits += 1 }
+        guardrail.discard()
+        #expect(exits == 2 && saves == 2)
+        guardrail.request(hasChanges: false) { exits += 1 }
+        #expect(exits == 3 && !guardrail.showingPrompt)
+    }
+
+    @Test func routineDraftTracksSchedulePeriodNamesAndStepOrder() {
+        let steps = [RoutineStepItem(stepNumber: 1, title: "Cleanser", subtitle: "", state: .incomplete),
+                     RoutineStepItem(stepNumber: 2, title: "Cream", subtitle: "", state: .incomplete)]
+        let original = RoutineRecord(name: "Morning", steps: steps)
+        #expect(RoutineEditor.draft(original, name: original.name, period: original.period, steps: steps) == original)
+        #expect(RoutineEditor.draft(original, name: "Changed", period: original.period, steps: steps) != original)
+        #expect(RoutineEditor.draft(original, name: original.name, period: .pm, steps: steps) != original)
+        #expect(RoutineEditor.draft(original, name: original.name, period: original.period, steps: Array(steps.reversed())) != original)
+        var schedule = original
+        schedule.reminderTime = "8:30 AM"
+        #expect(RoutineEditor.draft(schedule, name: original.name, period: original.period, steps: steps) != original)
+    }
+
+    @Test func routinePickerUsesOnlyLibraryProductsAndDeduplicatesManualSaves() {
+        let manual = ManualProduct(name: "Fresh manual", rawIngredientList: "Water", ingredients: [])
+        let stale = ProductDetailItem(id: manual.id, title: "Old name", subtitle: "", ingredients: ["Water"])
+        let saved = ProductDetailItem(title: "Saved cleanser", subtitle: "", ingredients: ["Water", "Glycerin"], catalogId: "obf-123")
+        let records = [LibraryRecord(id: manual.id.uuidString, ownerUID: "alice", data: LibrarySnapshot(stale)),
+                       LibraryRecord(id: saved.libraryID, ownerUID: "alice", data: LibrarySnapshot(saved))]
+        #expect(RoutineLibraryProducts.snapshots(manual: [], saved: []).isEmpty)
+        let products = RoutineLibraryProducts.snapshots(manual: [manual], saved: records)
+        #expect(products.count == 2)
+        #expect(products.first { $0.reference == .manual(manual.id) }?.name == manual.name)
+        #expect(products.first { $0.reference == .catalog("obf-123") }?.ingredientNames == ["Water", "Glycerin"])
+    }
+
+    @MainActor @Test func binaryStepCompletionPersistsAndAcceptsLegacyActiveState() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("routines.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = RoutineStore(fileURL: url)
+        var routine = RoutineRecord(name: "Morning", steps: [RoutineStepItem(stepNumber: 1,
+            title: "Cleanser", subtitle: "", state: .incomplete)])
+        try store.save(routine)
+        routine.steps[0].state = routine.steps[0].state.toggledCompletion
+        try store.update(routine)
+        #expect(RoutineStore(fileURL: url).routines[0].steps[0].state == .complete)
+        routine.steps[0].state = routine.steps[0].state.toggledCompletion
+        try store.update(routine)
+        #expect(RoutineStore(fileURL: url).routines[0].steps[0].state == .incomplete)
+        let legacy = try JSONDecoder().decode(StepState.self, from: Data(#""active""#.utf8))
+        routine.steps[0].state = legacy.toggledCompletion
+        try store.update(routine)
+        #expect(RoutineStore(fileURL: url).routines[0].steps[0].state == .complete)
+    }
+
     @Test func manualIdentityAndSnapshotSurviveReopening() throws {
         let id = UUID()
         let product = ProductDetailItem(id: id, title: "Custom cleanser", subtitle: "Gentle", brand: "Test", category: .cleanser,
@@ -12,6 +78,44 @@ struct LibraryIntegrationTests {
         #expect(snapshot.detail(id: id.uuidString).ingredients == ["Water"])
         #expect(snapshot.detail(id: id.uuidString).ingredientListStatus == .partial)
         #expect(snapshot.detail(id: id.uuidString).category == .cleanser)
+    }
+
+    @MainActor @Test func libraryIngredientsSurviveRoutineSaveReloadAndCloudMapping() throws {
+        let product = ProductDetailItem(title: "Cleanser", subtitle: "", category: .cleanser,
+            ingredients: ["AQUA", "SALICYLIC ACID"], ingredientListStatus: .partial, catalogId: "obf-123")
+        let detail = LibrarySnapshot(product).detail(id: product.libraryID)
+        #expect(detail.resolvedRoutineSnapshot.reference == .catalog("obf-123"))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("routines.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = RoutineStore(fileURL: url)
+        let routine = try store.addProduct(title: detail.title, subtitle: "", period: .am,
+            productId: detail.id, product: detail.resolvedRoutineSnapshot)
+        let restored = RoutineStore(fileURL: url).routines[0].steps[0]
+        #expect(restored.product?.ingredientNames == product.ingredients)
+        #expect(restored.product?.listStatus == "partial")
+        #expect(RoutineStepItem(fromDatabaseDictionary: restored.toDatabaseDictionary())?.product == restored.product)
+        #expect(routine.steps[0].product == restored.product)
+    }
+
+    @MainActor @Test func repairsOnlyMissingSnapshotsWithMatchingIdentity() throws {
+        let detail = ProductDetailItem(title: "Cream", subtitle: "", ingredients: ["Water"])
+        let missing = RoutineStepItem(stepNumber: 1, title: "Cream", subtitle: "", state: .incomplete, productId: detail.id)
+        let unrelated = RoutineStepItem(stepNumber: 2, title: "Cream", subtitle: "", state: .incomplete, productId: UUID())
+        let existing = RoutineStepItem(stepNumber: 3, title: "Cream", subtitle: "", state: .incomplete,
+            productId: detail.id, product: RoutineProductSnapshot(detail: ProductDetailItem(title: "Original", subtitle: "", ingredients: ["Glycerin"])))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("routines.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = RoutineStore(fileURL: url)
+        try store.save(RoutineRecord(name: "Morning", steps: [missing, unrelated, existing]))
+        try store.restoreMissingIngredientSnapshots(from: [detail])
+        let steps = RoutineStore(fileURL: url).routines[0].steps
+        #expect(steps[0].id == missing.id)
+        #expect(steps[0].product?.ingredientNames == ["Water"])
+        #expect(steps[1] == unrelated)
+        #expect(steps[2] == existing)
+        let before = try Data(contentsOf: url)
+        try store.restoreMissingIngredientSnapshots(from: [detail])
+        #expect(try Data(contentsOf: url) == before)
     }
 
     @MainActor @Test func deleteUsesAuthenticatedRequestAndDecodesResult() async throws {

@@ -39,6 +39,7 @@ final class SkinProfileStore: ObservableObject {
     /// Marked as skipped (not "not started") so signing in again doesn't refill it from the account.
     func clear() throws {
         try save(.skipped)
+        AccountBackupStatus().markProfileClearedOnPhone(for: FirebaseAuthService.shared.userId)
     }
 
     /// Removes the saved profile from this phone and resets to an empty one.
