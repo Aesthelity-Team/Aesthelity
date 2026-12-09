@@ -128,15 +128,18 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
     // MARK: - Ingredient Section Extraction
 
     private static let ingredientHeadingPatterns: [String] = [
+        // Formula numbers and other OCR text can precede the printed heading.
+        // Inline headings require a colon so marketing prose is not a list start.
+        #"\b(?:(?:active|inactive|other)\s+)?ingredients?(?:\s+list)?(?:\s*\([^)]*\))?\s*:\s*"#,
         #"^(?:(?:active|inactive|other)\s+)?ingredients?(?:\s+list)?(?:\s*\([^)]*\))?\s*(?:[:\-—–]\s*|\s*$)"#,
         #"^may\s+contain(?:\s*(?:\(\s*\+\s*/\s*-\s*\)|\[\s*\+\s*/\s*-\s*\]))?\s*(?:[:\-—–]\s*|\s*$)"#
     ]
 
     private static let nonIngredientHeadingPattern: String =
-        #"^(?:directions?|how\s+to\s+use|suggested\s+use|to\s+use|usage|uses|purpose|application|warnings?|cautions?|precautions?|safety|sunburn\s+alert|keep\s+out\s+of\s+reach(?:\s+of\s+children)?|for\s+external\s+use\s+only|questions\??|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for|in)|made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|origin|imported\s+by|responsible\s+person|address|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|(?:ean|upc|gtin|sku)(?:\s+(?:code|no\.?|number))?|(?:lot|batch)(?:\s+(?:no\.?|number|code))?|(?:mfg|exp|expiry|expiration|best\s+before|use\s+before)\b|pao|period\s+after\s+opening|(?:fda|ce|ukca|eac)\b|recycl(?:e|ing)|store\s+at|storage|net\s+wt\.?)\b\s*(?::|-|—)?\s*"#
+        #"^(?:directions?|how\s+to\s+use|suggested\s+use|to\s+use|usage|uses|purpose|application|warnings?|cautions?|precautions?|safety|sunburn\s+alert|keep\s+out\s+of\s+reach(?:\s+of\s+children)?|for\s+external\s+use\s+only|questions?(?:\s+or\s+comments?)?|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for|in)|made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|origin|imported\s+by|responsible\s+person|address|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|(?:ean|upc|gtin|sku)(?:\s+(?:code|no\.?|number))?|(?:lot|batch)(?:\s+(?:no\.?|number|code))?|(?:mfg|exp|expiry|expiration|best\s+before|use\s+before)\b|pao|period\s+after\s+opening|(?:fda|ce|ukca|eac)\b|recycl(?:e|ing)|store\s+at|storage|net\s+wt\.?)\b\??\s*(?::|-|—)?\s*"#
 
     private static let inlineTrailingNonIngredientPattern: String =
-        #"(?:^|(?<=[.!?\s]))(?:directions?|how\s+to\s+use|suggested\s+use|warnings?|cautions?|precautions?|sunburn\s+alert|for\s+external\s+use\s+only|keep\s+out\s+of\s+reach\s+of\s+children|questions\?|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for|in)|made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|(?:ean|upc|gtin|sku)(?:\s+(?:code|no\.?|number))?|(?:lot|batch)(?:\s+(?:no\.?|number|code))?|(?:mfg|exp|expiry|expiration|best\s+before|use\s+before)\b|pao|period\s+after\s+opening|(?:fda|ce|ukca|eac)\b|recycl(?:e|ing)|responsible\s+person|imported\s+by|address)\b"#
+        #"(?:^|(?<=[.!?\s]))(?:directions?|how\s+to\s+use|suggested\s+use|warnings?|cautions?|precautions?|sunburn\s+alert|for\s+external\s+use\s+only|keep\s+out\s+of\s+reach\s+of\s+children|questions?(?:\s+or\s+comments?)?|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for|in)|made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|(?:ean|upc|gtin|sku)(?:\s+(?:code|no\.?|number))?|(?:lot|batch)(?:\s+(?:no\.?|number|code))?|(?:mfg|exp|expiry|expiration|best\s+before|use\s+before)\b|pao|period\s+after\s+opening|(?:fda|ce|ukca|eac)\b|recycl(?:e|ing)|responsible\s+person|imported\s+by|address|(?:is\s+a\s+)?trademark\s+of)\b"#
 
     /// Extracts only the ingredient list section(s) from OCR text so brand names, directions,
     /// warnings, and marketing copy do not reach downstream ingredient matching.
@@ -258,12 +261,37 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
     }
 
     private static func splitAtInlineTrailingSection(_ line: String) -> (String, Bool) {
-        guard let range = line.range(of: inlineTrailingNonIngredientPattern, options: [.regularExpression, .caseInsensitive]) else {
+        let ranges = [inlineTrailingNonIngredientPattern, packagingFooterPattern].compactMap {
+            line.range(of: $0, options: [.regularExpression, .caseInsensitive])
+        }
+        guard let range = ranges.min(by: { $0.lowerBound < $1.lowerBound }) else {
             return (line.trimmingCharacters(in: .whitespacesAndNewlines), false)
         }
-        let prefix = String(line[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        var boundary = range.lowerBound
+        // Vision can merge the last all-caps ingredient with a mixed-case company footer:
+        // "LINALOOL Jergens Skincare Experts lions or comments? Corp". Once a footer
+        // is confirmed, exclude the company name before its marker as well. Casing alone
+        // never ends a list, so mixed-case ingredient names remain reviewable.
+        if let transition = line.range(of: #"^[^\p{Ll}\n]*\p{Lu}[^\p{Ll}\n]*?\s+(?=\p{Lu}\p{Ll})"#,
+                                       options: .regularExpression),
+           transition.upperBound < boundary {
+            boundary = transition.upperBound
+        } else if line.range(of: #"\bskin\s*care\s+experts?\b"#,
+                             options: [.regularExpression, .caseInsensitive]) != nil {
+            // With no casing or separator between the ingredient and company name,
+            // their boundary is ambiguous. Omit that final entry for manual review
+            // rather than submitting the company name as part of an ingredient.
+            boundary = line[..<boundary].lastIndex(where: { ",;•".contains($0) || $0.isNewline })
+                ?? line.startIndex
+        }
+        let prefix = String(line[..<boundary]).trimmingCharacters(in: .whitespacesAndNewlines)
         return (prefix, true)
     }
+
+    // Recognize surviving footer fragments even when OCR loses "Questions" or
+    // "is a trademark of". These are packaging prose, never INCI ingredient names.
+    private static let packagingFooterPattern =
+        #"(?:\(?\s*\b(?:code\s+)?f\s*\.\s*i\s*\.\s*l\s*\.|\b(?:keep\s+upright|while\s+pumping|skin\s*care\s+experts?|(?:or\s+)?comments?\s*\?|(?:registered\s+)?trademark|copyright|all\s+rights\s+reserved|customer\s+(?:care|service)|corp(?:oration)?\b)|(?<!\d)\d[\d\s-]{10,}\d(?!\d))"#
 
     private static func isStandaloneFooterLine(_ line: String) -> Bool {
         let lower = line.lowercased()
@@ -286,6 +314,8 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
         guard candidate.unicodeScalars.contains(where: CharacterSet.letters.contains),
               candidate.range(of: #"^[\d\s./-]+$"#, options: .regularExpression) == nil,
               !isNonIngredientHeading(candidate),
+              candidate.range(of: inlineTrailingNonIngredientPattern, options: [.regularExpression, .caseInsensitive]) == nil,
+              candidate.range(of: packagingFooterPattern, options: [.regularExpression, .caseInsensitive]) == nil,
               candidate.range(of: #"^(?:made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|origin\s*:|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|ean|upc|gtin|sku|lot|batch|mfg|exp|expiry|expiration|best\s+before|use\s+before|pao|period\s+after\s+opening|fda|ce|ukca|eac|recycl(?:e|ing)|distributed\s+by|manufactured\s+(?:by|for|in)|imported\s+by|responsible\s+person|address)\b"#,
               options: [.regularExpression, .caseInsensitive]) == nil else {
             return false
@@ -306,6 +336,17 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
         let candidates = IngredientLabelParser.ingredientNames(in: text)
         guard candidates.count >= 4 else { return false }
 
+        // A short average hides long marketing paragraphs among many short INCI names.
+        // A headingless crop must contain only plausible entries; otherwise ask for
+        // a closer scan instead of presenting bottle copy as ingredients.
+        guard candidates.allSatisfy({ candidate in
+            isIngredientCandidate(candidate)
+                && candidate.count <= 120
+                && candidate.split(whereSeparator: \.isWhitespace).count <= 10
+                && candidate.range(of: #"[!?™®]|\b(?:cleanses|hydrates|controls|disrupting|technology|dermatologist|non-comedogenic|skin\s+barrier)\b"#,
+                                   options: [.regularExpression, .caseInsensitive]) == nil
+        }) else { return false }
+
         let totalWords = candidates.reduce(0) { count, name in
             count + name.split(whereSeparator: \.isWhitespace).count
         }
@@ -318,8 +359,16 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
     public static func orderObservationsIntoLines(_ observations: [RecognizedObservation]) -> [String] {
         guard !observations.isEmpty else { return [] }
 
+        // Rotated barcode digits are not horizontal label text. Preserve them for
+        // raw-text review after the label instead of inserting them mid-ingredient.
+        let verticalNumbers = observations.filter {
+            $0.boundingBox.height > $0.boundingBox.width * 1.5
+                && !$0.text.unicodeScalars.contains(where: CharacterSet.letters.contains)
+        }
+        let horizontalObservations = observations.filter { !verticalNumbers.contains($0) }
+
         // Sort top-to-bottom first (larger midY is higher in the image).
-        let topToBottom = observations.sorted { lhs, rhs in
+        let topToBottom = horizontalObservations.sorted { lhs, rhs in
             if abs(lhs.boundingBox.midY - rhs.boundingBox.midY) > 0.0001 {
                 return lhs.boundingBox.midY > rhs.boundingBox.midY
             }
@@ -329,8 +378,14 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
         var rows: [[RecognizedObservation]] = []
         for item in topToBottom {
             if var lastRow = rows.last, let anchor = lastRow.first {
-                let tolerance = max(min(anchor.boundingBox.height, item.boundingBox.height) * 0.55, 0.015)
-                if abs(anchor.boundingBox.midY - item.boundingBox.midY) <= tolerance {
+                let tolerance = max(min(anchor.boundingBox.height, item.boundingBox.height) * 0.55, 0.002)
+                // Neighboring rows often have overlapping Vision boxes. Only join
+                // fragments that also sit beside each other, never stacked text.
+                let sitsBesideRow = lastRow.allSatisfy {
+                    min($0.boundingBox.maxX, item.boundingBox.maxX)
+                        - max($0.boundingBox.minX, item.boundingBox.minX) <= 0.002
+                }
+                if sitsBesideRow && abs(anchor.boundingBox.midY - item.boundingBox.midY) <= tolerance {
                     lastRow.append(item)
                     rows[rows.count - 1] = lastRow
                     continue
@@ -343,7 +398,7 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
             row.sorted { $0.boundingBox.minX < $1.boundingBox.minX }
                 .map(\.text)
                 .joined(separator: " ")
-        }
+        } + verticalNumbers.map(\.text)
     }
 }
 

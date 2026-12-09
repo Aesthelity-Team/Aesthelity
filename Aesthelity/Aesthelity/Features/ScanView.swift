@@ -944,7 +944,7 @@ public struct ScanView: View {
     @State private var screenState: ScanScreenState
     @State private var scanMode: ScanMode = .ingredients
     @State private var isFlashlightOn: Bool = false
-    @State private var showProductDetailSheet: Bool = false
+    @State private var selectedProductDetail: ProductDetailItem?
     @State private var extractedOutput: LabelScanOutput?
     @State private var errorDetailMessage: String?
     @State private var errorReviewText: String?
@@ -1027,7 +1027,7 @@ public struct ScanView: View {
                         showsTabBar: false,
                         onSelectTab: onSelectTab,
                         onViewProductDetail: {
-                            showProductDetailSheet = true
+                            selectedProductDetail = ProductDatabase.shared.detail(forTitle: "Vitamin C Serum")
                         },
                         onScanAnother: {
                             returnToViewfinder()
@@ -1127,13 +1127,14 @@ public struct ScanView: View {
                 ManualProductEntryView(prefill: draft, onSaved: productSavedFromScan)
             }
         }
-        .sheet(isPresented: $showProductDetailSheet) {
+        .sheet(item: $selectedProductDetail) { product in
             ProductDetailView(
-                product: ProductDatabase.shared.detail(forTitle: "Vitamin C Serum"),
+                product: product,
+                backTitle: "Scan",
                 showsTabBar: false,
                 fullScreenFrame: false,
                 onBack: {
-                    showProductDetailSheet = false
+                    selectedProductDetail = nil
                 }
             )
         }
@@ -1594,6 +1595,18 @@ public struct ScanView: View {
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             }
+            Button {
+                selectedProductDetail = ProductDatabase.shared.detail(forDemoProduct: product)
+            } label: {
+                Text("View product")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color(red: 0.50, green: 0.51, blue: 0.73))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("barcode.viewProduct")
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)

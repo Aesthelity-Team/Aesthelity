@@ -83,11 +83,18 @@ public struct LabelScanOutput: Equatable, Sendable {
     /// a space. A section with no such separators is one ingredient per line and is left alone, even when
     /// another section of the same label uses commas.
     static func joiningWrappedLines(in text: String) -> String {
-        let lines = text
+        // Vision sometimes reads a printed comma as a period in all-caps INCI
+        // lists ("GLYCERIN." or "CERAMIDE NP."). Restore those separators before
+        // joining wrapped rows, while leaving decimals and botanical abbreviations.
+        let normalizedSeparators = text.replacingOccurrences(
+            of: #"\b([A-Z][A-Z0-9/-]{2,}|CERAMIDE\s+[A-Z]{2,3})\.(?=\s|$)"#,
+            with: "$1,", options: .regularExpression
+        )
+        let lines = normalizedSeparators
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        guard lines.count > 1 else { return text }
+        guard lines.count > 1 else { return normalizedSeparators }
 
         let subheading = #"^(?:(?:active|inactive|other)\s+ingredients?\s*:|may\s+contain)"#
         var sections: [[String]] = []
