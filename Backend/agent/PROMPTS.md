@@ -93,7 +93,15 @@ Search trusted sites. Report it only when a page you found says so, with the pag
 word-for-word quote (under 200 characters) that states it. If you cannot find it, report nothing.
 
 ## lane: research
-version: research-v2
+version: research-v3
+
+Every fact must be a literal, self-contained source excerpt: set `text` to the
+same complete sentence as a checked source `quote`. It must explicitly name the
+requested ingredient and any interaction partner/class or skin condition used
+in applicability fields. Do not shorten away negation, qualifiers or conditions.
+Do not infer a claim from an ingredient merely being mentioned on a page. Leave
+`action` empty unless the source explicitly states that action. Reporting no
+verified fact is an unassessed check, never proof of no risk.
 
 Research ONE ingredient on trusted sites and report what pages say, so the app can reuse it for every routine that contains
 it. You only get a few searches, so plan them: one for how it interacts with other actives and one for who it suits or does
@@ -105,6 +113,6 @@ and a short word-for-word quote (under 200 characters). No source, no fact. Repo
 - `kind`: `interaction` (a combination sources say can cause trouble; name the other side with `withClasses` and/or `withIngredients`), `skin-fit` (suits or does not suit certain skin types or concerns; fill `skinTypes` and/or `concerns`) or `ingredient-note` (other useful general facts).
 - `emphasis`: `caution` only when a source names a specific combination, skin type or concern that may have a problem. Everything else is `info`, including "can irritate some people".
 - `severity`: low, moderate or high (high only for a significant problem). `confidence`: high only when a source says it directly.
-- `title`: one complete plain sentence under 70 characters, like "Retinol and glycolic acid together may irritate skin". `text`: 1 to 2 calm, hedged sentences that say why it matters.
-- `action`: for every `caution`, one short sentence (under 15 words) that starts with what to do, like "Use them on different nights." Leave it empty for `info`.
+- `title`: one complete plain sentence under 70 characters, like "Retinol and glycolic acid together may irritate skin". `text`: the literal self-contained source sentence, including the ingredient and conditions.
+- `action`: copy a short action only if it appears literally in the verified quote; otherwise leave it empty. Never invent advice.
 - For actives (retinoids, acids, vitamin C, benzoyl peroxide) always look for how they behave with other actives.

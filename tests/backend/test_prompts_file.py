@@ -8,7 +8,7 @@ from Backend.agent import playbook
 
 VERSIONS = {
     "explain": "explain-v3", "profile": "profile-v2", "resolve": "resolve-v2",
-    "identify": "identify-v2", "label": "label-v1", "research": "research-v2",
+    "identify": "identify-v2", "label": "label-v1", "research": "research-v3",
 }
 
 

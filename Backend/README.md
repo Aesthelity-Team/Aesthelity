@@ -52,23 +52,25 @@ continue later with `--start-after <collection/docId>`. The approved
 
 ## Ingredient resolution (#98)
 
-AI-primary matching for catalog and manually entered products. The approved
-alias catalog and EU CosIng snapshot are **validators / grounding sources**,
-not a hand-maintained alias-rule list for the model. Prompt and schema live in
+Catalog-first verification for manual and catalog products. The full loaded
+CosIng index and approved aliases identify exact names, equivalent slash aliases
+and verified spelling corrections before any AI call. Only remaining
+ingredient-like rows receive the bounded AI backup. Prompt and schema live in
 `Backend/agent/prompts/ingredient_matching_v2.py` (`PROMPT_VERSION =
-ingredient-matching-v2`).
+ingredient-matching-v4`).
 
 ### Flow
 
 ```mermaid
 flowchart LR
   A[Label text] --> B[Parse / split]
-  B --> C[AI match v2 prompt]
-  C --> D[Catalog / CosIng grounding]
+  B --> D[Full loaded catalog verification]
+  D -->|unresolved ingredient text only| C[Bounded AI proposals]
+  C --> D
   D --> E{Result}
-  E -->|approved hit| F[identified + confirmed]
-  E -->|CosIng-only| G[tentative + uncertain]
-  E -->|AI uncertain| H[tentative + bestGuess]
+  E -->|verified identity| F[identified + confirmed]
+  E -->|reference identity| G[confirmed + limited knowledge]
+  E -->|unsupported proposal| H[tentative + bestGuess]
   E -->|no identity| I[unknown]
   F --> J[coverage]
   G --> J
@@ -88,7 +90,7 @@ Same auth as analyses (Firebase ID token). Local demo mode
 | --- | --- | --- | --- |
 | `contractVersion` | yes | — | Must be `1` |
 | `ingredients` | yes | — | Array of strings (max 200, max 500 chars each) |
-| `ai` | no | `true` | AI-primary matching. `false` = deterministic catalog-only |
+| `ai` | no | `true` | Enable AI backup for unresolved rows. `false` = deterministic catalog-only |
 | `persist` | no | `false` | Write `productIngredients` + master merges |
 | `productID` | when `persist` | — | Manual: client `ManualProduct` UUID. Catalog: stable catalog id |
 | `sourceType` | when `persist` | `manual` | `manual` (requires `ownerUID` from auth) or `catalog` |
@@ -124,7 +126,7 @@ entered only some ingredients.
   "status": "ok",
   "coverage": "partial",
   "providerStatus": "ok",
-  "promptVersion": "ingredient-matching-v2",
+  "promptVersion": "ingredient-matching-v4",
   "model": "nvidia/nemotron-3.5-super-vl:free",
   "ingredients": [
     {
@@ -149,7 +151,7 @@ entered only some ingredients.
       "originalText": "isobutyl mystery",
       "status": "tentative",
       "mapping": "uncertain",
-      "suggestedID": "4-isobutylresorcinol",
+      "suggestedID": null,
       "bestGuess": "4-ISOBUTYLRESORCINOL"
     },
     {
@@ -162,33 +164,18 @@ entered only some ingredients.
   ],
   "persisted": {
     "productPath": "productIngredients/A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
-    "masterIDs": ["4-isobutylresorcinol", "niacinamide", "unresolved-…", "water"],
+    "masterIDs": ["niacinamide", "unresolved-…", "unresolved-…", "water"],
     "writeCount": 5
   }
 }
 ```
 
-**AI failure** — HTTP **200**, list preserved, not presented as successful matching:
-
-```json
-{
-  "contractVersion": 1,
-  "status": "failed",
-  "failureCode": "provider_unavailable",
-  "coverage": "unknown",
-  "providerStatus": "provider_unavailable",
-  "ingredients": [
-    {
-      "index": 0,
-      "originalText": "Aqua",
-      "status": "unknown",
-      "mapping": "unmatched",
-      "reason": "ai-unavailable",
-      "explanation": "ai-unavailable"
-    }
-  ]
-}
-```
+**AI failure** — HTTP **200**, with all rows retained. `status: degraded`
+means deterministic identities are preserved but backup failed or hit its batch
+limit. `status: failed` means no ingredient identities were verified. `failureCode`
+and `providerStatus` explain the retryable failure. For Water + an unresolved
+botanical, Water remains confirmed, the botanical remains reviewable, and
+identity coverage is partial. Failure never erases prior deterministic matches.
 
 **Ownership on persist.** Replacing `productIngredients/{productID}` reads the
 existing doc in a Firestore transaction first. Another user's manual record →
@@ -219,21 +206,80 @@ zero writes.
 
 | Issue `status` | `#98` `mapping` | Meaning |
 | --- | --- | --- |
-| `identified` | `confirmed` | Grounded in the **approved** catalog (analysis-eligible) |
-| `tentative` | `uncertain` | CosIng-only, AI best guess, or ambiguous grounding |
-| `unknown` | `unmatched` | No usable identity |
+| `identified` | `confirmed` | Exact catalog identity or verified unique spelling correction |
+| `tentative` | `uncertain` | Unsupported best guess or ambiguous grounding |
+| `unknown` | `unmatched` | No usable identity, or explicit excluded packaging text |
 
-**Coverage** (aligned with #99: only approved hits count):
+Identity coverage ignores rows with `excluded: true`: complete means all remaining
+rows are confirmed, partial means some are, and unknown means none are (including
+an empty effective list). Excluded rows retain index, originalText and
+exclusionReason; they do not create ingredient masters. Unmatched ingredient-like
+text is never excluded merely for failing catalog lookup.
 
-| `coverage` | Rule |
-| --- | --- |
-| `complete` | Every row has `mapping == "confirmed"` |
-| `partial` | At least one `confirmed` and at least one non-confirmed (e.g. confirmed + CosIng-only) |
-| `unknown` | Empty list, or **zero** confirmed rows (CosIng-only alone → `unknown`) |
+Exact names and aliases take precedence over model confidence. Automatic spelling
+correction requires exactly one character edit in a word of at least six letters,
+unchanged other words/numbers, and a unique identity across loaded catalog names
+and aliases. Competing identities, families and unsupported proposals stay for
+review. Accepted rows retain `correction: {originalText, canonicalName, policy}`;
+misspellings are observed text, never automatically added as shared aliases.
 
-A row becomes `confirmed` only when the model returns `identified` **and** the
-name grounds to an approved catalog ID. AI-stated `tentative` never becomes
-`confirmed`, even if `bestGuess` exists in the catalog.
+Reference-only identities carry a canonical ingredientID and tier=reference, with
+analysisKnowledge=limited and analysisEligible=false (approved knowledge is
+unavailable). They remain matched in analysis; separate knowledge-gap findings
+and coverage.analysisKnowledgeGapCount prevent a fully assessed result. Reference
+classes/properties are not inferred. Full-label listStatus/attestation is separate
+from identity coverage and is persisted independently.
+
+Review does not write product lists or ingredient masters. A validated AI result
+may populate the server-owned `ingredientKnowledge/identity-<hash>` cache. Save
+uses the same verifier. Ordinary catalog users do not need shared catalog write
+permission. Ownership checks for manual products and catalog-writer claims are
+unchanged; observed typos never become approved aliases.
+
+The AI backup sends one batch of at most 24 distinct unresolved texts, including
+all product/row occurrences and nearby label context. Acceptance is based only on
+intrinsic text support: an exact proposed catalog name, at most two character
+edits in one word of at least ten letters, unchanged other words/numbers, and no
+competing loaded identity at that distance. Context alone cannot choose a member
+of a family. Existing one-edit deterministic corrections still require six-letter
+words and do not call AI. Model confidence never grants identity.
+
+Cache keys include the complete approved catalog, full reference fingerprint and
+version, prompt version and text-support policy. Only accepted results are stored;
+unknowns, failures and contextual guesses are not cached. Hits are re-grounded.
+Each process keeps at most 1,024 validated entries. Verification cache IO uses one
+batch read and one batch write, each capped at two seconds with SDK retries off.
+The backup shares the providers' existing 20-second budget; no new retry chain is
+added. Long optional research is deferred on a request that uses backup, keeping
+verification plus evidence analysis within the existing 150-second iOS budget.
+A retry with accepted cached/snapshot identities can perform optional research.
+
+The server upgrades local unmatched/uncertain rows when it independently verifies
+an identity, including after a client catalog update. `reviewRequired: true` is an
+explicit review hold, unlike a generic local lookup failure. Conflicting confirmed
+IDs remain unverified and cannot be repaired by AI. Saved accepted corrections
+are revalidated against their original text and server catalogs before analysis.
+Save may attach `reviewedIngredients` in its existing request. Count, original
+text, mappings and ID syntax are validated; every claimed identity is independently
+re-grounded with the same text-support policy. This preserves accepted corrections
+even when a cache is unavailable, without trusting arbitrary client IDs or adding
+a new request. Provider failure retains deterministic identities with `status: degraded` when
+some are verified, otherwise `failed`; row coverage remains separate.
+
+Analysis returns optional `ingredientVerification` with active catalog/resolver
+versions and ordered per-product resolve rows. The client validates product IDs,
+indices, originals, mapping/ID shapes, coverage and unchanged list attestation.
+A coherent full feedback envelope also allows a newer server catalog version to
+be authoritative when the phone's bundled catalog is older; legacy responses
+still require the existing exact version match. Fresh analysis refreshes only the
+unchanged routine's snapshots and persists the result through existing
+local/private account storage. On-device matching
+cannot downgrade a saved server-verified snapshot. Old responses remain readable.
+
+No bulk migration runs. Reanalyze an existing routine to verify old local misses
+and refresh that routine; manual products can use Review > Save. Deploy/restart
+the backend and rebuild the app together for the additive feedback/degraded-status
+contract. On-device fallback stays conservative.
 
 ### Firestore layout
 
@@ -355,7 +401,7 @@ profile.
 
 - `GET /health`: API, rule, catalog, and Firestore database identifiers.
 - `GET /api/v1/ingredient-aliases`: current approved alias catalog for deterministic client normalization.
-- `POST /api/v1/ingredients/resolve`: AI-primary ingredient matching (#98). See **Ingredient resolution (#98)** above for request/response, coverage, persist, and failure shapes. Requires the same auth as analyses.
+- `POST /api/v1/ingredients/resolve`: Catalog-first ingredient verification with bounded AI backup (#98). See **Ingredient resolution (#98)** above for request/response, coverage, persist, and failure shapes. Requires the same auth as analyses.
 - `GET /api/v1/ingredients/{ingredientID}`: one full-catalog ingredient (CAS, functions, CosIng sources).
 - `GET /api/v1/products`: shared catalog records in API camelCase.
 - `GET /api/v1/products/{productID}`: one shared product.

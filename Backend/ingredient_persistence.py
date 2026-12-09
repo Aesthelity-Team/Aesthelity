@@ -59,13 +59,15 @@ def unresolved_master_id(original_text: str) -> str:
     return f"unresolved-{digest}"
 
 
-def master_id_for_row(row: Mapping[str, Any]) -> str:
+def master_id_for_row(row: Mapping[str, Any]) -> str | None:
     """Pick the Firestore master document ID for one resolve row.
 
     Confirmed → ``ingredientID``. CosIng-only uncertain → ``suggestedID``.
     Otherwise → ``unresolved_master_id(originalText)``.
     """
 
+    if row.get("excluded") is True:
+        return None
     mapping = row.get("mapping")
     if mapping == "confirmed" and isinstance(row.get("ingredientID"), str) and row["ingredientID"]:
         return row["ingredientID"]
@@ -106,8 +108,10 @@ def _master_payload(row: Mapping[str, Any], master_id: str, *, updated_by: str) 
         payload["canonicalName"] = row["canonicalName"]
     if row.get("tier"):
         payload["tier"] = row["tier"]
+    if row.get("analysisKnowledge"):
+        payload["analysisKnowledge"] = row["analysisKnowledge"]
     if row.get("mapping") == "confirmed":
-        payload["analysisEligible"] = True
+        payload["analysisEligible"] = bool(row.get("analysisEligible"))
     elif row.get("mapping") == "uncertain":
         payload["analysisEligible"] = False
         if row.get("bestGuess"):
@@ -115,7 +119,7 @@ def _master_payload(row: Mapping[str, Any], master_id: str, *, updated_by: str) 
     return payload
 
 
-def _product_entry(row: Mapping[str, Any], master_id: str) -> dict[str, Any]:
+def _product_entry(row: Mapping[str, Any], master_id: str | None) -> dict[str, Any]:
     return {
         "index": row["index"],
         "originalText": row["originalText"],
@@ -127,8 +131,19 @@ def _product_entry(row: Mapping[str, Any], master_id: str) -> dict[str, Any]:
         "ingredientID": row.get("ingredientID"),
         "suggestedID": row.get("suggestedID"),
         "masterIngredientID": master_id,
-        "masterRef": f"{INGREDIENTS_COLLECTION}/{master_id}",
+        "masterRef": f"{INGREDIENTS_COLLECTION}/{master_id}" if master_id else None,
+        "excluded": row.get("excluded") is True,
+        "exclusionReason": row.get("exclusionReason"),
         "analysisEligible": bool(row.get("analysisEligible")),
+        "canonicalName": row.get("canonicalName"),
+        "tier": row.get("tier"),
+        "source": row.get("source"),
+        "correction": row.get("correction"),
+        "analysisKnowledge": row.get("analysisKnowledge"),
+        "resolutionMethod": row.get("resolutionMethod") or row.get("matchedOn"),
+        "resolverVersion": row.get("resolverVersion"),
+        "resolutionCatalogVersion": row.get("resolutionCatalogVersion"),
+        "reviewRequired": row.get("reviewRequired") is True,
     }
 
 
@@ -146,6 +161,7 @@ def build_persistence_plan(
     run_status: str = "ok",
     failure_code: str | None = None,
     updated_by: str = "ingredient-matching",
+    list_status: str | None = None,
 ) -> dict[str, Any]:
     """Build ``productIngredients`` + master payloads without writing.
 
@@ -160,11 +176,19 @@ def build_persistence_plan(
     if source_type == "manual" and (not isinstance(owner_uid, str) or not owner_uid.strip()):
         raise IngredientPersistenceError("owner_required")
 
+    if list_status not in {None, "complete", "partial", "unavailable"}:
+        raise IngredientPersistenceError("invalid_list_status")
+    effective = [row for row in rows if row.get("excluded") is not True]
+    stored_list_status = (list_status or "partial") if effective else "unavailable"
+
     masters: dict[str, dict[str, Any]] = {}
     entries: list[dict[str, Any]] = []
     for row in rows:
         master_id = master_id_for_row(row)
         entries.append(_product_entry(row, master_id))
+        # Excluded packaging remains in the product, never in ingredient masters.
+        if master_id is None:
+            continue
         # First write wins field shape; ArrayUnion accumulates across rows.
         if master_id not in masters:
             masters[master_id] = _master_payload(row, master_id, updated_by=updated_by)
@@ -183,6 +207,7 @@ def build_persistence_plan(
         "sourceType": source_type,
         "ownerUID": owner_uid if source_type == "manual" else owner_uid,
         "coverage": coverage,
+        "listStatus": stored_list_status,
         "status": run_status,
         "failureCode": failure_code,
         "submittedIngredients": list(submitted_ingredients),
@@ -237,6 +262,9 @@ class FakeFirestore:
         self.docs: dict[tuple[str, str], dict[str, Any]] = {}
         self.commits = 0
         self.fail_next_commit = False
+
+    def get_all(self, refs, *, timeout=None, retry=None):
+        return [ref.get() for ref in refs]
 
     def collection(self, name: str) -> "FakeCollection":
         return FakeCollection(self, name)
@@ -302,7 +330,7 @@ class FakeBatch:
     def set(self, ref: FakeDocumentRef, data: Mapping[str, Any], merge: bool = False) -> None:
         self.ops.append((ref, dict(data), merge))
 
-    def commit(self) -> None:
+    def commit(self, *, timeout=None, retry=None) -> None:
         if self.db.fail_next_commit:
             self.db.fail_next_commit = False
             raise IngredientPersistenceError("firestore_unavailable")
@@ -324,7 +352,7 @@ class FakeTransaction:
     def set(self, ref: FakeDocumentRef, data: Mapping[str, Any], merge: bool = False) -> None:
         self.ops.append((ref, dict(data), merge))
 
-    def commit(self) -> None:
+    def commit(self, *, timeout=None, retry=None) -> None:
         if self.db.fail_next_commit:
             self.db.fail_next_commit = False
             raise IngredientPersistenceError("firestore_unavailable")
@@ -418,6 +446,7 @@ def persist_matching_result(
     run_status: str = "ok",
     failure_code: str | None = None,
     updated_by: str = "ingredient-matching",
+    list_status: str | None = None,
 ) -> dict[str, Any]:
     """Write ``productIngredients`` + master merges in one Firestore transaction.
 
@@ -446,6 +475,7 @@ def persist_matching_result(
         run_status=run_status,
         failure_code=failure_code,
         updated_by=updated_by,
+        list_status=list_status,
     )
     if len(plan["masters"]) + 1 > MAX_BATCH_OPS:
         raise IngredientPersistenceError("firestore_batch_too_large")

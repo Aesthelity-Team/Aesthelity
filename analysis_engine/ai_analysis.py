@@ -14,6 +14,7 @@ import re
 from collections.abc import Mapping
 from typing import Any, Protocol
 from uuid import uuid4
+from analysis_engine.coverage import refresh_check_coverage
 
 from Backend.agent.ai_normalization import (
     OpenRouterNormalizationProvider,
@@ -164,7 +165,8 @@ def _validate_inputs(
             continue
         ingredient_id, name = record.get("id"), record.get("canonicalName")
         if isinstance(ingredient_id, str) and _ID.fullmatch(ingredient_id) and isinstance(name, str) and name.strip():
-            normalized_record = {"id": ingredient_id, "canonicalName": name, "classes": record.get("classes", [])}
+            normalized_record = {"id": ingredient_id, "canonicalName": name, "classes": record.get("classes", []), "analysisKnowledge": record.get("analysisKnowledge", "available"),
+                                 "tier": "reference" if record.get("tier") == "reference" else "approved"}
             canonical_by_name.setdefault(_canonical_key(name), []).append(normalized_record)
             canonical_by_id[ingredient_id] = normalized_record
 
@@ -182,14 +184,14 @@ def _validate_inputs(
         if list_status not in {"complete", "partial", "unavailable"}:
             raise AIAnalysisInputError("listStatus must be complete, partial, or unavailable.")
         rows = product.get("ingredients")
-        if not isinstance(rows, list) or (list_status == "unavailable" and rows):
+        if not isinstance(rows, list) or (list_status == "unavailable" and any(row.get("status") != "excluded" for row in rows)):
             raise AIAnalysisInputError("ingredients must be an array; unavailable lists must be empty.")
         ingredient_row_count += len(rows)
         if ingredient_row_count > 200:
             raise AIAnalysisInputError("normalization cannot exceed 200 ingredient rows.")
         resolved_rows = []
         preserved_rows = []
-        if list_status in {"complete", "partial"} and not rows:
+        if list_status in {"complete", "partial"} and not any(row.get("status") != "excluded" for row in rows):
             unresolved.append({"productID": product_id, "rowIndex": None, "reasonCode": "empty-ingredient-list", "originalText": None})
         for index, row in enumerate(rows):
             if not isinstance(row, Mapping):
@@ -198,6 +200,10 @@ def _validate_inputs(
             status = row.get("status")
             if not isinstance(original, str) or type(row.get("index")) is not int or row["index"] != index:
                 raise AIAnalysisInputError("each normalized row needs exact originalText and its sequential index.")
+            if status == "excluded":
+                preserved_rows.append({"index": index, "originalText": original, "status": "excluded",
+                                       "canonicalName": None, "proposedName": None, "reason": row.get("reason")})
+                continue
             if status not in {"matched", "uncertain", "unknown"}:
                 raise AIAnalysisInputError("normalized row status must be matched, uncertain, or unknown.")
             resolved_id = None
@@ -224,6 +230,9 @@ def _validate_inputs(
                     "ingredientID": resolved_id,
                     "canonicalName": matches[0]["canonicalName"],
                     "classes": matches[0]["classes"] if isinstance(matches[0]["classes"], list) else [],
+                    "analysisKnowledge": matches[0]["analysisKnowledge"],
+                    # Approved-catalog classes are reviewed analysis knowledge; reference-tier rows have none yet.
+                    "tier": matches[0]["tier"],
                 }
                 resolved_rows.append(resolved_row)
             preserved = {
@@ -236,6 +245,7 @@ def _validate_inputs(
             }
             if resolved_id is not None:
                 preserved["ingredientID"] = resolved_id
+                preserved["analysisKnowledge"] = matches[0]["analysisKnowledge"]
             preserved_rows.append(preserved)
         clean_products.append({
             "productID": product_id,
@@ -660,6 +670,7 @@ def analyze_normalized_routine(
             "status": completeness,
             "unknownIngredientCount": sum(1 for item in unresolved if item.get("rowIndex") is not None),
             "missingReferenceCount": 1 if not relevant_refs else 0,
+            "analysisKnowledgeGapCount": 0,
             "limitations": ["Only currently approved reference records were considered."],
         },
         "limitations": ["Informational only. This is not a diagnosis or a safety guarantee."],
@@ -669,4 +680,15 @@ def analyze_normalized_routine(
         result["summary"] = "No evidence-backed findings were returned from the approved references. This is not a safety guarantee."
     else:
         result["summary"] = "The assessment is incomplete or includes findings. Review the evidence and coverage details."
-    return result
+    referenced_ids: set[str] = set()
+    for reference in references:
+        criteria = reference.get("matchCriteria") or {}
+        referenced_ids.update(criteria.get("anyIngredientIDs", []) or [])
+        referenced_ids.update(criteria.get("allIngredientIDs", []) or [])
+    result["_coverageInputs"] = {"products": products, "applicableReferences": [ref for ref in relevant_refs if _reference_matches_routine(ref, context)],
+                                 # Reviewed rules that name an ingredient are actual knowledge about it, applicable here or not.
+                                 "referencedIngredientIDs": sorted(referenced_ids),
+                                 "recordedAllergies": dict(allergy_state),
+                                 "allergyIDsKnown": all(identity in {r["id"] for r in canonical_records} for identity in allergy_state.get("ingredientIDs", [])),
+                                 "skinProfile": routine_context.get("skinProfile") or {}}
+    return refresh_check_coverage(result)

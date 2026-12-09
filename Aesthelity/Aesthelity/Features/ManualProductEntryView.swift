@@ -182,11 +182,11 @@ struct ManualProductEntryView: View {
     private func coverageLabel(_ value: String) -> String {
         switch value {
         case "complete":
-            return "Complete — every ingredient was identified in the approved catalog."
+            return "Complete — every ingredient was identified."
         case "partial":
             return "Partial — some ingredients were identified; others are best guesses or unknown."
         default:
-            return "Unknown — no approved-catalog matches yet, or matching did not complete."
+            return "Unknown — no ingredient identities were verified, or matching did not complete."
         }
     }
 
@@ -202,18 +202,6 @@ struct ManualProductEntryView: View {
         }
         let entries = IngredientLabelParser.entriesForValidation(in: draft.rawIngredientList)
         let names = entries.compactMap(\.name)
-        if let original, draft.rawIngredientList == original.rawIngredientList {
-            var updated = original
-            updated.name = ManualProductDraft.preparedPublic(draft.name)
-            let brand = ManualProductDraft.preparedPublic(draft.brand)
-            updated.brand = brand.isEmpty ? nil : brand
-            updated.category = draft.category
-            updated.listAttestedComplete = draft.listAttestedComplete
-            preparedProduct = updated
-            coverage = original.ingredients.allSatisfy { $0.mapping == .confirmed } ? "complete" : "partial"
-            matchingNote = "Reusing the existing ingredient review."
-            return
-        }
         let productID = self.productID
         let preparedBrand = ManualProductDraft.preparedPublic(draft.brand)
         isResolving = true
@@ -228,11 +216,9 @@ struct ManualProductEntryView: View {
                     sourceType: "manual",
                     ai: true,
                     format: "analysis-input",
-                    listStatus: "complete"
+                    listStatus: draft.listAttestedComplete ? "complete" : "partial"
                 )
-                let ingredients = response.ingredients
-                    .sorted { $0.index < $1.index }
-                    .map { $0.asNormalizedIngredient() }
+                let ingredients = try response.validatedIngredients(for: names)
                 preparedProduct = ManualProduct(
                     id: productID,
                     name: ManualProductDraft.preparedPublic(draft.name),
@@ -242,7 +228,7 @@ struct ManualProductEntryView: View {
                     ingredients: ingredients
                 )
                 coverage = response.coverage ?? "unknown"
-                if response.status == "failed" {
+                if response.status == "failed" || response.status == "degraded" {
                     matchingNote = "Matching did not complete (\(response.failureCode ?? response.providerStatus ?? "ai-unavailable")). Your list is still shown."
                 }
             } catch {
@@ -261,16 +247,7 @@ struct ManualProductEntryView: View {
                             rawIngredientList: product.rawIngredientList,
                             ingredients: product.ingredients
                         )
-                        let confirmed = product.ingredients.filter { $0.mapping == .confirmed }.count
-                        if product.ingredients.isEmpty {
-                            coverage = "unknown"
-                        } else if confirmed == product.ingredients.count {
-                            coverage = "complete"
-                        } else if confirmed == 0 {
-                            coverage = "unknown"
-                        } else {
-                            coverage = "partial"
-                        }
+                        coverage = product.ingredients.identityCoverage
                         matchingNote = "Using on-device catalog matching because the backend was unavailable."
                     }
                 } else {
@@ -291,7 +268,7 @@ struct ManualProductEntryView: View {
         Task {
             defer { isSaving = false }
             let persist: (() async throws -> IngredientResolveResponse)?
-            if original?.rawIngredientList != product.rawIngredientList && Auth.auth().currentUser != nil {
+            if Auth.auth().currentUser != nil {
                 persist = {
                     let texts = product.ingredients.map(\.originalText)
                     return try await api.resolveIngredients(
@@ -301,7 +278,8 @@ struct ManualProductEntryView: View {
                         sourceType: "manual",
                         ai: true,
                         format: "analysis-input",
-                        listStatus: "complete"
+                        listStatus: product.listAttestedComplete ? "complete" : "partial",
+                        reviewedIngredients: product.ingredients
                     )
                 }
             } else {
@@ -344,7 +322,16 @@ struct ManualIngredientRows: View {
     var body: some View {
         ForEach(Array(ingredients.enumerated()), id: \.offset) { index, ingredient in
             VStack(alignment: .leading, spacing: 6) {
-                Text(ingredient.originalText)
+                Text(ingredient.canonicalName ?? ingredient.originalText)
+                if ingredient.correction != nil {
+                    Text("Corrected from \(ingredient.originalText)").font(.footnote).foregroundStyle(.secondary)
+                }
+                if ingredient.analysisKnowledge == "limited" {
+                    Text("Analysis knowledge is limited.").font(.footnote).foregroundStyle(.secondary)
+                }
+                if let reason = ingredient.exclusionReason {
+                    Text("Excluded packaging text: \(reason)").font(.footnote).foregroundStyle(.secondary)
+                }
                 Text(statusLabel(for: ingredient))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -360,6 +347,7 @@ struct ManualIngredientRows: View {
     }
 
     private func statusLabel(for ingredient: NormalizedIngredient) -> String {
+        if ingredient.isExcluded { return "Excluded packaging text" }
         switch ingredient.status {
         case .matched:
             return "Identified"

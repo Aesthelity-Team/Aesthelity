@@ -257,16 +257,17 @@ class AnthropicNormalizationProvider:
         )
 
     def resolve(self, texts: list[str]) -> Any:
-        user_text = json.dumps(
-            [{"index": i, "text": t} for i, t in enumerate(texts)], ensure_ascii=False
-        )
+        return self._resolve_items([{"index": i, "text": text} for i, text in enumerate(texts)])
+
+    def resolve_batch(self, items) -> Any:
+        return self._resolve_items(items)
+
+    def _resolve_items(self, items) -> Any:
         raw = self.client.call_tool(
-            system=MATCHING_PROMPT,
-            user_text=user_text,
-            schema=MATCHING_SCHEMA,
-            tool_name="ingredient_matching_v2",
+            system=MATCHING_PROMPT, user_text=json.dumps(items, ensure_ascii=False),
+            schema=MATCHING_SCHEMA, tool_name="ingredient_matching_v2",
         )
-        return {"ingredients": validate_matching_output(raw, len(texts))}
+        return {"ingredients": validate_matching_output(raw, len(items))}
 
 
 class AnthropicAnalysisProvider:

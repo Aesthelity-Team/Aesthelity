@@ -639,12 +639,30 @@ class AIAnalysisEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.server.analysis_provider = _FakeAnalysisProvider()
 
+    def test_backup_failure_preserves_supported_analysis_and_verified_feedback(self):
+        from test_ai_normalization import FakeProvider, ProviderError
+        self.server.ai_provider = FakeProvider(error=ProviderError("provider_rate_limited"))
+        try:
+            payload = _supported_request()
+            payload["products"][0]["ingredients"].append({"originalText": "damaged botanical", "mapping": "unmatched"})
+            status, body = _request(self.server, "POST", body=payload)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["completeness"], "incomplete")
+            self.assertTrue(any(f["outcome"] == "caution" for f in body["findings"]))
+            feedback = body["ingredientVerification"]
+            self.assertEqual(feedback["providerStatus"], "provider_rate_limited")
+            self.assertEqual(feedback["products"][0]["ingredients"][0]["ingredientID"], "retinol")
+            self.assertEqual(feedback["products"][0]["ingredients"][-1]["originalText"], "damaged botanical")
+            self.assertEqual(feedback["products"][0]["status"], "degraded")
+        finally:
+            del self.server.ai_provider
+
     def test_supported_finding_matches_fixture_shape_and_echoes_request(self) -> None:
         fixture = json.loads((ROOT / "docs" / "fixtures" / "analyses" / "supported_finding.json").read_text())
         status, body = _request(self.server, "POST", body=_supported_request())
 
         self.assertEqual(status, 200)
-        self.assertEqual(set(body), set(fixture))
+        self.assertEqual(set(body) - {"ingredientVerification"}, set(fixture))
         self.assertEqual(body["ruleVersion"], "ai-analysis-v1")
         self.assertEqual(body["outcome"], "findings")
         self.assertEqual(body["completeness"], "complete")
@@ -742,8 +760,8 @@ class AIAnalysisEndpointTests(unittest.TestCase):
         self.assertEqual(body["productIDs"], ["fictional_retinol_serum", "fictional_glycolic_toner"])
         self.assertEqual(body["activeCatalogVersion"], 3)
 
-    def test_unverified_catalog_names_stay_incomplete(self) -> None:
-        """A recognized label must not turn an unverified row into a clear result."""
+    def test_server_verifies_names_despite_local_lookup_failure(self) -> None:
+        """The full server catalog is authoritative over local lookup failures."""
 
         self.server.analysis_provider = _NoFindingsProvider()
         cases = {
@@ -779,18 +797,12 @@ class AIAnalysisEndpointTests(unittest.TestCase):
                 status, body = _request(self.server, "POST", body=payload)
 
                 self.assertEqual(status, 200)
-                self.assertEqual(body["outcome"], "unknown")
-                self.assertEqual(body["completeness"], "incomplete")
-                self.assertNotIn("displayLabel", body)
-                self.assertNotIn("No recorded conflicts", json.dumps(body))
                 self.assertEqual(body["ruleVersion"], "ai-analysis-v1")
                 self.assertEqual(body["productIDs"], ["fictional_unverified_serum"])
                 normalized = body["normalization"]["products"][0]["ingredients"][0]
                 self.assertEqual(normalized["originalText"], row["originalText"])
-                self.assertEqual(normalized["status"], row["status"])
-                self.assertIsNone(normalized["canonicalName"])
-                self.assertTrue(body["findings"])
-                self.assertTrue(all(item["outcome"] == "unknown" for item in body["findings"]))
+                self.assertEqual(normalized["status"], "matched")
+                self.assertEqual(normalized["canonicalName"], row["originalText"])
 
     def test_conflicting_confirmed_id_stays_incomplete(self) -> None:
         """A confirmed ID that disagrees with the label is not used as either identity."""
@@ -980,21 +992,20 @@ class AIAnalysisEndpointTests(unittest.TestCase):
         self.assertTrue(body["findings"])
         self.assertTrue(all(item["outcome"] == "unknown" for item in body["findings"]))
 
-    def test_stale_catalog_version_fails_closed_and_echoes_server_version(self) -> None:
+    def test_stale_catalog_version_is_reverified_by_server(self) -> None:
         payload = _supported_request()
         for product in payload["products"]:
             product["catalogVersion"] = 2
         status, body = _request(self.server, "POST", body=payload)
 
         self.assertEqual(status, 200)
-        self.assertEqual(body["outcome"], "unknown")
-        self.assertEqual(body["completeness"], "incomplete")
+        self.assertTrue(all(row["status"] == "matched" for product in body["normalization"]["products"]
+                            for row in product["ingredients"]))
         self.assertNotIn("displayLabel", body)
         self.assertEqual(body["period"], "pm")
         self.assertEqual(body["productIDs"], ["fictional_retinol_serum", "fictional_glycolic_toner"])
         self.assertEqual(body["activeCatalogVersion"], 3)
         self.assertTrue(body["findings"])
-        self.assertTrue(all(item["outcome"] == "unknown" for item in body["findings"]))
 
     def test_provider_raise_fails_closed_without_falling_through(self) -> None:
         self.server.analysis_provider = _RaisingProvider()

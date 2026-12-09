@@ -1,10 +1,7 @@
 """AI-primary ingredient matching for #98 with catalog grounding.
 
-AI proposes identities for every nonempty label string. The approved + CosIng
-catalogs are validators / grounding sources only. A row becomes identified only
-when the model itself returns status "identified" and that name grounds to
-exactly one catalog record. AI-stated uncertainty always stays tentative, even
-when the best guess happens to exist in the catalog.
+AI proposes identities; the shared catalog resolver verifies exact names and
+conservative unique spelling corrections independently of confidence wording.
 
 Transport is OpenRouter's OpenAI-compatible API. Mia's analysis_engine code is
 not modified; this module owns the #98 matching prompt and response validation.
@@ -13,6 +10,7 @@ not modified; this module owns the #98 matching prompt and response validation.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import re
 import time
@@ -24,7 +22,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from Backend.agent.timeouts import AI_CALL_SECONDS
-from Backend.ingredient_catalog import name_key, resolve_ingredient_texts
+from Backend.ingredient_catalog import (name_key, resolve_ingredient_texts, correction_name_owners, supported_correction)
 from Backend.agent.prompts.ingredient_matching_v2 import (
     FIELDS,
     PROMPT,
@@ -44,7 +42,7 @@ PROVIDER_DEADLINE_SECONDS = AI_CALL_SECONDS
 _READ_CHUNK_BYTES = 8192
 MAX_RESPONSE_BYTES = 1_000_000
 OPENAI_HOST_MARKERS = ("api.openai.com",)
-MATCH_STATUSES = ("identified", "tentative", "unknown")
+MATCH_STATUSES = ("identified", "tentative", "unknown", "non-ingredient")
 COVERAGE_VALUES = ("complete", "partial", "unknown")
 
 # Re-exported so callers can use one module for the #98 AI step.
@@ -164,15 +162,15 @@ def validate_matching_output(output: Any, count: int) -> list[dict[str, Any]]:
 def coverage_for_rows(rows: Sequence[Mapping[str, Any]]) -> str:
     """Matching coverage for the supplied list (Scenario 4), aligned with #99.
 
-    Only approved-catalog hits (mapping == "confirmed") count as identified.
-    CosIng-only / tentative / unknown rows do not. complete means #99 would see
-    every row as matched.
+    Verified catalog identities (mapping == "confirmed") count as identified.
+    Analysis knowledge and full-label attestation are independent.
 
     complete: every supplied row is confirmed
     partial:  at least one confirmed and at least one non-confirmed
     unknown:  empty list, or no confirmed rows
     """
 
+    rows = [row for row in rows if row.get("excluded") is not True]
     if not rows:
         return "unknown"
     confirmed = 0
@@ -201,7 +199,7 @@ def catalog_issue_status_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[st
             out["status"] = "identified"
             out["normalizedName"] = out.get("canonicalName")
             out["bestGuess"] = None
-            out["explanation"] = out.get("reason") or "approved-catalog match"
+            out["explanation"] = out.get("reason") or f"{out.get('tier') or 'loaded'}-catalog match"
         elif mapping == "uncertain":
             out["status"] = "tentative"
             out["normalizedName"] = None
@@ -277,15 +275,15 @@ def _apply_catalog_hit(
     out["index"] = index
     out["originalText"] = original_text
     out["matchedOn"] = matched_on
-    out["source"] = "ai"
+    out["source"] = resolved.get("source") or "ai"
     out["explanation"] = explanation
     out["bestGuess"] = None
     if resolved.get("mapping") == "confirmed":
         out["status"] = "identified"
         out["normalizedName"] = resolved.get("canonicalName")
-        out["reason"] = f"ai-identified + approved match ({explanation})"
+        out["reason"] = resolved.get("reason") or "Verified catalog identity"
     else:
-        # Reference-tier CosIng hit: tentative for coverage/#99 (PD-03), not confirmed.
+        # A Firestore-only ID without a loaded canonical name stays tentative.
         out["status"] = "tentative"
         out["normalizedName"] = None
         out["bestGuess"] = resolved.get("canonicalName") or resolved.get("suggestedID")
@@ -332,6 +330,36 @@ def _unknown_row(index: int, original_text: str, *, explanation: str, reason: st
     return row
 
 
+CORRECTION_POLICY_VERSION = "catalog-text-support-v2"
+MAX_AI_FALLBACK_ROWS = 24
+
+
+def verified_proposal(text, proposal, approved_catalog, reference):
+    """Verify intrinsic text support; context/model confidence cannot grant identity.
+
+    Stage-one exact names/aliases and one-edit corrections win. AI may propose
+    up to two edits in one word of at least ten letters, but the entire loaded
+    catalog must have exactly one identity at that distance. Numbers, all other
+    tokens and chemical qualifiers remain unchanged. Proposals themselves must
+    be exact catalog names/aliases, never fuzzy-grounded inventions.
+    """
+    original = resolve_ingredient_texts([text], approved_catalog, reference)[0]
+    if original.get("mapping") == "confirmed" or original.get("excluded"):
+        return original
+    if original.get("mapping") == "ambiguous" or not isinstance(proposal, str):
+        return None
+    hit = resolve_ingredient_texts([proposal], approved_catalog, reference)[0]
+    if hit.get("mapping") != "confirmed" or str(hit.get("matchedOn", "")).startswith("verified-spelling-correction"):
+        return None
+    identity = supported_correction(text, correction_name_owners(approved_catalog, reference), max_edits=2)
+    if identity is None or identity != hit["ingredientID"]:
+        return None
+    hit.update(originalText=text, matchedOn="ai-supported-correction", resolutionMethod="ai-supported-correction",
+               correction={"originalText": text, "canonicalName": hit["canonicalName"], "policy": CORRECTION_POLICY_VERSION},
+               reason=f"Corrected from {text}")
+    return hit
+
+
 def ground_ai_suggestions(
     texts: Sequence[str],
     suggestions: Sequence[Mapping[str, Any]],
@@ -340,101 +368,54 @@ def ground_ai_suggestions(
     *,
     db: Any = None,
 ) -> list[dict[str, Any]]:
-    """Re-resolve AI names against the catalog and apply the confirmed-bug fix.
+    """Use server-verified exact identities or unique supported corrections.
 
-    ``identified`` becomes ``confirmed`` only when grounding hits the approved
-    catalog. CosIng-only hits stay ``tentative``/``uncertain``. AI ``tentative``
-    never becomes ``confirmed``, even when ``bestGuess`` validates.
+    AI proposes names; catalog membership alone never verifies the input.
+    The shared resolver also protects later analysis when it re-reads originals.
     """
-
     if len(texts) != len(suggestions):
         raise ProviderError("provider_invalid_response")
-    grounded: list[dict[str, Any]] = []
-    for text, ai_row in zip(texts, suggestions):
-        index = ai_row["index"]
+    # One bounded resolver call for the whole submission, never per fuzzy candidate.
+    originals = resolve_ingredient_texts(list(texts), approved_catalog, reference, db=db)
+    grounded = []
+    for index, (text, ai_row, original) in enumerate(zip(texts, suggestions, originals)):
         explanation = ai_row["explanation"]
-        if not name_key(text):
-            grounded.append(_unknown_row(index, text, explanation="empty_input", reason="empty_input"))
+        if original.get("excluded") is True:
+            grounded.extend(catalog_issue_status_rows([original]))
             continue
-
-        ai_status = ai_row["status"]
-        if ai_status == "unknown":
-            grounded.append(_unknown_row(index, text, explanation=explanation, reason=explanation))
+        if original.get("mapping") in {"confirmed", "uncertain"} and (
+            original.get("ingredientID") or original.get("suggestedID")
+        ):
+            hit = _apply_catalog_hit({}, original, original_text=text, index=index,
+                                     explanation=original.get("reason") or "Verified catalog identity",
+                                     matched_on=original.get("matchedOn") or "name")
+            hit["source"] = original.get("source")
+            grounded.append(hit)
             continue
-
-        if ai_status == "tentative":
-            # Bug fix: AI-stated uncertainty never becomes identified/confirmed,
-            # even when bestGuess happens to validate in the catalog.
-            grounded.append(
-                _tentative_row(
-                    index,
-                    text,
-                    best_guess=ai_row.get("bestGuess"),
-                    explanation=explanation,
-                    reason=f"ai-tentative: {explanation}",
-                )
-            )
+        if not name_key(text) or ai_row["status"] in {"unknown", "non-ingredient"}:
+            grounded.append(_unknown_row(index, text, explanation=explanation,
+                                         reason="empty_input" if not name_key(text) else (
+                                             "ai-packaging-classification-unverified" if ai_row["status"] == "non-ingredient" else explanation)))
             continue
-
-        # ai_status == "identified"
-        name = ai_row.get("normalizedName")
-        if not name:
-            grounded.append(
-                _unknown_row(
-                    index,
-                    text,
-                    explanation=explanation or "ai-identified-without-name",
-                    reason="ai-identified-without-name",
-                )
-            )
+        proposal = ai_row.get("normalizedName") or ai_row.get("bestGuess")
+        accepted = verified_proposal(text, proposal, approved_catalog, reference)
+        if accepted is not None:
+            grounded.append(_apply_catalog_hit({}, accepted, original_text=text, index=index,
+                                               explanation=accepted.get("reason") or explanation,
+                                               matched_on=accepted.get("matchedOn") or "name"))
             continue
-        try:
-            resolved = resolve_ingredient_texts([name], approved_catalog, reference, db=db)[0]
-        except Exception:
-            grounded.append(
-                _tentative_row(
-                    index,
-                    text,
-                    best_guess=name,
-                    explanation=f"{explanation}; catalog grounding failed",
-                    reason="ai-identified-grounding-failed",
-                )
-            )
-            continue
-        mapping = resolved.get("mapping")
-        if mapping == "confirmed" or mapping == "uncertain":
-            grounded.append(
-                _apply_catalog_hit(
-                    {},
-                    resolved,
-                    original_text=text,
-                    index=index,
-                    explanation=explanation,
-                    matched_on="ai-identified",
-                )
-            )
-            continue
-        if mapping == "ambiguous":
-            candidates = ", ".join(resolved.get("candidateIDs") or []) or "none"
-            grounded.append(
-                _tentative_row(
-                    index,
-                    text,
-                    best_guess=name,
-                    explanation=f"{explanation}; ambiguous catalog match: {candidates}",
-                    reason=f"ai-identified-ambiguous: {candidates}",
-                )
-            )
-            continue
-        grounded.append(
-            _tentative_row(
-                index,
-                text,
-                best_guess=name,
-                explanation=f"{explanation}; name not in catalog",
-                reason="ai-suggestion-not-in-catalog",
-            )
-        )
+        reason = "ai-tentative: unsupported or ambiguous identity"
+        if original.get("mapping") == "ambiguous":
+            reason = "ai-identified-ambiguous: " + ", ".join(original.get("candidateIDs") or [])
+        elif proposal:
+            # Local grounding only: unsupported proposals must not multiply DB reads.
+            proposed = resolve_ingredient_texts([proposal], approved_catalog, reference, db=None)[0]
+            if proposed.get("mapping") == "ambiguous":
+                reason = "ai-identified-ambiguous: " + ", ".join(proposed.get("candidateIDs") or [])
+            elif proposed.get("mapping") == "unmatched":
+                reason = "ai-suggestion-not-in-catalog"
+        grounded.append(_tentative_row(index, text, best_guess=proposal,
+                                       explanation=explanation, reason=reason))
     return grounded
 
 
@@ -738,6 +719,7 @@ class OpenRouterNormalizationProvider:
         model: str,
         fmt: str,
         deadline: float,
+        contexts: Sequence[Mapping[str, Any]] | None = None,
     ) -> Any:
         system = PROMPT
         if fmt != "json_schema":
@@ -747,7 +729,8 @@ class OpenRouterNormalizationProvider:
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(
-                    [{"index": i, "text": t} for i, t in enumerate(texts)], ensure_ascii=False
+                    [{"index": i, "text": t, **({"occurrences": contexts[i]["occurrences"]} if contexts is not None else {})}
+                     for i, t in enumerate(texts)], ensure_ascii=False
                 )},
             ],
             "temperature": 0,
@@ -784,6 +767,12 @@ class OpenRouterNormalizationProvider:
             raise ProviderError("provider_invalid_response") from None
 
     def resolve(self, texts: list[str]) -> Any:
+        return self._resolve_request(texts)
+
+    def resolve_batch(self, items) -> Any:
+        return self._resolve_request([item["text"] for item in items], contexts=items)
+
+    def _resolve_request(self, texts: list[str], contexts=None) -> Any:
         if not self.api_key or not self.model:
             raise ProviderError("provider_unconfigured")
         models = [self.model]
@@ -797,7 +786,8 @@ class OpenRouterNormalizationProvider:
                     raise ProviderError("provider_unavailable")
                 try:
                     output = validate_matching_output(
-                        self._complete(texts, model, fmt, deadline),
+                        (self._complete(texts, model, fmt, deadline, contexts=contexts) if contexts is not None
+                         else self._complete(texts, model, fmt, deadline)),
                         len(texts),
                     )
                     self.last_model = model
@@ -816,6 +806,14 @@ class OpenRouterNormalizationProvider:
         raise last_error or ProviderError("provider_unavailable")
 
 
+def catalog_rows_for_texts(texts, approved_catalog, reference, *, db=None):
+    """One deterministic lookup per distinct original, then restore every row."""
+    unique = list(dict.fromkeys(texts))
+    resolved = dict(zip(unique, resolve_ingredient_texts(unique, approved_catalog, reference, db=db)))
+    return catalog_issue_status_rows([{**resolved[text], "index": index, "originalText": text}
+                                     for index, text in enumerate(texts)])
+
+
 def match_ingredients(
     texts: Sequence[str],
     approved_catalog: Mapping[str, Any],
@@ -823,31 +821,139 @@ def match_ingredients(
     *,
     provider: Any,
     db: Any = None,
+    cache: Any = None,
 ) -> tuple[list[dict[str, Any]], str, str | None, str]:
-    """Run AI-primary matching for every submitted string, then ground names.
+    """Catalog first, then one bounded unresolved-only AI batch; keep verified rows."""
+    rows = catalog_rows_for_texts(list(texts), approved_catalog, reference, db=db)
+    return resolve_rows_with_fallback(rows, approved_catalog, reference, provider=provider, cache=cache)
 
-    Returns ``(rows, provider_status, model, run_status)``. ``run_status`` is
-    ``ok`` or ``failed``. On failure, rows are unknown with reason
-    ``ai-unavailable``, coverage is unknown, and the original texts are kept.
+
+def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, cache=None, occurrences=None):
+    """Resolve only eligible rows, restoring order, duplicates and associations.
+
+    Cache scope is text-only because acceptance requires intrinsic text support,
+    never contextual inference. Cache hits are re-grounded; raw provider answers,
+    unknowns and failures are never cached. Catalog/prompt/policy versions revoke
+    prior entries. One batch (at most 24 distinct texts) shares the provider's
+    existing 20-second deadline. No retries are added by this orchestration.
     """
-
+    out = [dict(row) for row in rows]
     model = getattr(provider, "last_model", None) or getattr(provider, "model", None)
-    if not texts:
-        return [], "ok", model, "ok"
-
+    material = {"approved": approved_catalog, "reference": getattr(reference, "version", None),
+                "referenceFingerprint": getattr(reference, "identity_fingerprint", None),
+                "policy": CORRECTION_POLICY_VERSION, "prompt": PROMPT_VERSION}
+    version = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
+    for row in out:
+        row.setdefault("resolverVersion", CORRECTION_POLICY_VERSION)
+        row.setdefault("resolutionCatalogVersion", version)
+        row.setdefault("resolutionMethod", row.get("matchedOn") or "unresolved")
+    memory = {}
+    if cache is not None:
+        memory = getattr(cache, "_validated_identity_memory", None)
+        if memory is None:
+            memory = {}
+            setattr(cache, "_validated_identity_memory", memory)
+    groups = {}
+    for index, row in enumerate(out):
+        if (row.get("mapping") not in {"unmatched", "uncertain"} or row.get("excluded") or
+                row.get("reviewRequired") or not name_key(row.get("originalText", ""))):
+            continue
+        key = " ".join(row["originalText"].casefold().split())
+        groups.setdefault(key, []).append(index)
+    keys = {key: "identity-" + hashlib.sha256((version + key).encode()).hexdigest() for key in groups}
+    pending, items = [], []
+    def apply(key, hit, *, cached_hit=False):
+        for index in groups[key]:
+            row = dict(hit)
+            row.update(index=rows[index]["index"], originalText=rows[index]["originalText"],
+                       resolverVersion=CORRECTION_POLICY_VERSION, resolutionCatalogVersion=version,
+                       resolutionMethod=hit.get("resolutionMethod") or hit.get("matchedOn") or "catalog")
+            if row.get("correction"):
+                row["correction"] = {**row["correction"], "originalText": row["originalText"]}
+            if cached_hit:
+                row["resolutionCacheHit"] = True
+            out[index] = catalog_issue_status_rows([row])[0]
+    # Already validated in-process results free batch slots without DB reads.
+    remaining = []
+    for key in groups:
+        doc = memory.get(keys[key])
+        text = rows[groups[key][0]]["originalText"]
+        hit = verified_proposal(text, doc.get("canonicalName"), approved_catalog, reference) if doc else None
+        if hit is not None and hit.get("mapping") == "confirmed":
+            apply(key, hit, cached_hit=True)
+        else:
+            remaining.append(key)
+    selected = remaining[:MAX_AI_FALLBACK_ROWS]
+    cached = {}
+    if cache is not None and selected:
+        try:
+            reader = getattr(cache, "get_identities", None) or cache.get_many
+            cached = reader([keys[key] for key in selected])
+        except Exception:
+            pass
+    for key in selected:
+        doc = cached.get(keys[key])
+        first = groups[key][0]
+        text = rows[first]["originalText"]
+        hit = verified_proposal(text, doc.get("canonicalName"), approved_catalog, reference) if isinstance(doc, Mapping) and doc.get("version") == version and doc.get("scope") == "intrinsic-text-only" else None
+        if hit is not None and hit.get("mapping") == "confirmed":
+            apply(key, hit, cached_hit=True)
+            memory[keys[key]] = dict(doc)
+            continue
+        pending.append(key)
+        owners = [occurrences[index] if occurrences is not None else {"productID": "review", "rowIndex": rows[index]["index"]}
+                  for index in groups[key]]
+        items.append({"index": len(items), "text": text, "occurrences": owners})
+    if not items:
+        status = "fallback_budget_exceeded" if len(remaining) > MAX_AI_FALLBACK_ROWS else "ok"
+        return out, status, model, ("ok" if status == "ok" else "degraded")
     try:
-        raw = provider.resolve(list(texts))
-        suggestions = validate_matching_output(
-            raw if not isinstance(raw, list) else {"ingredients": raw},
-            len(texts),
-        )
-        rows = ground_ai_suggestions(texts, suggestions, approved_catalog, reference, db=db)
-        return rows, "ok", getattr(provider, "last_model", None) or model, "ok"
-    except ProviderError as error:
-        code = str(error)
-        return empty_ai_failure_rows(texts, failure_code="ai-unavailable"), code, model, "failed"
-    except Exception:
-        return empty_ai_failure_rows(texts, failure_code="ai-unavailable"), "provider_unavailable", model, "failed"
+        if provider is None:
+            raise ProviderError("provider_unconfigured")
+        raw = provider.resolve_batch(items) if callable(getattr(provider, "resolve_batch", None)) else provider.resolve([item["text"] for item in items])
+        suggestions = validate_matching_output(raw if not isinstance(raw, list) else {"ingredients": raw}, len(items))
+        grounded = ground_ai_suggestions([item["text"] for item in items], suggestions, approved_catalog, reference, db=None)
+        writes = {}
+        for key, hit in zip(pending, grounded):
+            apply(key, hit)
+            if hit.get("mapping") == "confirmed" and cache is not None:
+                try:
+                    doc = {"version": version, "scope": "intrinsic-text-only", "canonicalName": hit["canonicalName"],
+                           "originalText": rows[groups[key][0]]["originalText"], "ingredientID": hit["ingredientID"],
+                           "resolutionMethod": hit.get("resolutionMethod"), "policy": CORRECTION_POLICY_VERSION,
+                           "catalogVersion": approved_catalog.get("version"), "referenceCatalogVersion": getattr(reference, "version", None),
+                           "promptVersion": PROMPT_VERSION}
+                    memory[keys[key]] = doc
+                    if len(memory) > 1024:
+                        memory.pop(next(iter(memory)), None)
+                    writes[keys[key]] = doc
+                except Exception:
+                    pass
+        if writes:
+            try:
+                writer = getattr(cache, "put_identities", None)
+                if callable(writer):
+                    writer(writes)
+                else:
+                    for key, doc in writes.items():
+                        cache.put(key, doc)
+            except Exception:
+                pass
+        status = "fallback_budget_exceeded" if len(remaining) > MAX_AI_FALLBACK_ROWS else "ok"
+    except Exception as error:
+        status = str(error) if isinstance(error, ProviderError) else "provider_unavailable"
+        for key in pending:
+            for index in groups[key]:
+                out[index].update(reason="ai-unavailable", explanation="AI backup unavailable; retry verification.")
+    for key in pending:
+        for index in groups[key]:
+            out[index]["fallbackAttempted"] = True
+            out[index]["fallbackStatus"] = status
+    for key in remaining[MAX_AI_FALLBACK_ROWS:]:
+        for index in groups[key]:
+            out[index].update(reason="fallback-budget-exceeded", explanation="Verification batch limit reached; retry unresolved rows.")
+    run_status = "ok" if status == "ok" else ("degraded" if any(row.get("mapping") == "confirmed" for row in out) else "failed")
+    return out, status, getattr(provider, "last_model", None) or model, run_status
 
 
 def apply_ai_normalization(

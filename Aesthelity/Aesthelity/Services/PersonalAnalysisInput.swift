@@ -33,6 +33,26 @@ struct ResearchContext: Codable, Equatable {
 }
 
 enum PersonalAnalysisInput {
+    /// Apply only a validated response for these exact step IDs and label rows.
+    /// Product identity, label text, list attestation and step order stay intact.
+    static func refreshingVerifiedSteps(_ steps: [RoutineStepItem], request: AnalysisRequestPayload,
+                                        response: AnalysisResponsePayload) throws -> [RoutineStepItem] {
+        guard let verification = response.ingredientVerification else { return steps }
+        guard steps.map({ $0.id.uuidString }) == request.products.map(\.productID) else {
+            throw APIClientError.invalidResponse
+        }
+        let rows = try verification.validatedRows(for: request, catalogVersion: response.activeCatalogVersion)
+        return try steps.map { step in
+            guard var snapshot = step.product else { return step }
+            guard let verified = rows[step.id.uuidString], verified.map(\.originalText) == snapshot.ingredientNames else {
+                throw APIClientError.invalidResponse
+            }
+            snapshot.normalizedIngredients = verified
+            return RoutineStepItem(id: step.id, stepNumber: step.stepNumber, title: step.title, subtitle: step.subtitle,
+                state: step.state, hasClash: step.hasClash, productId: step.productId, product: snapshot)
+        }
+    }
+
     /// Snapshot strings are normalized with the active catalog. Old step labels
     /// without ingredient data stay unavailable; nothing substitutes demo inputs.
     static func make(
@@ -53,6 +73,14 @@ enum PersonalAnalysisInput {
             } else {
                 // Manual-product input has no attestation of list completeness.
                 status = .partial
+            }
+            // Retain reviewed manual identities and provenance. The server
+            // independently re-resolves originals and checks every claimed ID.
+            if let snapshot,
+               snapshot.normalizedIngredients.map(\.originalText) == texts,
+               status != .unavailable {
+                return NormalizedProductIngredients(productID: step.id.uuidString, listStatus: status,
+                    ingredients: snapshot.normalizedIngredients, catalogVersion: normalizer.catalogVersion)
             }
             return normalizer.normalizeStoredProduct(
                 id: step.id.uuidString, ingredientTexts: status == .unavailable ? [] : texts, listStatus: status

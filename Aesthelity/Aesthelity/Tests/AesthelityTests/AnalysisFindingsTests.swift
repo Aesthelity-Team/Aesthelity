@@ -144,7 +144,8 @@ struct AnalysisFindingsTests {
         }
         body["findings"] = findings
         let response = try decode(JSONSerialization.data(withJSONObject: body))
-        #expect(response.findings.first?.badgeLabel == severity.capitalized)
+        // A finding with no supported outcome is a gap in the check, labelled as such rather than "Unknown".
+        #expect(response.findings.first?.badgeLabel == (severity == "unknown" ? "Not assessed" : severity.capitalized))
     }
 
     @Test func unknownFixtureDrivesIncompletePresentation() throws {

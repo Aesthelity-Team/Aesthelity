@@ -12,10 +12,11 @@ underneath it:
 * lookups never guess: a name either resolves to exactly one ID, is ambiguous
   (two or more candidate IDs), or stays unknown.
 
-Reference-tier matches are identified ingredients, but they are not members of
-the approved analysis catalog. Under PD-03 they are returned as `uncertain`
-with a `suggestedID`, so products containing them stay out of rule analysis
-until the ingredient is promoted into the approved catalog.
+Loaded reference-tier matches have confirmed identities. Analysis knowledge
+availability is separate and is not decided here: rows carry
+analysisKnowledge=not-assessed until the analysis looks up actual records
+(analysis_engine/coverage.py). Reference-only rows keep analysisEligible=False
+and their canonical ingredientID.
 """
 
 from __future__ import annotations
@@ -541,6 +542,10 @@ class ReferenceIndex:
             for name in term["terms"]:
                 self.ambiguous[name_key(name)] = list(term["candidateIDs"])
         self.stats = dict(catalog.get("stats", {}))
+        material = {"ingredients": [{key: row.get(key) for key in ("id", "canonicalName", "aliasKeys")}
+                                    for row in catalog["ingredients"]],
+                    "ambiguousTerms": catalog.get("ambiguousTerms", [])}
+        self.identity_fingerprint = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
 
     def lookup(self, text: str) -> tuple[str, list[str], str | None]:
         """Return (kind, ids, matchedOn) with kind in resolved/ambiguous/unknown."""
@@ -605,6 +610,97 @@ def firestore_alias_lookup(db: Any, key: str) -> list[str]:
     return sorted({snapshot.id for snapshot in query.stream()})
 
 
+# Anchored, explicit packaging patterns. Unknown ingredient-like strings never
+# become exclusions merely because catalog grounding failed.
+_PACKAGING = [
+    (r"questions? or comments?\s*\??", "contact-text"),
+    (r"made in [a-z][a-z .-]*", "country-of-manufacture"),
+    (r"distributed by\b.+", "distributor-text"),
+    (r"(?:manufactured|manufactured and distributed|manufactured exclusively|marketed) by\b.+", "manufacturer-text"),
+    (r"manufacturer\s*:\s*.+", "manufacturer-text"),
+    (r"(?:for (?:questions|comments|more information)\b|customer service\b|contact us\b).+", "contact-text"),
+    (r"(?:www\.[a-z0-9.-]+\.[a-z]{2,}|https?://[^\s]+)", "contact-website"),
+    (r"keep upright while pumping[.!]?", "package-instruction"),
+    (r"(?:barcode\s*:?\s*)?(?:\d{8}|\d{12}|\d{13}|\d{14})", "barcode"),
+    (r"lot\b(?:\s*(?:number|no\.?|code))?\s*[:#]?\s*[a-z0-9-]*\d[a-z0-9-]*[.]?", "lot-number"),
+    (r"formula (?:code|no\.?|number|#)\s*:?\s*[a-z0-9-]+", "formula-code"),
+    (r".+(?:is a registered trademark|are registered trademarks|all rights reserved).*[.!]?", "trademark-statement"),
+]
+
+
+def packaging_reason(text: str) -> str | None:
+    for pattern, reason in _PACKAGING:
+        if re.fullmatch(pattern, text.strip().casefold()):
+            return reason
+    return None
+
+
+def _one_edit(left: str, right: str) -> bool:
+    """Exactly one insertion, deletion or substitution; no punctuation folding."""
+    if abs(len(left) - len(right)) > 1 or left == right:
+        return False
+    if len(left) == len(right):
+        return sum(a != b for a, b in zip(left, right)) == 1
+    short, long = (left, right) if len(left) < len(right) else (right, left)
+    i = next((i for i, (a, b) in enumerate(zip(short, long)) if a != b), len(short))
+    return short[i:] == long[i + 1:]
+
+
+def correction_name_owners(approved_catalog, reference):
+    owners: dict[str, set[str]] = defaultdict(set)
+    for item in approved_catalog.get("ingredients", []):
+        for name in [item["name"], *item.get("aliases", [])]:
+            owners[name_key(name)].add(item["id"])
+    if reference is not None:
+        for key, identity in reference.owner.items():
+            owners[key].add(identity)
+        for key, ids in reference.ambiguous.items():
+            owners[key].update(ids)
+    for term in approved_catalog.get("ambiguousTerms", []):
+        for name in term.get("terms", []):
+            owners[name_key(name)].update(term["candidateIDs"])
+    return owners
+
+
+def _edit_distance(left: str, right: str) -> int:
+    previous = list(range(len(right) + 1))
+    for i, a in enumerate(left, 1):
+        current = [i]
+        for j, b in enumerate(right, 1):
+            current.append(min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (a != b)))
+        previous = current
+    return previous[-1]
+
+
+def supported_correction(text: str, owners: Mapping[str, set[str]], *, max_edits: int = 1) -> str | None:
+    """Conservative one-edit correction, unique across all loaded names/aliases.
+
+    Short words, numbers, token boundaries and qualifiers cannot change. All
+    competing identities at this distance veto acceptance, including aliases.
+    No database reads or provider calls are made.
+    """
+    key = name_key(text)
+    tokens = key.split()
+    if not tokens or len(text) > 150 or re.search(r"[^a-zA-Z0-9\s-]", text):
+        return None
+    candidates: set[str] = set()
+    for name, ids in owners.items():
+        parts = name.split()
+        if len(parts) != len(tokens) or abs(len(name) - len(key)) > max_edits:
+            continue
+        changes = [(a, b) for a, b in zip(tokens, parts) if a != b]
+        if len(changes) != 1:
+            continue
+        a, b = changes[0]
+        if min(len(a), len(b)) < (10 if max_edits == 2 else 6) or not a.isalpha() or not b.isalpha():
+            continue
+        if (_one_edit(a, b) if max_edits == 1 else _edit_distance(a, b) <= max_edits):
+            candidates.update(ids)
+            if len(candidates) > 1:
+                return None
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
 def resolve_ingredient_texts(
     texts: Any,
     approved_catalog: Mapping[str, Any],
@@ -626,19 +722,21 @@ def resolve_ingredient_texts(
         raise IngredientCatalogError(f"Each ingredient must be a string of at most {MAX_TEXT_LENGTH} characters.")
 
     approved_ids = {item["id"]: item for item in approved_catalog.get("ingredients", [])}
-    approved_owner: dict[str, str] = {}
+    approved_owner: dict[str, set[str]] = defaultdict(set)
     for item in approved_ids.values():
         for name in [item["name"], *item.get("aliases", [])]:
-            approved_owner[name_key(name)] = item["id"]
+            approved_owner[name_key(name)].add(item["id"])
     approved_ambiguous = {
         name_key(name): list(term["candidateIDs"])
         for term in approved_catalog.get("ambiguousTerms", [])
         for name in term.get("terms", [])
     }
 
+    correction_owners = correction_name_owners(approved_catalog, reference)
+
     budget = [max_firestore_lookups]
 
-    def lookup(text: str) -> tuple[str, list[str], str | None, str | None]:
+    def lookup(text: str, *, allow_fallback: bool = True) -> tuple[str, list[str], str | None, str | None]:
         key = name_key(text)
         kind, ids, matched_on, source = "unknown", [], None, None
         if not key:
@@ -646,11 +744,28 @@ def resolve_ingredient_texts(
         elif key in approved_ambiguous:
             kind, ids, matched_on, source = "ambiguous", approved_ambiguous[key], "ambiguous-term", "approved-catalog"
         elif key in approved_owner:
-            kind, ids, matched_on, source = "resolved", [approved_owner[key]], "name", "approved-catalog"
+            ids = sorted(approved_owner[key])
+            kind, matched_on, source = ("resolved" if len(ids) == 1 else "ambiguous"), "name", "approved-catalog"
         elif reference is not None:
             kind, ids, matched_on = reference.lookup(text)
             source = "reference-catalog" if kind != "unknown" else None
-        if kind == "unknown" and key and db is not None and budget[0] > 0:
+        # A slash label can list equivalent names (FRAGRANCE / PARFUM).
+        # Accept only when every side independently resolves to the same ID.
+        if kind == "unknown" and "/" in text:
+            parts = [part.strip() for part in text.split("/")]
+            hits = [lookup(part, allow_fallback=False) for part in parts] if all(parts) and len(parts) <= 4 else []
+            if hits and all(hit[0] == "resolved" and hit[2] in {"name", "cas-number"} for hit in hits):
+                combined = sorted({identity for hit in hits for identity in hit[1]})
+                kind, ids = ("resolved" if len(combined) == 1 else "ambiguous"), combined
+                matched_on, source = "equivalent-label-aliases", hits[0][3]
+        # Ground local corrections and packaging before spending the bounded
+        # fallback budget. Fuzzy candidates never produce database queries.
+        if kind == "unknown" and key and packaging_reason(text) is None:
+            identity = supported_correction(text, correction_owners)
+            if identity:
+                kind, ids, matched_on = "resolved", [identity], "verified-spelling-correction"
+                source = "approved-catalog" if identity in approved_ids else "reference-catalog"
+        if kind == "unknown" and key and packaging_reason(text) is None and allow_fallback and db is not None and budget[0] > 0:
             budget[0] -= 1
             try:
                 found = firestore_alias_lookup(db, key)
@@ -681,7 +796,19 @@ def resolve_ingredient_texts(
                 ):
                     kind, ids = "ambiguous", sorted({*ids, *inner_result[1]})
                 matched_on = f"{matched_on}-without-parenthetical"
-        rows.append(_row(index, text, kind, ids, matched_on, source, approved_ids, reference))
+        exclusion = packaging_reason(text) if kind == "unknown" else None
+        if exclusion:
+            row = _row(index, text, kind, ids, matched_on, source, approved_ids, reference)
+            row.update(excluded=True, exclusionReason=exclusion, reason=f"Excluded packaging text: {exclusion}")
+            rows.append(row)
+            continue
+        corrected = bool(matched_on and matched_on.startswith("verified-spelling-correction"))
+        row = _row(index, text, kind, ids, matched_on, source, approved_ids, reference)
+        if corrected:
+            row.update(correction={"originalText": text, "canonicalName": row["canonicalName"],
+                                   "policy": "unique-one-edit-v1"},
+                       reason=f"Corrected from {text}")
+        rows.append(row)
     return rows
 
 
@@ -708,9 +835,13 @@ def _row(index, text, kind, ids, matched_on, source, approved_ids, reference) ->
             # Approved catalog member: a confirmed, analysis-eligible match.
             row.update(mapping="confirmed", ingredientID=ingredient_id, tier="approved", analysisEligible=True)
         else:
-            # Identified from the reference inventory, not yet approved for
-            # AN-02 analysis. PD-03 keeps the product out of analysis.
-            row.update(mapping="uncertain", suggestedID=ingredient_id, tier="reference")
+            # Identity is verified independently of approved analysis knowledge.
+            # A Firestore-only ID without a loaded record/name stays reviewable.
+            if record and row["canonicalName"]:
+                row.update(mapping="confirmed", ingredientID=ingredient_id, tier="reference")
+            else:
+                row.update(mapping="uncertain", suggestedID=ingredient_id, tier="reference")
+        row["analysisKnowledge"] = "not-assessed"
         if record:
             row["functions"] = record.get("functions", [])
             row["sources"] = record.get("sources", [])

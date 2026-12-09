@@ -620,74 +620,111 @@ struct AnalysisCoverageCard: View {
     let response: AnalysisResponsePayload
     /// Product names by ID, so the card can say which product needs attention.
     var productNames: [String: String] = [:]
+    @State private var showDetails = false
 
+    private var limited: [KnowledgeLimitation] { response.knowledgeLimitations }
+    private var unidentified: [AnalysisUnidentifiedRowPayload] { response.coverage?.unidentifiedRows ?? [] }
+    private var hints: [String] { response.missingInformationHints(productNames: productNames) }
     private var isComplete: Bool { !response.hasIncompleteAssessment }
-    private var noRules: Bool { response.noRulesApply }
+
+    private func names(_ ids: [String]) -> String {
+        ids.map { productNames[$0] ?? "one of your products" }.joined(separator: ", ")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(
-                noRules ? "No saved rules apply" : (isComplete ? "All ingredients identified" : "Limited Data Coverage"),
-                systemImage: noRules ? "info.circle" : (isComplete ? "checkmark.shield" : "exclamationmark.triangle")
-            )
-            .font(.headline)
-
-            if isComplete && !noRules {
-                // Complete input is not the same as "everything was checked": we only have a few saved rules.
-                Text("We recognized every ingredient and the lists were complete. We check for a small set of known interactions, so this does not mean everything was checked.")
+        VStack(alignment: .leading, spacing: 8) {
+            // Always visible: identity, limited information, and anything the person can act on.
+            Label(response.noRulesApply ? "No saved rules apply" : (response.coverage?.identitySummary ?? "Analysis coverage"),
+                  systemImage: isComplete ? "checkmark.shield" : "info.circle")
+                .font(.headline)
+            if let summary = response.knowledgeSummary {
+                Text(summary).font(.subheadline)
+            }
+            if isComplete && !response.noRulesApply {
+                Text("We check identities, recorded allergies and a set of reviewed interactions. This does not mean everything was checked.")
                     .font(.caption)
             }
-
+            if !unidentified.isEmpty {
+                let shown = unidentified.prefix(3).map { "\u{201C}\($0.originalText)\u{201D}" }.joined(separator: ", ")
+                Text("Not identified: \(shown)\(unidentified.count > 3 ? " and \(unidentified.count - 3) more" : "")")
+                    .font(.subheadline)
+                    .accessibilityIdentifier("coverage-unidentified")
+            }
+            if !hints.isEmpty {
+                ForEach(hints, id: \.self) { hint in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "arrow.right.circle").accessibilityHidden(true)
+                        Text(hint).font(.subheadline)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("missing-info-hint")
+                }
+            }
             if let allergyCheck = response.coverage?.allergyCheck {
                 ForEach(allergyCheck.notFoundLines, id: \.self) { line in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
-                            .accessibilityHidden(true)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
                         Text(line).font(.caption)
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("allergy-check-line")
                 }
-                if let note = allergyCheck.noteLine {
-                    Text(note).font(.caption)
-                }
+                if let note = allergyCheck.noteLine { Text(note).font(.caption) }
             }
 
-            if !isComplete {
-                Text(AnalysisResponsePayload.incompleteTitle)
+            DisclosureGroup(isExpanded: $showDetails) {
+                details.padding(.top, 8)
+            } label: {
+                Text(limited.isEmpty ? "What was checked" : "Which ingredients and checks")
                     .font(.subheadline.weight(.semibold))
-                let hints = response.missingInformationHints(productNames: productNames)
-                if hints.isEmpty {
-                    Text("Some information needed for the assessment was unavailable or could not be verified.")
-                        .font(.subheadline)
-                } else {
-                    Text("To get a complete check:")
-                        .font(.subheadline)
-                    ForEach(hints, id: \.self) { hint in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: "arrow.right.circle")
-                                .accessibilityHidden(true)
-                            Text(hint).font(.subheadline)
-                        }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("missing-info-hint")
-                    }
-                }
-                if let count = response.coverage?.unknownIngredientCount, count > 0 {
-                    Text(count == 1 ? "1 unverified ingredient" : "\(count) unverified ingredients")
-                        .font(.caption)
-                }
-                Text("Unverified ingredients are marked as unknown and cannot be evaluated as safe.")
-                    .font(.caption)
             }
+            .accessibilityIdentifier("coverage-details")
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(AppTheme.Semantic.inkPrimary)
-        .background((noRules ? Color.gray : (isComplete ? Color.green : Color.orange)).opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-        .background(AppTheme.Semantic.surfaceBase, in: RoundedRectangle(cornerRadius: 12))
+        .background((isComplete ? Color.gray : Color.orange).opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
         .accessibilityIdentifier("coverage-card")
+    }
+
+    @ViewBuilder
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(limited) { item in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name).font(.subheadline.weight(.semibold))
+                    Text("Identified · in \(names(item.productIDs))").font(.caption)
+                    Text("\(item.checksText): limited information. \(item.reasonText)").font(.caption)
+                    Text(item.nextStep).font(.caption).foregroundStyle(AppTheme.Semantic.inkSecondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("limited-ingredient")
+            }
+            ForEach(Array(unidentified.enumerated()), id: \.offset) { _, row in
+                Text("Not identified: \(row.originalText) · \(productNames[row.productID] ?? "one of your products")")
+                    .font(.caption)
+            }
+            ForEach(Array(response.otherCoverageGaps.filter { $0.ruleID != "coverage.unresolved-input" }.enumerated()),
+                    id: \.offset) { _, finding in
+                Text("\(finding.coverageTitle): \(finding.plainLanguageReason ?? finding.explanation)")
+                    .font(.caption)
+            }
+            if let checks = response.coverage?.checks {
+                ForEach(["identity", "recordedAllergens", "interactions", "skinProfile"].filter { checks[$0] != nil }
+                        + checks.keys.sorted().filter { !["identity", "recordedAllergens", "interactions", "skinProfile"].contains($0) },
+                        id: \.self) { key in
+                    if let check = checks[key] {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(AnalysisCheckCoveragePayload.title(key)): \(check.statusLabel)")
+                                .font(.caption.weight(.semibold))
+                            Text(check.scope).font(.caption2).foregroundStyle(AppTheme.Semantic.inkSecondary)
+                        }
+                    }
+                }
+            }
+            Text("A check without enough information is not a safety conclusion. Supported findings are shown separately.")
+                .font(.caption)
+        }
     }
 }
 

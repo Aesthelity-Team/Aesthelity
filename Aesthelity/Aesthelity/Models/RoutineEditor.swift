@@ -12,7 +12,7 @@ public struct RoutineProductSnapshot: Equatable, Codable {
     public let brand: String?
     public let ingredientNames: [String]
     public let listStatus: String
-    let normalizedIngredients: [NormalizedIngredient]
+    var normalizedIngredients: [NormalizedIngredient]
     let category: DemoProductCategory?
     let isFictional: Bool?
 

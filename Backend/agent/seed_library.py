@@ -29,7 +29,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT / "Backend"))
 
 from Backend.agent import playbook  # noqa: E402
-from Backend.agent.research import Knowledge, _fresh, _now, routine_ingredients  # noqa: E402
+from Backend.agent.research import Knowledge, _fresh, _now, routine_ingredients
+from Backend.agent.evidence import verified_claims  # noqa: E402
 
 BATCH = 8
 
@@ -81,7 +82,7 @@ def seed(
     version = playbook.load("research").version
     docs = store.get_many(list(entries)) if store is not None else {}
     when = now()
-    todo = {key: entry for key, entry in entries.items() if not _fresh(docs.get(key), version, when)}
+    todo = {key: entry for key, entry in entries.items() if not (_fresh(docs.get(key), version, when) and verified_claims(docs[key].get("facts", []), entry["name"]))}
     stats = {"total": len(entries), "fresh": len(entries) - len(todo), "unknown": len(unknown),
              "researched": 0, "failed": 0}
     for name in unknown:
