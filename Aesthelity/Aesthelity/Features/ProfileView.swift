@@ -93,9 +93,6 @@ public struct ProfileView: View {
                     // 2. Avatar & Skincare Profile Info
                     avatarSection
                     
-                    // 3. Stats Gradient Card (24 Products / 2 Routines / 82% Score)
-                    statsGradientCard
-                    
                     // 4. Skin Type Section
                     skinTypeSection
                     
@@ -194,51 +191,6 @@ public struct ProfileView: View {
         .padding(.top, 4)
     }
     
-    // MARK: - 3. Stats Gradient Card
-    private var statsGradientCard: some View {
-        HStack(spacing: 0) {
-            statColumn(value: "\(savedProductsCount)", title: "Products")
-            
-            statColumn(value: "\(routineStore.currentRoutines.count)", title: "Routines")
-            
-            Button(action: {
-                onOpenAnalysis?()
-            }) {
-                statColumn(value: "\(score)%", title: "Score")
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical, 22)
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                stops: [
-                    .init(color: Color(red: 1.00, green: 0.77, blue: 0.58), location: 0.0),  // Warm peach / apricot
-                    .init(color: Color(red: 0.96, green: 0.65, blue: 0.69), location: 0.52), // Soft rose pink
-                    .init(color: Color(red: 0.92, green: 0.60, blue: 0.74), location: 1.0)   // Soft blush / lavender pink
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Color(red: 0.96, green: 0.65, blue: 0.69).opacity(0.35), radius: 10, x: 0, y: 5)
-    }
-    
-    private func statColumn(value: String, title: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(Constants.semanticInkBrand)
-            
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Constants.semanticInkBrand.opacity(0.85))
-        }
-        .frame(maxWidth: .infinity)
-    }
-    
     // MARK: - 4. Skin Type Section
     private var skinTypeSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -334,11 +286,6 @@ public struct ProfileView: View {
         return titles.isEmpty ? "No steps yet" : titles.joined(separator: " · ")
     }
 
-    /// Different products across all saved routines.
-    private var savedProductsCount: Int {
-        Set(routineStore.currentRoutines.flatMap(\.steps).map(\.title).filter { !$0.isEmpty }).count
-    }
-    
     private func routineCard(
         period: RoutinePeriod,
         title: String,

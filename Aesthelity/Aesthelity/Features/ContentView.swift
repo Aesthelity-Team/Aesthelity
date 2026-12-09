@@ -1161,12 +1161,6 @@ struct ContentView: View {
         .frame(height: 106)
         .frame(maxWidth: .infinity)
         .background(Constants.semanticSurfaceBase)
-        .overlay(
-            Rectangle()
-                .frame(height: 1)
-                .foregroundStyle(Constants.semanticLineHairline),
-            alignment: .top
-        )
     }
     
     // MARK: - Sheets
