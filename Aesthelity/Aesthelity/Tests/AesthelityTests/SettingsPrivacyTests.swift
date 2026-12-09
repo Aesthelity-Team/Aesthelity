@@ -239,7 +239,7 @@ struct SignOutDataTests {
     @Test func oversizedAnalysisBackupHasActionableErrorAndKeepsLocalCopy() async throws {
         try await withDirectory { directory in
             let routineID = UUID()
-            let saved = analysis(for: routineID)
+            let saved = try analysis(for: routineID)
             let store = AnalysisStore(directory: directory)
             try store.save(saved)
             let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },

@@ -129,7 +129,7 @@ struct LayeringGuidanceTests {
         let result = LayeringGuidance.evaluate(inputs, period: .pm)
         #expect(!result.isIncomplete)
         #expect(result.hasInferredPlacements)
-        #expect(result.steps.allSatisfy(\.isInferred))
+        #expect(result.steps.allSatisfy { $0.isInferred })
         #expect(result.steps.map(\.id) == inputs.reversed().map(\.id))
         #expect(result.steps.allSatisfy { $0.explanation.hasPrefix("Estimated from the product name.") })
     }
