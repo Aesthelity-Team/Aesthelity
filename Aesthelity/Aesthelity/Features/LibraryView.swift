@@ -375,12 +375,12 @@ public struct LibraryView: View {
                 mainContentVStack
                     .padding(0)
                     .frame(width: 390, height: 844, alignment: .topLeading)
-                    .background(Constants.semanticSurfaceCanvas)
+                    .background(Constants.semanticSurfaceBase)
             } else {
                 mainContentVStack
                     .padding(0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(Constants.semanticSurfaceCanvas)
+                    .background(Constants.semanticSurfaceBase)
             }
         }
         }
@@ -403,7 +403,7 @@ public struct LibraryView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 16)
                     .padding(.bottom, 16)
-                    .background(Constants.semanticSurfaceCanvas)
+                    .background(Constants.semanticSurfaceBase)
                     
                     // Warm Section (Want to try + Recent saves)
                     VStack(alignment: .leading, spacing: 20) {
@@ -454,9 +454,7 @@ public struct LibraryView: View {
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Library")
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11)) // #43281C
+            PrimaryTabTitle(title: "Library")
             
             Text("Products organized by relationship.")
                 .font(.system(size: 15, weight: .regular))

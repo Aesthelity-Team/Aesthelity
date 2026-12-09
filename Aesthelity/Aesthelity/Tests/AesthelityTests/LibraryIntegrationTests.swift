@@ -3,6 +3,25 @@ import Testing
 @testable import Aesthelity
 
 struct LibraryIntegrationTests {
+    @MainActor @Test func binaryStepCompletionPersistsAndAcceptsLegacyActiveState() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("routines.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = RoutineStore(fileURL: url)
+        var routine = RoutineRecord(name: "Morning", steps: [RoutineStepItem(stepNumber: 1,
+            title: "Cleanser", subtitle: "", state: .incomplete)])
+        try store.save(routine)
+        routine.steps[0].state = routine.steps[0].state.toggledCompletion
+        try store.update(routine)
+        #expect(RoutineStore(fileURL: url).routines[0].steps[0].state == .complete)
+        routine.steps[0].state = routine.steps[0].state.toggledCompletion
+        try store.update(routine)
+        #expect(RoutineStore(fileURL: url).routines[0].steps[0].state == .incomplete)
+        let legacy = try JSONDecoder().decode(StepState.self, from: Data(#""active""#.utf8))
+        routine.steps[0].state = legacy.toggledCompletion
+        try store.update(routine)
+        #expect(RoutineStore(fileURL: url).routines[0].steps[0].state == .complete)
+    }
+
     @Test func manualIdentityAndSnapshotSurviveReopening() throws {
         let id = UUID()
         let product = ProductDetailItem(id: id, title: "Custom cleanser", subtitle: "Gentle", brand: "Test", category: .cleanser,

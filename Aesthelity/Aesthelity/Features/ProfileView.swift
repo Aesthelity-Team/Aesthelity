@@ -93,9 +93,6 @@ public struct ProfileView: View {
                     // 2. Avatar & Skincare Profile Info
                     avatarSection
                     
-                    // 3. Stats Gradient Card (24 Products / 2 Routines / 82% Score)
-                    statsGradientCard
-                    
                     // 4. Skin Type Section
                     skinTypeSection
                     
@@ -114,7 +111,7 @@ public struct ProfileView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 16)
                 .padding(.bottom, 32)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Constants.semanticSurfaceBase)
@@ -125,9 +122,7 @@ public struct ProfileView: View {
     // MARK: - 1. Title Header
     private var titleHeader: some View {
         HStack(alignment: .center) {
-            Text("Profile")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Constants.semanticInkBrand)
+            PrimaryTabTitle(title: "Profile")
             
             Spacer()
             
@@ -194,65 +189,33 @@ public struct ProfileView: View {
         .padding(.top, 4)
     }
     
-    // MARK: - 3. Stats Gradient Card
-    private var statsGradientCard: some View {
-        HStack(spacing: 0) {
-            statColumn(value: "\(savedProductsCount)", title: "Products")
-            
-            statColumn(value: "\(routineStore.currentRoutines.count)", title: "Routines")
-            
-            Button(action: {
-                onOpenAnalysis?()
-            }) {
-                statColumn(value: "\(score)%", title: "Score")
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical, 22)
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity)
-        .background(
-            LinearGradient(
-                stops: [
-                    .init(color: Color(red: 1.00, green: 0.77, blue: 0.58), location: 0.0),  // Warm peach / apricot
-                    .init(color: Color(red: 0.96, green: 0.65, blue: 0.69), location: 0.52), // Soft rose pink
-                    .init(color: Color(red: 0.92, green: 0.60, blue: 0.74), location: 1.0)   // Soft blush / lavender pink
-                ],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Color(red: 0.96, green: 0.65, blue: 0.69).opacity(0.35), radius: 10, x: 0, y: 5)
+    private let cardContentInset: CGFloat = 18
+    private let sectionHeadingInset: CGFloat = 10
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(Constants.semanticInkBrand)
+            .padding(.horizontal, sectionHeadingInset)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
     }
-    
-    private func statColumn(value: String, title: String) -> some View {
-        VStack(spacing: 4) {
-            Text(value)
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(Constants.semanticInkBrand)
-            
-            Text(title)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Constants.semanticInkBrand.opacity(0.85))
-        }
-        .frame(maxWidth: .infinity)
-    }
-    
+
     // MARK: - 4. Skin Type Section
     private var skinTypeSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Skin Profile").font(.headline).foregroundStyle(Constants.semanticInkBrand)
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeading("Skin Profile")
             VStack(alignment: .leading, spacing: 16) {
                 if let error = profileStore.loadError {
                     Text(error).font(.subheadline).foregroundStyle(.red)
                 }
                 SkinProfileSummaryView(profile: profileStore.profile)
                 Button("Edit skin profile") { onEditSkinProfile?() }
+                    .tint(Constants.semanticInkAccent)
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("edit-skin-profile")
             }
-            .padding(18)
+            .padding(cardContentInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 20))
@@ -261,19 +224,17 @@ public struct ProfileView: View {
 
     // MARK: - 5. Skin Journal Section
     private var skinJournalSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Skin Journal")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Constants.semanticInkBrand)
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeading("Skin Journal")
             
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Skin Journal")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.headline)
                         .foregroundStyle(Constants.semanticInkPrimary)
                     
                     Text("Track how your skin feels over time.")
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.subheadline)
                         .foregroundStyle(Color(red: 0.28, green: 0.36, blue: 0.42))
                 }
                 
@@ -282,7 +243,7 @@ public struct ProfileView: View {
                 }
                 .padding(.top, 2)
             }
-            .padding(18)
+            .padding(cardContentInset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 LinearGradient(
@@ -301,16 +262,15 @@ public struct ProfileView: View {
     
     // MARK: - 6. My Routines Section
     private var myRoutinesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("My Routines")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Constants.semanticInkBrand)
+        VStack(alignment: .leading, spacing: 4) {
+            sectionHeading("My Routines")
             
             VStack(spacing: 12) {
                 if routineStore.currentRoutines.isEmpty {
                     Text("No routines yet. Create one in My Routines.")
-                        .font(.system(size: 13))
+                        .font(.subheadline)
                         .foregroundStyle(Constants.semanticInkSecondary)
+                        .padding(.horizontal, cardContentInset)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("profile-no-routines")
                 }
@@ -334,11 +294,6 @@ public struct ProfileView: View {
         return titles.isEmpty ? "No steps yet" : titles.joined(separator: " · ")
     }
 
-    /// Different products across all saved routines.
-    private var savedProductsCount: Int {
-        Set(routineStore.currentRoutines.flatMap(\.steps).map(\.title).filter { !$0.isEmpty }).count
-    }
-    
     private func routineCard(
         period: RoutinePeriod,
         title: String,
@@ -389,7 +344,7 @@ public struct ProfileView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Constants.semanticLineHairline)
             }
-            .padding(16)
+            .padding(cardContentInset)
             .frame(maxWidth: .infinity)
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -404,10 +359,11 @@ public struct ProfileView: View {
     
     // MARK: - 7. Preferences Section
     private var preferencesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Preferences")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.title3.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(Constants.semanticInkBrand)
                 
                 Spacer()
@@ -422,6 +378,8 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.horizontal, sectionHeadingInset)
+            .padding(.top, 8)
             
             VStack(spacing: 0) {
                 // All reminder and alert choices live in Settings → Notifications
@@ -479,7 +437,7 @@ public struct ProfileView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticLineHairline)
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, cardContentInset)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
         }

@@ -53,6 +53,9 @@ public enum StepState: String, Codable, Equatable {
     case complete
     case active
     case incomplete
+
+    /// Keep legacy `active` decodable, but completion now has only two user-facing states.
+    var toggledCompletion: StepState { self == .complete ? .incomplete : .complete }
 }
 
 public struct RoutineStepItem: Identifiable, Codable {
@@ -141,22 +144,22 @@ final class ContentViewStepModel: ObservableObject {
     
     static let defaultAMSteps: [RoutineStepItem] = [
         RoutineStepItem(stepNumber: 1, title: "Gentle Cleanser", subtitle: "Completed · Step 1", state: .complete),
-        RoutineStepItem(stepNumber: 2, title: "Vitamin C Serum", subtitle: "Ready · Step 2", state: .active),
+        RoutineStepItem(stepNumber: 2, title: "Vitamin C Serum", subtitle: "Ready · Step 2", state: .incomplete),
         RoutineStepItem(stepNumber: 3, title: "Daily Moisturizer", subtitle: "Pending · Step 3", state: .incomplete),
         RoutineStepItem(stepNumber: 4, title: "SPF 46", subtitle: "Pending · Step 4", state: .incomplete)
     ]
     
     static let defaultAMClashSteps: [RoutineStepItem] = [
         RoutineStepItem(stepNumber: 1, title: "Gentle Cleanser", subtitle: "Completed · Step 1", state: .complete, hasClash: false),
-        RoutineStepItem(stepNumber: 2, title: "Vitamin C Serum", subtitle: "Ready · Step 2", state: .active, hasClash: true),
-        RoutineStepItem(stepNumber: 3, title: "Retinol Night Cream", subtitle: "Ready · Step 3", state: .active, hasClash: true),
+        RoutineStepItem(stepNumber: 2, title: "Vitamin C Serum", subtitle: "Ready · Step 2", state: .incomplete, hasClash: true),
+        RoutineStepItem(stepNumber: 3, title: "Retinol Night Cream", subtitle: "Ready · Step 3", state: .incomplete, hasClash: true),
         RoutineStepItem(stepNumber: 4, title: "Daily Moisturizer", subtitle: "Pending · Step 4", state: .incomplete, hasClash: false),
         RoutineStepItem(stepNumber: 5, title: "SPF 46", subtitle: "Pending · Step 5", state: .incomplete, hasClash: false)
     ]
     
     static let defaultPMSteps: [RoutineStepItem] = [
         RoutineStepItem(stepNumber: 1, title: "Oil Cleanser", subtitle: "Completed · Step 1", state: .complete),
-        RoutineStepItem(stepNumber: 2, title: "Gentle Cleanser", subtitle: "Ready · Step 2", state: .active),
+        RoutineStepItem(stepNumber: 2, title: "Gentle Cleanser", subtitle: "Ready · Step 2", state: .incomplete),
         RoutineStepItem(stepNumber: 3, title: "Niacinamide Serum", subtitle: "Pending · Step 3", state: .incomplete),
         RoutineStepItem(stepNumber: 4, title: "Night Recovery Cream", subtitle: "Pending · Step 4", state: .incomplete),
         RoutineStepItem(stepNumber: 5, title: "Hydrating Eye Balm", subtitle: "Pending · Step 5", state: .incomplete)
@@ -475,42 +478,27 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 16)
             .padding(.bottom, 32)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     
     // MARK: - 1. Header Section
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center) {
-                Text("Home")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Constants.semanticInkPrimary)
-                    .lineLimit(1)
-                
-                Spacer()
-                
-                Text("Aesthelity")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Constants.semanticInkBrand)
-                    .lineLimit(1)
-            }
-            
+        VStack(alignment: .leading, spacing: 6) {
+            PrimaryTabTitle(title: "Home")
             Text("Welcome, User")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Constants.semanticInkPrimary)
-                .padding(.top, 2)
-            
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(Constants.semanticInkSecondary)
             if !showClashDemo {
                 Text("Your personalized routine, one step at a time.")
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.system(size: 15, weight: .regular))
                     .foregroundStyle(Constants.semanticInkSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    
+
     // MARK: - Ingredient Clash Alert Banner
     private var ingredientClashAlertBanner: some View {
         Button(action: {
@@ -559,7 +547,7 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Text("›")
+                Image(systemName: "chevron.right")
                     .font(.system(size: 18, weight: .regular))
                     .foregroundStyle(Constants.semanticInkBrand)
             }
@@ -595,13 +583,16 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Text(hasRoutine ? "\(selectedRoutineDisplayName) ›" : "Add \(selectedPeriod.rawValue) ›")
+                Text(hasRoutine ? selectedRoutineDisplayName : "Add \(selectedPeriod.rawValue)")
                     .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Constants.semanticInkSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticInkSecondary)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(height: 100)
+            .padding(.vertical, 14)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity)
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -721,7 +712,8 @@ struct ContentView: View {
             )
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Color.black.opacity(0.25), radius: 4, x: 0, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Constants.semanticLineHairline, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
     }
     
     // Routine Step Row Builder
@@ -755,16 +747,6 @@ struct ContentView: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.white)
-                    } else if step.state == .active {
-                        Circle()
-                            .fill(Constants.semanticSurfaceRaised)
-                            .frame(width: 24, height: 24)
-                            .overlay(
-                                Circle().stroke(Constants.semanticInkAccent, lineWidth: 1)
-                            )
-                        Circle()
-                            .fill(Constants.semanticInkAccent)
-                            .frame(width: 8, height: 8)
                     } else {
                         Circle()
                             .fill(Constants.semanticSurfaceRaised)
@@ -805,25 +787,9 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                // Trailing Status Text
-                Group {
-                    if step.hasClash {
-                        Text("Active")
-                            .foregroundStyle(Constants.semanticInkSecondary)
-                    } else {
-                        switch step.state {
-                        case .complete:
-                            Text("Complete")
-                                .foregroundStyle(Constants.semanticInkAccent)
-                        case .active:
-                            Text("Active")
-                                .foregroundStyle(Constants.semanticInkSecondary)
-                        case .incomplete:
-                            Text("Incomplete")
-                                .foregroundStyle(Constants.semanticInkSecondary)
-                        }
-                    }
-                }
+                // Legacy active steps are displayed as incomplete until checked off.
+                Text(step.hasClash ? "Review" : step.state == .complete ? "Complete" : "Incomplete")
+                    .foregroundStyle(step.state == .complete ? Constants.semanticInkAccent : Constants.semanticInkSecondary)
                 .font(.system(size: 12, weight: .medium))
             }
             .padding(.horizontal, 12)
@@ -832,7 +798,7 @@ struct ContentView: View {
             .background(
                 step.hasClash
                     ? Color(hex: "#EDA5B7")
-                    : (step.state == .active ? Constants.semanticSurfaceSubtle : Constants.semanticSurfaceRaised)
+                    : Constants.semanticSurfaceRaised
             )
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
@@ -860,14 +826,7 @@ struct ContentView: View {
             return
         }
         withAnimation(.easeInOut(duration: 0.15)) {
-            switch routine.steps[idx].state {
-            case .complete:
-                routine.steps[idx].state = .incomplete
-            case .active:
-                routine.steps[idx].state = .complete
-            case .incomplete:
-                routine.steps[idx].state = .active
-            }
+            routine.steps[idx].state = routine.steps[idx].state.toggledCompletion
             try? routineStore.update(routine)
         }
     }
@@ -877,38 +836,17 @@ struct ContentView: View {
             if showClashDemo {
                 if let idx = amClashSteps.firstIndex(where: { $0.id == step.id }) {
                     withAnimation(.easeInOut(duration: 0.15)) {
-                        switch amClashSteps[idx].state {
-                        case .complete:
-                            amClashSteps[idx].state = .incomplete
-                        case .active:
-                            amClashSteps[idx].state = .complete
-                        case .incomplete:
-                            amClashSteps[idx].state = .active
-                        }
+                        amClashSteps[idx].state = amClashSteps[idx].state.toggledCompletion
                     }
                 }
             } else if let idx = amSteps.firstIndex(where: { $0.id == step.id }) {
                 withAnimation(.easeInOut(duration: 0.15)) {
-                    switch amSteps[idx].state {
-                    case .complete:
-                        amSteps[idx].state = .incomplete
-                    case .active:
-                        amSteps[idx].state = .complete
-                    case .incomplete:
-                        amSteps[idx].state = .active
-                    }
+                    amSteps[idx].state = amSteps[idx].state.toggledCompletion
                 }
             }
         } else if let idx = pmSteps.firstIndex(where: { $0.id == step.id }) {
             withAnimation(.easeInOut(duration: 0.15)) {
-                switch pmSteps[idx].state {
-                case .complete:
-                    pmSteps[idx].state = .incomplete
-                case .active:
-                    pmSteps[idx].state = .complete
-                case .incomplete:
-                    pmSteps[idx].state = .active
-                }
+                pmSteps[idx].state = pmSteps[idx].state.toggledCompletion
             }
         }
     }
@@ -1161,12 +1099,6 @@ struct ContentView: View {
         .frame(height: 106)
         .frame(maxWidth: .infinity)
         .background(Constants.semanticSurfaceBase)
-        .overlay(
-            Rectangle()
-                .frame(height: 1)
-                .foregroundStyle(Constants.semanticLineHairline),
-            alignment: .top
-        )
     }
     
     // MARK: - Sheets

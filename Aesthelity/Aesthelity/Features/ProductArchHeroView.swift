@@ -75,7 +75,7 @@ public struct ProductArchHeroView: View {
         .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 38, style: .continuous)
-                .stroke(Color(red: 0.49, green: 0.51, blue: 0.74), lineWidth: 9) // Periwinkle frame
+                .stroke(Constants.semanticLineHairline, lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.10), radius: 12, x: 0, y: 6)
     }
@@ -128,7 +128,9 @@ public struct ProductArchHeroView: View {
                 
                 // Cosmetic Label
                 VStack(spacing: 2) {
-                    Text(product.brand.uppercased().prefix(9))
+                    Text(product.brand.uppercased())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.4)
                         .font(.system(size: 6, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
@@ -138,7 +140,9 @@ public struct ProductArchHeroView: View {
                             .fill(Color(red: 0.44, green: 0.31, blue: 0.22).opacity(0.4))
                             .frame(width: 28, height: 1.5)
                         
-                        Text("10% Glow Serum")
+                        Text(product.category.rawValue)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                             .font(.system(size: 4, weight: .medium))
                             .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                     }

@@ -338,7 +338,7 @@ public final class RoutineStore: ObservableObject {
             frequency: .everyDay,
             reminderTime: "7:00 AM",
             steps: [
-                RoutineStepItem(stepNumber: 1, title: "Gentle Cleanser", subtitle: "Purifying · Step 1", state: .active),
+                RoutineStepItem(stepNumber: 1, title: "Gentle Cleanser", subtitle: "Purifying · Step 1", state: .incomplete),
                 RoutineStepItem(stepNumber: 2, title: "Vitamin C Serum", subtitle: "Brightening · Step 2", state: .incomplete),
                 RoutineStepItem(stepNumber: 3, title: "Daily Moisturizer", subtitle: "Hydration · Step 3", state: .incomplete),
                 RoutineStepItem(stepNumber: 4, title: "SPF 46", subtitle: "Protection · Step 4", state: .incomplete)
@@ -351,7 +351,7 @@ public final class RoutineStore: ObservableObject {
             frequency: .everyOtherDay,
             reminderTime: "9:00 PM",
             steps: [
-                RoutineStepItem(stepNumber: 1, title: "Micellar Pre-Cleanse", subtitle: "Dissolve makeup · Step 1", state: .active),
+                RoutineStepItem(stepNumber: 1, title: "Micellar Pre-Cleanse", subtitle: "Dissolve makeup · Step 1", state: .incomplete),
                 RoutineStepItem(stepNumber: 2, title: "Gentle Foaming Wash", subtitle: "Deep cleanse · Step 2", state: .incomplete),
                 RoutineStepItem(stepNumber: 3, title: "Hyaluronic Acid", subtitle: "Hydrate · Step 3", state: .incomplete),
                 RoutineStepItem(stepNumber: 4, title: "Barrier Night Cream", subtitle: "Barrier seal · Step 4", state: .incomplete),
@@ -366,7 +366,7 @@ public final class RoutineStore: ObservableObject {
             reminderTime: "8:30 PM",
             activeDays: [.tue, .fri],
             steps: [
-                RoutineStepItem(stepNumber: 1, title: "Gentle Cleanser", subtitle: "Prep surface · Step 1", state: .active),
+                RoutineStepItem(stepNumber: 1, title: "Gentle Cleanser", subtitle: "Prep surface · Step 1", state: .incomplete),
                 RoutineStepItem(stepNumber: 2, title: "AHA/BHA Solution", subtitle: "Chemical exfoliation · Step 2", state: .incomplete),
                 RoutineStepItem(stepNumber: 3, title: "Cica Soothing Gel", subtitle: "Calm and hydrate · Step 3", state: .incomplete)
             ]

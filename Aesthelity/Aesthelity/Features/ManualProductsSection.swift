@@ -13,6 +13,7 @@ struct ManualProductsSection: View {
                 Button { showsEntry = true } label: {
                     Label("Add product", systemImage: "plus")
                 }
+                .tint(Constants.semanticInkAccent)
                 .accessibilityIdentifier("manual-add")
             }
             if let error = store.loadError {
@@ -31,6 +32,7 @@ struct ManualProductsSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .background(Constants.semanticSurfaceCanvas, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Constants.semanticLineHairline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manual-product-\(product.id.uuidString)")

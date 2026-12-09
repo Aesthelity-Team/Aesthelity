@@ -360,32 +360,25 @@ public struct ProductDetailView: View {
                 .accessibilityIdentifier("detail.saveButton")
                 
                 // Avoid Button (Secondary / Destructive)
-                LabeledButton(
-                    isAvoided ? "Avoided" : "Avoid",
-                    variant: isAvoided ? .destructive : .secondary
-                ) {
+                Button(isAvoided ? "Avoided" : "Avoid") {
                     withAnimation(.easeInOut(duration: 0.15)) {
                         isAvoided.toggle()
                     }
                 }
+                .buttonStyle(AppButtonStyle(variant: isAvoided ? .destructive : .secondary, isCapsule: true))
                 .accessibilityIdentifier("detail.avoidButton")
             }
 
-            // Add to Routine Quick Button
-            Button(action: {
+            Button {
                 showAddToRoutineSheet = true
-            }) {
-                HStack(spacing: 6) {
-                    Image(systemName: "plus.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("Add to Routine")
-                        .font(.system(size: 14, weight: .semibold))
-                }
-                .foregroundStyle(Color(hex: "#50578F"))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Color(hex: "#DFD8F5").opacity(0.85))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } label: {
+                Label("Add to Routine", systemImage: "plus.circle.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color(hex: "#50578F"))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color(hex: "#DFD8F5").opacity(0.85), in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("detail.addToRoutineButton")
@@ -395,16 +388,6 @@ public struct ProductDetailView: View {
     // MARK: - 4. Routine Fit Header Section
     private var routineFitHeaderSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Text("Add to routine")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
-                
-                Text("Having trouble updating?")
-                    .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.58))
-            }
-            
             Text("Routine fit")
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
@@ -413,10 +396,22 @@ public struct ProductDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     
+    /// Saved Library records may not include the catalog's routine-fit presentation.
+    /// Keep both periods visible without inventing a suitability assessment.
+    private var displayedRoutineFits: [RoutineFitItem] {
+        if !product.routineFits.isEmpty { return product.routineFits }
+        return [
+            RoutineFitItem(id: CatalogProductIdentity.uuid(forCatalogId: product.libraryID + ":am"),
+                routineName: "AM routine", note: "Follow the product label for morning use.", badgeText: "Label guidance"),
+            RoutineFitItem(id: CatalogProductIdentity.uuid(forCatalogId: product.libraryID + ":pm"),
+                routineName: "PM routine", note: "Follow the product label for evening use.", badgeText: "Label guidance")
+        ]
+    }
+
     // MARK: - 5. Routine Fit Cards Section
     private var routineFitCardsSection: some View {
         VStack(spacing: 12) {
-            ForEach(product.routineFits) { fit in
+            ForEach(displayedRoutineFits) { fit in
                 routineFitCard(for: fit)
             }
         }
@@ -428,6 +423,12 @@ public struct ProductDetailView: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(red: 0.87, green: 0.85, blue: 0.96))
                 .frame(width: 48, height: 48)
+                .overlay {
+                    Image(systemName: fit.routineName.lowercased().contains("pm") || fit.routineName.lowercased().contains("night") || fit.routineName.lowercased().contains("evening") ? "moon.stars.fill" : "sun.max.fill")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                        .accessibilityHidden(true)
+                }
             
             // Routine Name & Note
             VStack(alignment: .leading, spacing: 3) {

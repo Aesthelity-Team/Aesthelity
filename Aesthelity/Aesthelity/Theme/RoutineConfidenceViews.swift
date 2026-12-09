@@ -101,7 +101,6 @@ struct RoutineConfidenceFooter: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider().overlay(AppTheme.Semantic.lineHairline)
             Text("Analysis confidence").font(.headline)
             if activity == .analyzing {
                 HStack { ProgressView(); Text("Analyzing…").font(.subheadline) }
