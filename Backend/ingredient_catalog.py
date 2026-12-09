@@ -605,6 +605,46 @@ def firestore_alias_lookup(db: Any, key: str) -> list[str]:
     return sorted({snapshot.id for snapshot in query.stream()})
 
 
+def _one_edit(left: str, right: str) -> bool:
+    """Exactly one insertion, deletion or substitution; no punctuation folding."""
+    if abs(len(left) - len(right)) > 1 or left == right:
+        return False
+    if len(left) == len(right):
+        return sum(a != b for a, b in zip(left, right)) == 1
+    short, long = (left, right) if len(left) < len(right) else (right, left)
+    i = next((i for i, (a, b) in enumerate(zip(short, long)) if a != b), len(short))
+    return short[i:] == long[i + 1:]
+
+
+def supported_correction(text: str, owners: Mapping[str, set[str]]) -> str | None:
+    """Conservative one-edit correction, unique across all loaded names/aliases.
+
+    Short words, numbers, token boundaries and qualifiers cannot change. All
+    competing identities at this distance veto acceptance, including aliases.
+    No database reads or provider calls are made.
+    """
+    key = name_key(text)
+    tokens = key.split()
+    if not tokens or len(text) > 150:
+        return None
+    candidates: set[str] = set()
+    for name, ids in owners.items():
+        parts = name.split()
+        if len(parts) != len(tokens) or abs(len(name) - len(key)) > 1:
+            continue
+        changes = [(a, b) for a, b in zip(tokens, parts) if a != b]
+        if len(changes) != 1:
+            continue
+        a, b = changes[0]
+        if min(len(a), len(b)) < 6 or not a.isalpha() or not b.isalpha():
+            continue
+        if _one_edit(a, b):
+            candidates.update(ids)
+            if len(candidates) > 1:
+                return None
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
 def resolve_ingredient_texts(
     texts: Any,
     approved_catalog: Mapping[str, Any],
@@ -626,15 +666,24 @@ def resolve_ingredient_texts(
         raise IngredientCatalogError(f"Each ingredient must be a string of at most {MAX_TEXT_LENGTH} characters.")
 
     approved_ids = {item["id"]: item for item in approved_catalog.get("ingredients", [])}
-    approved_owner: dict[str, str] = {}
+    approved_owner: dict[str, set[str]] = defaultdict(set)
     for item in approved_ids.values():
         for name in [item["name"], *item.get("aliases", [])]:
-            approved_owner[name_key(name)] = item["id"]
+            approved_owner[name_key(name)].add(item["id"])
     approved_ambiguous = {
         name_key(name): list(term["candidateIDs"])
         for term in approved_catalog.get("ambiguousTerms", [])
         for name in term.get("terms", [])
     }
+
+    correction_owners = {key: set(ids) for key, ids in approved_owner.items()}
+    if reference is not None:
+        for key, ingredient_id in reference.owner.items():
+            correction_owners.setdefault(key, set()).add(ingredient_id)
+        for key, ids in reference.ambiguous.items():
+            correction_owners.setdefault(key, set()).update(ids)
+    for key, ids in approved_ambiguous.items():
+        correction_owners.setdefault(key, set()).update(ids)
 
     budget = [max_firestore_lookups]
 
@@ -646,7 +695,8 @@ def resolve_ingredient_texts(
         elif key in approved_ambiguous:
             kind, ids, matched_on, source = "ambiguous", approved_ambiguous[key], "ambiguous-term", "approved-catalog"
         elif key in approved_owner:
-            kind, ids, matched_on, source = "resolved", [approved_owner[key]], "name", "approved-catalog"
+            ids = sorted(approved_owner[key])
+            kind, matched_on, source = ("resolved" if len(ids) == 1 else "ambiguous"), "name", "approved-catalog"
         elif reference is not None:
             kind, ids, matched_on = reference.lookup(text)
             source = "reference-catalog" if kind != "unknown" else None
@@ -681,7 +731,19 @@ def resolve_ingredient_texts(
                 ):
                     kind, ids = "ambiguous", sorted({*ids, *inner_result[1]})
                 matched_on = f"{matched_on}-without-parenthetical"
-        rows.append(_row(index, text, kind, ids, matched_on, source, approved_ids, reference))
+        corrected = False
+        if kind == "unknown":
+            identity = supported_correction(text, correction_owners)
+            if identity:
+                kind, ids, matched_on = "resolved", [identity], "verified-spelling-correction"
+                source = "approved-catalog" if identity in approved_ids else "reference-catalog"
+                corrected = True
+        row = _row(index, text, kind, ids, matched_on, source, approved_ids, reference)
+        if corrected:
+            row.update(correction={"originalText": text, "canonicalName": row["canonicalName"],
+                                   "policy": "unique-one-edit-v1"},
+                       reason=f"Corrected from {text}")
+        rows.append(row)
     return rows
 
 

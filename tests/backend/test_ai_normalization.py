@@ -153,6 +153,25 @@ class GroundingAndBugFixTests(unittest.TestCase):
         self.assertEqual(rows[0]["originalText"], "niacinimide")
         self.assertEqual(rows[0]["normalizedName"], "Niacinamide")
 
+    def test_verified_corrections_and_exact_identity_override_model_wording(self):
+        texts = ["water", "glycern", "retinol", "Vitamin C", "PEG 9", "zzzxxx"]
+        suggestions = [ai_row(i, "tentative", best_guess=name) for i, name in enumerate(
+            ["Water", "Glycerin", "Retinal", "Ascorbic Acid", "PEG 8", "Glycerin"])]
+        rows = ground_ai_suggestions(texts, suggestions, APPROVED, self.reference)
+        self.assertEqual([r["ingredientID"] for r in rows[:3]], ["water", "glycerin", "retinol"])
+        self.assertEqual(coverage_for_rows(rows[:2]), "complete")
+        self.assertEqual(rows[1]["originalText"], "glycern")
+        self.assertEqual(rows[1]["correction"]["policy"], "unique-one-edit-v1")
+        self.assertTrue(all(r["ingredientID"] is None for r in rows[3:]))
+
+    def test_competing_and_chemical_qualifiers_veto_corrections(self):
+        catalog = {"ingredients": [
+            {"id": "retinol", "name": "Retinol"}, {"id": "retinal", "name": "Retinal"},
+            {"id": "peg-8", "name": "PEG 8"},
+            {"id": "sodium-lactate", "name": "Sodium Lactate"}], "ambiguousTerms": []}
+        rows = resolve_ingredient_texts(["retinl", "PEG 9", "Lactate", "Sodium Lactate extra"], catalog, None)
+        self.assertTrue(all(r["mapping"] == "unmatched" for r in rows))
+
     def test_ai_tentative_stays_tentative_even_when_guess_validates(self):
         """Regression: AI uncertainty must not become confirmed (Scenario 2 / 8)."""
 
@@ -203,7 +222,7 @@ class GroundingAndBugFixTests(unittest.TestCase):
         )
         self.assertEqual(rows[0]["status"], "tentative")
         self.assertEqual(rows[0]["mapping"], "uncertain")
-        self.assertEqual(rows[0]["suggestedID"], "4-isobutylresorcinol")
+        self.assertIsNone(rows[0]["suggestedID"])
         self.assertEqual(rows[0]["bestGuess"], "4-ISOBUTYLRESORCINOL")
         self.assertIsNone(rows[0]["ingredientID"])
         self.assertFalse(rows[0]["analysisEligible"])
@@ -275,8 +294,8 @@ class MatchIngredientsTests(unittest.TestCase):
 
     def test_adapter_and_engine_accept_ai_identified_approved_row(self):
         provider = FakeProvider({"ingredients": [ai_row(0, "identified", "Ascorbic Acid")]})
-        rows, status, model, run = match_ingredients(["Vit C"], APPROVED, self.reference, provider=provider)
-        # Vit C as identified Ascorbic Acid grounds cleanly to approved.
+        rows, status, model, run = match_ingredients(["Ascorbi Acid"], APPROVED, self.reference, provider=provider)
+        # A family cannot be promoted solely by model confidence.
         self.assertEqual(run, "ok")
         self.assertEqual(rows[0]["mapping"], "confirmed")
         product = analysis_product("serum", rows, APPROVED, list_status="complete")
@@ -284,7 +303,7 @@ class MatchIngredientsTests(unittest.TestCase):
         self.assertEqual(product["ingredients"][0]["canonicalName"], "Ascorbic Acid")
         envelope = analysis_normalization(
             [product], catalog_version=APPROVED["version"], provider_status=status,
-            model=model, prompt_version="ingredient-matching-v2",
+            model=model, prompt_version="ingredient-matching-v3",
         )
         self.assertEqual(envelope["providerStatus"], "ok")
         products, _, has_unresolved, unresolved = ENGINE._validate_inputs(
@@ -549,7 +568,7 @@ class EndpointTests(unittest.TestCase):
             ai_row(1, "identified", "Water"),
         ]})
         captured = self.post(
-            {"contractVersion": 1, "ingredients": ["Vit C", "Aqua"],
+            {"contractVersion": 1, "ingredients": ["Ascorbi Acid", "Aqua"],
              "format": "analysis-input", "productID": "serum", "listStatus": "complete"},
             provider=provider,
         )
@@ -558,7 +577,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["coverage"], "complete")
         self.assertEqual(body["providerStatus"], "ok")
-        self.assertEqual(body["promptVersion"], "ingredient-matching-v2")
+        self.assertEqual(body["promptVersion"], "ingredient-matching-v3")
         self.assertEqual([row["status"] for row in body["ingredients"]], ["identified", "identified"])
         self.assertEqual([row["mapping"] for row in body["ingredients"]], ["confirmed", "confirmed"])
         row = body["analysisInput"]["products"][0]["ingredients"][0]
@@ -666,7 +685,7 @@ class LiveAINormalizationTests(unittest.TestCase):
         product = analysis_product("messy-label", updated, APPROVED, list_status="complete")
         envelope = analysis_normalization(
             [product], catalog_version=APPROVED["version"], provider_status=status,
-            model=model, prompt_version="ingredient-matching-v2",
+            model=model, prompt_version="ingredient-matching-v3",
         )
         engine = ENGINE
         products, _, has_unresolved, unresolved = engine._validate_inputs(

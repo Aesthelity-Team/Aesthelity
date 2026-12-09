@@ -1,10 +1,7 @@
 """AI-primary ingredient matching for #98 with catalog grounding.
 
-AI proposes identities for every nonempty label string. The approved + CosIng
-catalogs are validators / grounding sources only. A row becomes identified only
-when the model itself returns status "identified" and that name grounds to
-exactly one catalog record. AI-stated uncertainty always stays tentative, even
-when the best guess happens to exist in the catalog.
+AI proposes identities; the shared catalog resolver verifies exact names and
+conservative unique spelling corrections independently of confidence wording.
 
 Transport is OpenRouter's OpenAI-compatible API. Mia's analysis_engine code is
 not modified; this module owns the #98 matching prompt and response validation.
@@ -340,101 +337,44 @@ def ground_ai_suggestions(
     *,
     db: Any = None,
 ) -> list[dict[str, Any]]:
-    """Re-resolve AI names against the catalog and apply the confirmed-bug fix.
+    """Use server-verified exact identities or unique supported corrections.
 
-    ``identified`` becomes ``confirmed`` only when grounding hits the approved
-    catalog. CosIng-only hits stay ``tentative``/``uncertain``. AI ``tentative``
-    never becomes ``confirmed``, even when ``bestGuess`` validates.
+    AI proposes names; catalog membership alone never verifies the input.
+    The shared resolver also protects later analysis when it re-reads originals.
     """
-
     if len(texts) != len(suggestions):
         raise ProviderError("provider_invalid_response")
-    grounded: list[dict[str, Any]] = []
-    for text, ai_row in zip(texts, suggestions):
-        index = ai_row["index"]
+    # One bounded resolver call for the whole submission, never per fuzzy candidate.
+    originals = resolve_ingredient_texts(list(texts), approved_catalog, reference, db=db)
+    grounded = []
+    for index, (text, ai_row, original) in enumerate(zip(texts, suggestions, originals)):
         explanation = ai_row["explanation"]
-        if not name_key(text):
-            grounded.append(_unknown_row(index, text, explanation="empty_input", reason="empty_input"))
+        if original.get("mapping") in {"confirmed", "uncertain"} and (
+            original.get("ingredientID") or original.get("suggestedID")
+        ):
+            hit = _apply_catalog_hit({}, original, original_text=text, index=index,
+                                     explanation=original.get("reason") or "Verified catalog identity",
+                                     matched_on=original.get("matchedOn") or "name")
+            hit["source"] = original.get("source")
+            grounded.append(hit)
             continue
-
-        ai_status = ai_row["status"]
-        if ai_status == "unknown":
-            grounded.append(_unknown_row(index, text, explanation=explanation, reason=explanation))
+        if not name_key(text) or ai_row["status"] == "unknown":
+            grounded.append(_unknown_row(index, text, explanation=explanation,
+                                         reason="empty_input" if not name_key(text) else explanation))
             continue
-
-        if ai_status == "tentative":
-            # Bug fix: AI-stated uncertainty never becomes identified/confirmed,
-            # even when bestGuess happens to validate in the catalog.
-            grounded.append(
-                _tentative_row(
-                    index,
-                    text,
-                    best_guess=ai_row.get("bestGuess"),
-                    explanation=explanation,
-                    reason=f"ai-tentative: {explanation}",
-                )
-            )
-            continue
-
-        # ai_status == "identified"
-        name = ai_row.get("normalizedName")
-        if not name:
-            grounded.append(
-                _unknown_row(
-                    index,
-                    text,
-                    explanation=explanation or "ai-identified-without-name",
-                    reason="ai-identified-without-name",
-                )
-            )
-            continue
-        try:
-            resolved = resolve_ingredient_texts([name], approved_catalog, reference, db=db)[0]
-        except Exception:
-            grounded.append(
-                _tentative_row(
-                    index,
-                    text,
-                    best_guess=name,
-                    explanation=f"{explanation}; catalog grounding failed",
-                    reason="ai-identified-grounding-failed",
-                )
-            )
-            continue
-        mapping = resolved.get("mapping")
-        if mapping == "confirmed" or mapping == "uncertain":
-            grounded.append(
-                _apply_catalog_hit(
-                    {},
-                    resolved,
-                    original_text=text,
-                    index=index,
-                    explanation=explanation,
-                    matched_on="ai-identified",
-                )
-            )
-            continue
-        if mapping == "ambiguous":
-            candidates = ", ".join(resolved.get("candidateIDs") or []) or "none"
-            grounded.append(
-                _tentative_row(
-                    index,
-                    text,
-                    best_guess=name,
-                    explanation=f"{explanation}; ambiguous catalog match: {candidates}",
-                    reason=f"ai-identified-ambiguous: {candidates}",
-                )
-            )
-            continue
-        grounded.append(
-            _tentative_row(
-                index,
-                text,
-                best_guess=name,
-                explanation=f"{explanation}; name not in catalog",
-                reason="ai-suggestion-not-in-catalog",
-            )
-        )
+        proposal = ai_row.get("normalizedName") or ai_row.get("bestGuess")
+        reason = "ai-tentative: unsupported or ambiguous identity"
+        if original.get("mapping") == "ambiguous":
+            reason = "ai-identified-ambiguous: " + ", ".join(original.get("candidateIDs") or [])
+        elif proposal:
+            # Local grounding only: unsupported proposals must not multiply DB reads.
+            proposed = resolve_ingredient_texts([proposal], approved_catalog, reference, db=None)[0]
+            if proposed.get("mapping") == "ambiguous":
+                reason = "ai-identified-ambiguous: " + ", ".join(proposed.get("candidateIDs") or [])
+            elif proposed.get("mapping") == "unmatched":
+                reason = "ai-suggestion-not-in-catalog"
+        grounded.append(_tentative_row(index, text, best_guess=proposal,
+                                       explanation=explanation, reason=reason))
     return grounded
 
 

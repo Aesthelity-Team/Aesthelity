@@ -24,7 +24,7 @@ against the catalog before any row becomes identified for product coverage.
 
 from __future__ import annotations
 
-PROMPT_VERSION = "ingredient-matching-v2"
+PROMPT_VERSION = "ingredient-matching-v3"
 
 PROMPT = """Resolve skincare ingredient identities only. Never discuss safety,
 interactions, allergies, concentrations, or medical advice.
@@ -45,6 +45,11 @@ the uncertainty briefly in explanation. Leave normalizedName null.
 Use status "unknown" for blank, gibberish, illegible OCR, or text that cannot
 reasonably be identified. Leave both normalizedName and bestGuess null and
 explain briefly.
+
+Clear spelling mistakes may propose a specific corrected INCI name even when
+wording is cautious. Keep numbers, salt forms and chemical qualifiers distinct.
+The backend independently verifies support and competing catalog identities.
+Packaging prose is unknown; do not propose an ingredient for instructions.
 
 Rules for names:
 - identified requires a non-empty normalizedName and bestGuess must be null.
