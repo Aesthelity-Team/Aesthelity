@@ -110,12 +110,36 @@ struct AccountDataAPI {
         return try Self(baseURL: ProtectedAPIConfiguration.baseURL(), identity: identity)
     }
 
+    #if DEBUG && !targetEnvironment(simulator)
+    /// Fetches catalog data through the same signed-in HTTPS session as analysis.
+    func catalogProducts() async throws -> [DemoProduct] {
+        try checkSession()
+        let response = try await client.get(["api", "v1", "products"], as: ProductListResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1,
+              Set(response.products.map(\.id)).count == response.products.count,
+              response.products.allSatisfy({ !$0.id.isEmpty && !$0.name.isEmpty }) else {
+            throw APIClientError.invalidResponse
+        }
+        return response.products
+    }
+    #endif
+
     func barcodeMatch(key: String) async throws -> BarcodeMatch {
         try checkSession()
         guard RetailBarcode.key(for: key) == key else { throw APIClientError.invalidResponse }
         let response = try await client.get(["api", "v1", "barcodes", key], as: BarcodeLookupResponse.self)
         try checkSession()
         return try response.match(for: key)
+    }
+
+    func createLibraryProduct(_ product: ProductDetailItem) async throws {
+        try checkSession()
+        let response = try await client.post(
+            ["api", "v1", "users", identity.uid, "library"], body: PrivateWrite(data: LibrarySnapshot(product)),
+            as: PrivateResponse<LibrarySnapshot>.self
+        )
+        let _: LibrarySnapshot = try validated(response, id: product.libraryID)
     }
 
     func libraryRecords() async throws -> [LibraryRecord] {

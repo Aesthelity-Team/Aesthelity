@@ -13,7 +13,7 @@ import SwiftUI
 public struct ProductCatalogView: View {
     public let products: [DemoProduct]
     private let loadsLiveCatalog: Bool
-    @StateObject private var liveCatalog = ProductCatalogStore()
+    @StateObject private var liveCatalog = ProductCatalogStore.shared
 
     private var availableProducts: [DemoProduct] {
         loadsLiveCatalog ? liveCatalog.products ?? products : products
@@ -28,6 +28,7 @@ public struct ProductCatalogView: View {
 
     // MARK: - State
     @State public var searchText: String = ""
+    @State private var showsMoreProducts = false
     @State public var selectedCategory: DemoProductCategory? = nil
     @State public var selectedProduct: DemoProduct? = nil
     @State private var productForRoutineSheet: DemoProduct? = nil
@@ -159,7 +160,7 @@ public struct ProductCatalogView: View {
                             .accessibilityIdentifier("catalog.live")
                     }
                     Spacer()
-                    Button("Refresh") { Task { await liveCatalog.load() } }
+                    Button("Refresh") { Task { await liveCatalog.load(force: true) } }
                         .disabled(liveCatalog.isLoading)
                 }
                 .foregroundStyle(Constants.semanticInkPrimary)
@@ -312,8 +313,18 @@ public struct ProductCatalogView: View {
     private var productList: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                ForEach(filteredProducts) { product in
-                    productCard(for: product)
+                let products = filteredProducts
+                let verified = products.filter(ProductCatalogSearch.isVerified)
+                if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   !verified.isEmpty, verified.count < products.count {
+                    ForEach(verified) { product in productCard(for: product) }
+                    DisclosureGroup("More products (\(products.count - verified.count))", isExpanded: $showsMoreProducts) {
+                        ForEach(products.filter { !ProductCatalogSearch.isVerified($0) }) { product in
+                            productCard(for: product)
+                        }
+                    }
+                } else {
+                    ForEach(products) { product in productCard(for: product) }
                 }
             }
             .padding(.horizontal, 20)

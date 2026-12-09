@@ -96,7 +96,7 @@ final class BarcodeLookupAttempt: ObservableObject {
         self.lookup = lookup
     }
 
-    /// Prevents repeated camera metadata callbacks from issuing duplicate lookups.
+    /// Called on the main actor by both metadata callbacks and the manual form.
     @discardableResult
     func submit(_ text: String) -> Bool {
         guard state == .ready else { return false }
@@ -116,8 +116,8 @@ final class BarcodeLookupAttempt: ObservableObject {
                 switch error as? APIClientError {
                 case .signInRequired: message = "Sign in to your QA account, then try again."
                 case .forbidden: message = "Your account cannot access barcode lookup. Check your QA access and try again."
-                case .configuration: message = "Barcode lookup is unavailable in this build. Scan the ingredient label and try again."
-                default: message = "Barcode lookup failed. Check your connection and try again."
+                case .configuration: message = "Barcode lookup is unavailable in this build. Scan the ingredient label or enter the product manually."
+                default: message = "Barcode lookup is unavailable. Check your connection and try again."
                 }
                 self?.state = .unavailable(message)
             }

@@ -115,6 +115,17 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         super.init()
     }
 
+    /// Compatibility initializer for the existing barcode entry view.
+    /// The shared scanner uses the default initializer and toggles metadata recognition in-place.
+    convenience init(onBarcode: @escaping @MainActor (String) -> Bool) {
+        self.init()
+        barcodeDetectionEnabled = true
+        barcodeDetectionHandler = { [weak self] value in
+            guard let self, self.isSessionRunning else { return }
+            if onBarcode(value) { self.stopSession() }
+        }
+    }
+
     /// Refreshes authorization status (e.g., after returning from iOS Settings) and updates session state.
     public func refreshPermissionStatus(startPreviewIfAuthorized: Bool = true) {
         let updated = authorizer.authorizationStatus()
