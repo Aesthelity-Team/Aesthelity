@@ -803,10 +803,6 @@ private struct PersonalAnalysisResultView: View {
                     .accessibilityIdentifier("analysis-skin-line")
             }
 
-            if result.hasIncompleteAssessment {
-                AnalysisCoverageCard(response: result, productNames: names)
-            }
-
             if !top.cards.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("What to change first")
@@ -825,6 +821,11 @@ private struct PersonalAnalysisResultView: View {
                         .font(.system(size: 12))
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
+            }
+
+            // Supported findings come first; what could not be checked follows as one grouped summary.
+            if result.hasIncompleteAssessment {
+                AnalysisCoverageCard(response: result, productNames: names)
             }
 
             Text("Products: " + result.productIDs.map { names[$0] ?? $0 }.joined(separator: " · "))

@@ -573,13 +573,12 @@ struct EvidenceCoveragePresentationTests {
            "explanation":"Source-supported warning.","reason":"claim","limitations":[]}]}
         """
         let response = try JSONDecoder().decode(AnalysisResponsePayload.self, from: Data(json.utf8))
-        #expect(response.coverage?.identitySummary == "All ingredients identified.")
+        // No identified count in this payload, so the card does not claim every identity was confirmed.
+        #expect(response.coverage?.identitySummary == "No unidentified ingredients were reported.")
         #expect(response.findings.filter { $0.isCoverageOnly }.count == 1)
         #expect(response.findings.filter { $0.isSupported && !$0.isCoverageOnly }.count == 1)
-        #expect(response.coverage?.checks?["skinProfile"]?.statusLabel == "Not assessed")
-        var coverage = try #require(response.coverage)
-        coverage.limitedIngredients = nil
-        #expect(coverage.analysisSummary == "Analysis information is limited for 8 ingredients.")
+        #expect(response.coverage?.checks?["skinProfile"]?.statusLabel == "Not checked")
+        #expect(response.knowledgeSummary == nil)  // an empty list is not a count of 8
         let reopened = try JSONDecoder().decode(AnalysisResponsePayload.self, from: JSONEncoder().encode(response))
         #expect(reopened.coverage?.checks?["skinProfile"]?.status == "not_assessed")
     }
@@ -590,8 +589,117 @@ struct EvidenceCoveragePresentationTests {
          "unidentifiedRows":[{"productID":"p","index":0,"originalText":"Mystery Complex 9"}]}
         """
         let coverage = try JSONDecoder().decode(AnalysisCoveragePayload.self, from: Data(json.utf8))
-        #expect(coverage.identitySummary == "1 ingredient unidentified.")
+        #expect(coverage.identitySummary == "1 ingredient could not be identified.")
         #expect(coverage.unidentifiedRows?.first?.originalText == "Mystery Complex 9")
         #expect(coverage.checks == nil)
+    }
+}
+
+struct KnowledgeLimitationPresentationTests {
+    private func decode(_ json: String) throws -> AnalysisResponsePayload {
+        try JSONDecoder().decode(AnalysisResponsePayload.self, from: Data(json.utf8))
+    }
+
+    private func knowledgeFinding(_ id: String, _ product: String, _ text: String) -> String {
+        """
+        {"ruleID":"coverage.analysis-knowledge-limited","ruleStatus":"system-coverage","outcome":"unknown",
+         "categoryID":"coverage-gap","productIDs":["\(product)"],"ingredientIDs":["\(id)"],"originalText":"\(text)",
+         "explanation":"Ingredient identity is verified in the reference catalog; approved analysis knowledge is limited.",
+         "reason":"reference-identity-limited-knowledge","limitations":[],"evidence":[]}
+        """
+    }
+
+    @Test func groupsDistinctIngredientsAndKeepsEveryProduct() throws {
+        let json = """
+        {"contractVersion":1,"ruleVersion":"t","period":"pm","activeCatalogVersion":1,"outcome":"findings",
+         "completeness":"incomplete","productIDs":["a","b","c"],"limitations":[],
+         "coverage":{"status":"incomplete","unknownIngredientCount":0,"missingReferenceCount":0,"limitations":[],
+          "identifiedIngredientCount":5,"assessmentLevel":"limited","analysisKnowledgeGapCount":2,
+          "limitedIngredients":[
+           {"ingredientID":"propylene-glycol","canonicalName":"PROPYLENE GLYCOL","productIDs":["a","b","c"],
+            "checks":["interactions"],"reason":"no-knowledge-record"},
+           {"ingredientID":"stearyl-alcohol","canonicalName":"STEARYL ALCOHOL","productIDs":["b"],
+            "checks":["interactions","skinProfile"],"reason":"provider-unavailable"}]},
+         "findings":[
+          {"ruleID":"coverage.analysis-knowledge-limited","ruleStatus":"system-coverage","outcome":"unknown",
+           "categoryID":"coverage-gap","productIDs":["a","b","c"],"ingredientIDs":["propylene-glycol","stearyl-alcohol"],
+           "explanation":"x","reason":"y","reasonCode":"analysis-knowledge-limited","limitations":[]},
+          {"ruleID":"retinoid-exfoliant","ruleStatus":"ai-assisted","outcome":"caution","severity":"moderate",
+           "categoryID":"ingredient-combination","productIDs":["a","b"],"ingredientIDs":["retinol","glycolic-acid"],
+           "explanation":"Supported warning.","reason":"r","limitations":[]}]}
+        """
+        let response = try decode(json)
+        let limited = response.knowledgeLimitations
+        #expect(limited.map(\.id) == ["propylene-glycol", "stearyl-alcohol"])
+        #expect(limited[0].productIDs == ["a", "b", "c"])
+        #expect(limited[1].checksText == "Interactions, Skin profile guidance")
+        #expect(response.knowledgeSummary == "Analysis information is limited for 2 ingredients.")
+        #expect(response.coverage?.identitySummary == "All ingredient identities were confirmed.")
+        #expect(response.checkStatusLabel == "Checked with limitations")
+        // The supported warning stays a prominent card; it is never folded into the coverage summary.
+        #expect(WhatToChange.allCards(from: response.findings).count == 1)
+        #expect(response.otherCoverageGaps.isEmpty)
+        #expect(WhatToChange.verdict(for: response) == "1 thing to keep an eye on")
+        // Messages match the missing item: retry for the provider, never spelling or the full label.
+        let hints = response.missingInformationHints()
+        #expect(hints == ["Some information couldn’t be retrieved this time. Try the analysis again later."])
+        #expect(limited[0].nextStep.hasPrefix("Nothing to fix"))
+    }
+
+    @Test func olderSavedAnalysisWithOneCardPerRowCollapsesAndIsNotCalledUnknown() throws {
+        let rows = [("propylene-glycol", "a", "PROPYLENE GLYCOL"), ("propylene-glycol", "b", "PROPYLENE GLYCOL"),
+                    ("sodium-lauryl-sulfate", "a", "SODIUM LAURYL SULFATE"), ("stearyl-alcohol", "c", "STEARYL ALCOHOL"),
+                    ("propylene-glycol", "c", "PROPYLENE GLYCOL")]
+        let json = """
+        {"contractVersion":1,"ruleVersion":"t","period":"pm","activeCatalogVersion":1,"outcome":"unknown",
+         "completeness":"incomplete","productIDs":["a","b","c"],"limitations":[],
+         "coverage":{"status":"incomplete","unknownIngredientCount":0,"missingReferenceCount":0,"limitations":[],
+          "analysisKnowledgeGapCount":5},
+         "findings":[\(rows.map { knowledgeFinding($0.0, $0.1, $0.2) }.joined(separator: ","))]}
+        """
+        let response = try decode(json)
+        let limited = response.knowledgeLimitations
+        #expect(limited.count == 3)
+        #expect(limited.first { $0.id == "propylene-glycol" }?.productIDs == ["a", "b", "c"])
+        #expect(response.knowledgeSummary == "Analysis information is limited for 3 ingredients.")
+        #expect(response.findings.allSatisfy { $0.outcomeTitle == "Limited analysis information" })
+        #expect(response.findings.allSatisfy { $0.isCoverageOnly })
+        #expect(response.assessmentLevel == "limited")  // derived; the payload has no assessmentLevel
+        #expect(WhatToChange.verdict(for: response) == AnalysisResponsePayload.limitedTitle)
+        #expect(response.missingInformationHints().isEmpty)  // no spelling or label advice for verified identities
+    }
+
+    @Test func realIdentityGapKeepsStrongerWordingAndItsOwnHint() throws {
+        let json = """
+        {"contractVersion":1,"ruleVersion":"t","period":"pm","activeCatalogVersion":1,"outcome":"unknown",
+         "completeness":"incomplete","productIDs":["a"],"limitations":[],
+         "coverage":{"status":"incomplete","unknownIngredientCount":1,"missingReferenceCount":0,"limitations":[]},
+         "findings":[\(knowledgeFinding("propylene-glycol", "a", "PROPYLENE GLYCOL")),
+          {"ruleID":"coverage.unresolved-input","ruleStatus":"system-coverage","outcome":"unknown","categoryID":"coverage-gap",
+           "productIDs":["a"],"ingredientIDs":[],"originalText":"Mystery Complex 9","explanation":"x",
+           "reason":"normalization-unknown","limitations":[]}]}
+        """
+        let response = try decode(json)
+        #expect(response.assessmentLevel == "minimal")
+        #expect(WhatToChange.verdict(for: response) == AnalysisResponsePayload.incompleteTitle)
+        #expect(response.otherCoverageGaps.count == 1)
+        #expect(response.otherCoverageGaps.first?.coverageTitle == "Ingredient not identified")
+        let hints = response.missingInformationHints()
+        #expect(hints.count == 1)
+        #expect(hints[0].contains("\u{201C}Mystery Complex 9\u{201D}"))
+        #expect(!hints[0].contains("PROPYLENE GLYCOL"))
+    }
+
+    @Test func missingNewFieldsNeverImplyFullCoverage() throws {
+        let json = """
+        {"contractVersion":1,"ruleVersion":"t","period":"am","activeCatalogVersion":1,"outcome":"unknown",
+         "completeness":"incomplete","productIDs":["a"],"findings":[],"limitations":[]}
+        """
+        let response = try decode(json)
+        #expect(response.assessmentLevel != "full")
+        #expect(response.knowledgeLimitations.isEmpty)
+        #expect(response.checkStatusLabel == "Incomplete check")
+        let roundTrip = try decode(String(decoding: try JSONEncoder().encode(response), as: UTF8.self))
+        #expect(roundTrip.coverage == nil)
     }
 }

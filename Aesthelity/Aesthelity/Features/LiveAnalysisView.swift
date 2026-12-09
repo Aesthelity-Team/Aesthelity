@@ -152,7 +152,8 @@ struct LiveAnalysisView: View {
                 )
             }
 
-            ForEach(Array(response.findings.enumerated()), id: \.offset) { _, finding in
+            // Coverage gaps are grouped in the coverage card above, not repeated as one card per ingredient.
+            ForEach(Array(response.findings.enumerated()).filter { !$0.element.isCoverageOnly }, id: \.offset) { _, finding in
                 findingCard(
                     title: finding.outcomeTitle,
                     category: finding.categoryID,
