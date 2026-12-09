@@ -179,7 +179,7 @@ struct ContentView: View {
     @State var showCreateRoutineView: Bool = false
     @State var routineEditorError: String? = nil
     @State var showStartupFlowSheet: Bool = false
-    @State private var showSkinProfileSetupSheet = false
+    @State private var showSkinProfileEditorSheet = false
     public var onResetStartup: (() -> Void)? = nil
 
     /// When false, Home reads steps from `routineStore` for the selected period.
@@ -408,12 +408,8 @@ struct ContentView: View {
                 }
             )
         }
-        .sheet(isPresented: $showSkinProfileSetupSheet) {
-            StartupFlowView(
-                initialScreen: .concerns,
-                onCancel: { showSkinProfileSetupSheet = false },
-                onFinish: { showSkinProfileSetupSheet = false }
-            )
+        .sheet(isPresented: $showSkinProfileEditorSheet) {
+            SkinProfileEditorView()
         }
         .onAppear {
             RoutineRepository.shared.load()
@@ -425,11 +421,6 @@ struct ContentView: View {
     private var homeContentView: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 20) {
-                // Demo clash toggle only for explicitly injected sample Home layouts
-                if usesInjectedSteps {
-                    demoClashBanner
-                }
-                
                 // Header (Home & Welcome)
                 headerSection
 
@@ -931,57 +922,6 @@ struct ContentView: View {
         LayeringGuidanceView(steps: currentSteps, period: selectedPeriod)
     }
     
-    // MARK: - 7. Demo Banner (Peach)
-    private var demoClashBanner: some View {
-        VStack(spacing: 8) {
-            Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showClashDemo.toggle()
-                }
-            }) {
-                HStack {
-                    Text(showClashDemo ? "DEMO · AM clash — Vitamin C + Retinol in routine" : "DEMO · Tap to preview AM clash (Vitamin C + Retinol)")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(hex: "#6F4E37"))
-                    Spacer()
-                    Image(systemName: showClashDemo ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: "#6F4E37"))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .background(Color(hex: "#FECA9B"))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            
-            Button(action: {
-                if let onReset = onResetStartup {
-                    onReset()
-                } else {
-                    showStartupFlowSheet = true
-                }
-            }) {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("Preview Startup Screens (Welcome · Invalid · Network Error)")
-                        .font(.system(size: 12, weight: .semibold))
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(Color(hex: "#50578F"))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Color(hex: "#DFD8F5").opacity(0.85))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-    }
-    
     // MARK: - 8. Skin Journal Section
     private var skinJournalSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1330,7 +1270,7 @@ struct ContentView: View {
                 }
             },
             onEditSkinProfile: {
-                showSkinProfileSetupSheet = true
+                showSkinProfileEditorSheet = true
             },
             onSignOut: {
                 if let onReset = onResetStartup {

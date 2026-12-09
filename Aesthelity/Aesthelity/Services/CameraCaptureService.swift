@@ -46,6 +46,8 @@ public enum CameraSessionStartupOutcome: Equatable, Sendable {
     case unavailable
 }
 
+public typealias BarcodeDetectionHandler = @MainActor @Sendable (String) -> Void
+
 /// Abstracts `AVCaptureDevice` permission queries so permission flows can be unit-tested.
 public protocol CameraAuthorizing: Sendable {
     func authorizationStatus() -> CameraPermissionStatus
@@ -71,6 +73,13 @@ public protocol CameraSessionManaging: AnyObject {
     func stopSession()
     func setTorch(enabled: Bool) async -> Bool
     func capturePhoto(torchActive: Bool) async throws -> Data
+    @MainActor func setBarcodeDetection(enabled: Bool, handler: BarcodeDetectionHandler?) async -> Bool
+}
+
+public extension CameraSessionManaging {
+    @MainActor func setBarcodeDetection(enabled: Bool, handler: BarcodeDetectionHandler?) async -> Bool {
+        false
+    }
 }
 
 /// Manages camera permissions, live `AVCaptureSession` preview, torch state, and photo capture.
@@ -83,6 +92,7 @@ public final class CameraCaptureController: NSObject, ObservableObject {
     @Published public private(set) var isCapturingPhoto: Bool = false
     @Published public private(set) var hasTorch: Bool = false
     @Published public private(set) var isTorchOn: Bool = false
+    @Published public private(set) var supportsBarcodeDetection: Bool = false
 
     public var previewSession: AVCaptureSession {
         sessionManager.previewSession
@@ -92,6 +102,8 @@ public final class CameraCaptureController: NSObject, ObservableObject {
     private let sessionManager: any CameraSessionManaging
     private var activeStartTask: Task<Void, Never>?
     private var startupGeneration: UInt64 = 0
+    private var barcodeDetectionEnabled = false
+    private var barcodeDetectionHandler: BarcodeDetectionHandler?
 
     public init(
         authorizer: any CameraAuthorizing = AVFoundationCameraAuthorizer(),
@@ -101,6 +113,17 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         self.sessionManager = sessionManager ?? AVFoundationCameraSessionManager()
         self.permissionStatus = authorizer.authorizationStatus()
         super.init()
+    }
+
+    /// Compatibility initializer for the existing barcode entry view.
+    /// The shared scanner uses the default initializer and toggles metadata recognition in-place.
+    convenience init(onBarcode: @escaping @MainActor (String) -> Bool) {
+        self.init()
+        barcodeDetectionEnabled = true
+        barcodeDetectionHandler = { [weak self] value in
+            guard let self, self.isSessionRunning else { return }
+            if onBarcode(value) { self.stopSession() }
+        }
     }
 
     /// Refreshes authorization status (e.g., after returning from iOS Settings) and updates session state.
@@ -199,11 +222,16 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             hasTorch = torchAvailable
             isSessionRunning = true
             sessionState = .running
+            supportsBarcodeDetection = await sessionManager.setBarcodeDetection(
+                enabled: barcodeDetectionEnabled,
+                handler: barcodeDetectionHandler
+            )
         case .unavailable:
             isCameraHardwareAvailable = false
             hasTorch = false
             isTorchOn = false
             isSessionRunning = false
+            supportsBarcodeDetection = false
             sessionState = .unavailable
         }
     }
@@ -228,6 +256,22 @@ public final class CameraCaptureController: NSObject, ObservableObject {
             let applied = await sessionManager.setTorch(enabled: enabled)
             self.isTorchOn = applied
         }
+    }
+
+    /// Switches barcode recognition on the existing preview session without replacing its camera input.
+    @discardableResult
+    public func setBarcodeDetectionEnabled(
+        _ enabled: Bool,
+        onBarcode: BarcodeDetectionHandler? = nil
+    ) async -> Bool {
+        barcodeDetectionEnabled = enabled
+        barcodeDetectionHandler = enabled ? onBarcode : nil
+        let supported = await sessionManager.setBarcodeDetection(
+            enabled: enabled,
+            handler: enabled ? onBarcode : nil
+        )
+        supportsBarcodeDetection = supported
+        return supported
     }
 
     /// Captures a single still image of the ingredient label.
@@ -263,17 +307,33 @@ public final class CameraCaptureController: NSObject, ObservableObject {
 
 // MARK: - AVFoundation Session Manager
 
-public final class AVFoundationCameraSessionManager: NSObject, CameraSessionManaging, @unchecked Sendable {
+public final class AVFoundationCameraSessionManager: NSObject, CameraSessionManaging, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
     public let previewSession = AVCaptureSession()
 
     private let sessionQueue = DispatchQueue(label: "com.aesthelity.camera.session")
     private let photoOutput = AVCapturePhotoOutput()
+    private let metadataOutput = AVCaptureMetadataOutput()
     private var videoDevice: AVCaptureDevice?
     private var isSessionConfigured = false
+    private var hasBarcodeMetadataOutput = false
     private var activePhotoDelegate: PhotoCaptureDelegate?
+    @MainActor private var onBarcode: BarcodeDetectionHandler?
 
     public override init() {
         super.init()
+    }
+
+    public func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard let barcode = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              barcode.type == .ean13,
+              let value = barcode.stringValue else { return }
+
+        // The metadata output delegate is registered on the main queue.
+        MainActor.assumeIsolated { onBarcode?(value) }
     }
 
     public func startSession() async -> CameraSessionStartupOutcome {
@@ -335,6 +395,25 @@ public final class AVFoundationCameraSessionManager: NSObject, CameraSessionMana
                 } catch {
                     continuation.resume(returning: false)
                 }
+            }
+        }
+    }
+
+    @MainActor
+    public func setBarcodeDetection(enabled: Bool, handler: BarcodeDetectionHandler?) async -> Bool {
+        onBarcode = enabled ? handler : nil
+        return await withCheckedContinuation { continuation in
+            sessionQueue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                guard hasBarcodeMetadataOutput else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                metadataOutput.metadataObjectTypes = enabled ? [.ean13] : []
+                continuation.resume(returning: true)
             }
         }
     }
@@ -411,6 +490,17 @@ public final class AVFoundationCameraSessionManager: NSObject, CameraSessionMana
             previewSession.addOutput(photoOutput)
         } else {
             return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
+        }
+
+        if previewSession.canAddOutput(metadataOutput) {
+            previewSession.addOutput(metadataOutput)
+            metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
+            if metadataOutput.availableMetadataObjectTypes.contains(.ean13) {
+                metadataOutput.metadataObjectTypes = []
+                hasBarcodeMetadataOutput = true
+            } else {
+                previewSession.removeOutput(metadataOutput)
+            }
         }
 
         try? camera.lockForConfiguration()

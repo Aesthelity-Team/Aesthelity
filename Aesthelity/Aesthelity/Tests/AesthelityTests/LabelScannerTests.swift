@@ -41,6 +41,9 @@ private final class MockCameraSessionManager: CameraSessionManaging, @unchecked 
     var captureResult: Result<Data, Error> = .success(Data([0xFF, 0xD8, 0xFF]))
     private(set) var startCallCount = 0
     private(set) var stopCallCount = 0
+    private(set) var barcodeDetectionEnabled = false
+    private var barcodeHandler: BarcodeDetectionHandler?
+    var supportsBarcodes = true
 
     private var pendingStartContinuations: [CheckedContinuation<CameraSessionStartupOutcome, Never>] = []
     private var suspendStartup: Bool
@@ -87,6 +90,23 @@ private final class MockCameraSessionManager: CameraSessionManaging, @unchecked 
     func capturePhoto(torchActive: Bool) async throws -> Data {
         try captureResult.get()
     }
+
+    @MainActor
+    func setBarcodeDetection(enabled: Bool, handler: BarcodeDetectionHandler?) async -> Bool {
+        barcodeDetectionEnabled = enabled
+        barcodeHandler = enabled ? handler : nil
+        return supportsBarcodes
+    }
+
+    @MainActor
+    func emitBarcode(_ value: String) {
+        barcodeHandler?(value)
+    }
+}
+
+@MainActor
+private final class BarcodeDetectionRecorder {
+    var value: String?
 }
 
 private struct StubLabelTextExtractor: LabelTextExtracting {
@@ -104,6 +124,29 @@ private struct StubLabelTextExtractor: LabelTextExtracting {
 
 @MainActor
 struct LabelScannerTests {
+
+    @Test func barcodeModeChangesRecognitionOnTheSameCameraSession() async {
+        let authorizer = MockCameraAuthorizer(status: .authorized)
+        let sessionManager = MockCameraSessionManager()
+        let controller = CameraCaptureController(authorizer: authorizer, sessionManager: sessionManager)
+        await controller.startSession()
+        let originalPreview = controller.previewSession
+
+        #expect(!ScanMode.ingredients.usesBarcodeRecognition)
+        #expect(ScanMode.barcode.usesBarcodeRecognition)
+        #expect(await controller.setBarcodeDetectionEnabled(ScanMode.ingredients.usesBarcodeRecognition))
+        #expect(!sessionManager.barcodeDetectionEnabled)
+
+        let detected = BarcodeDetectionRecorder()
+        #expect(await controller.setBarcodeDetectionEnabled(ScanMode.barcode.usesBarcodeRecognition) { detected.value = $0 })
+        #expect(sessionManager.barcodeDetectionEnabled)
+        sessionManager.emitBarcode("036000291452")
+        #expect(detected.value == "036000291452")
+        #expect(controller.previewSession === originalPreview)
+
+        _ = await controller.setBarcodeDetectionEnabled(false)
+        #expect(!sessionManager.barcodeDetectionEnabled)
+    }
 
     // MARK: - Camera Permission & Async Startup Flow
 
@@ -338,6 +381,56 @@ struct LabelScannerTests {
         #expect(standaloneOutput.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
     }
 
+    @Test func scannerRejectsCountryRegulatoryAndBarcodeTextAfterIngredients() {
+        let label = """
+        Ingredients: Water, Glycerin, Niacinamide
+        Regulatory Information: FDA registered
+        Country of Origin: France
+        Barcode: 0123456789012
+        """
+        let output = LabelScanOutput(
+            rawText: label,
+            recognizedLines: label.components(separatedBy: .newlines),
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(output.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
+
+        let tailNoise = LabelScanOutput(
+            rawText: "Ingredients: Water, Glycerin",
+            recognizedLines: ["Ingredients: Water, Glycerin"],
+            ingredientSectionText: "Water, Regulatory Information: FDA registered, Country of Origin: France, 0123456789012, FDA",
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(tailNoise.parsedIngredientCandidates == ["Water"])
+    }
+
+    @Test(arguments: [
+        "Questions or comments? JERGENS is a trademark of Kao Corp",
+        "Jergens Skincare Experts lions or comments? Corp",
+    ]) func scannerStopsBeforeCompanyFooterMergedWithFinalIngredient(_ footer: String) {
+        let label = "Ingredients: WATER, GLYCERIN, PHENOXYETHANOL,\nLINALOOL \(footer)\nUnrelated footer text"
+        let output = LabelScanOutput(
+            rawText: label,
+            recognizedLines: label.components(separatedBy: .newlines),
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(output.parsedIngredientCandidates == ["WATER", "GLYCERIN", "PHENOXYETHANOL", "LINALOOL"])
+        #expect(output.ingredientSectionText?.hasSuffix("LINALOOL") == true)
+    }
+
+    @Test func scannerKeepsMixedCaseAndUnfamiliarIngredientsWithoutFooterEvidence() {
+        let label = "Ingredients: WATER, GLYCERIN,\nCamellia Sinensis Leaf Extract, Novel Botanical Extract, CI 77891"
+        let output = LabelScanOutput(rawText: label, recognizedLines: [label], averageConfidence: 0.95, source: .camera)
+        #expect(output.parsedIngredientCandidates == ["WATER", "GLYCERIN", "Camellia Sinensis Leaf Extract", "Novel Botanical Extract", "CI 77891"])
+        #expect(!VisionLabelTextExtractor.isIngredientCandidate("LINALOOL Jergens Skincare Experts lions or comments? Corp"))
+        let ambiguousLabel = "Ingredients: WATER, GLYCERIN, LINALOOL JERGENS SKINCARE EXPERTS"
+        let ambiguous = LabelScanOutput(rawText: ambiguousLabel, recognizedLines: [ambiguousLabel], averageConfidence: 0.95, source: .camera)
+        #expect(ambiguous.parsedIngredientCandidates == ["WATER", "GLYCERIN"])
+    }
+
     @Test func dashDelimitedIngredientHeadingsStripSubheadingsBeforeMatching() {
         let dashLabel = """
         Active Ingredients - Zinc Oxide 15%
@@ -353,6 +446,62 @@ struct LabelScannerTests {
         )
 
         #expect(output.parsedIngredientCandidates == ["Zinc Oxide", "Water", "Glycerin", "Dimethicone", "CI 77891"])
+    }
+
+    @Test func smallStackedRowsAndVerticalBarcodeStaySeparate() {
+        let observations: [VisionLabelTextExtractor.RecognizedObservation] = [
+            .init(text: "Ingredients: Water, Glycerin,", confidence: 0.95, boundingBox: CGRect(x: 0.36, y: 0.44, width: 0.29, height: 0.012)),
+            .init(text: "Disodium Cocoyl", confidence: 0.95, boundingBox: CGRect(x: 0.36, y: 0.431, width: 0.20, height: 0.015)),
+            .init(text: "Glutamate, Benzoic Acid", confidence: 0.95, boundingBox: CGRect(x: 0.36, y: 0.422, width: 0.20, height: 0.015)),
+            .init(text: "63467", confidence: 0.95, boundingBox: CGRect(x: 0.64, y: 0.41, width: 0.015, height: 0.04)),
+            .init(text: "KEEP UPRIGHT", confidence: 0.95, boundingBox: CGRect(x: 0.36, y: 0.40, width: 0.10, height: 0.015)),
+        ]
+        let output = try? VisionLabelTextExtractor.buildOutput(from: observations, source: .camera)
+        #expect(output?.parsedIngredientCandidates == ["Water", "Glycerin", "Disodium Cocoyl Glutamate", "Benzoic Acid"])
+        #expect(output?.rawText.hasSuffix("63467") == true)
+    }
+
+    @Test func periodMisreadAsCommaPreservesIndividualIngredients() {
+        let label = "Ingredients: WATER, GLYCERIN. CERAMIDE NP. CERAMIDE AP. BENZOIC ACID"
+        let output = LabelScanOutput(rawText: label, recognizedLines: [label], averageConfidence: 0.95, source: .camera)
+        #expect(output.parsedIngredientCandidates == ["WATER", "GLYCERIN", "CERAMIDE NP", "CERAMIDE AP", "BENZOIC ACID"])
+        #expect(LabelScanOutput.joiningWrappedLines(in: "Aloe barbadensis Mill. Leaf Extract") == "Aloe barbadensis Mill. Leaf Extract")
+    }
+
+    @Test func numberedIngredientHeadingExcludesBottleCopyAndFormulaCode() {
+        let label = """
+        CeraVe Balancing Air Foam Cleanser
+        Developed with dermatologists, this advanced formula gently cleanses, hydrates and controls oil without disrupting the skin barrier.
+        Directions: Massage cleanser into wet skin. Rinse.
+        2051687 22 - INGREDIENTS: AQUA/WATER/EAU, GLYCERIN,
+        SODIUM CHLORIDE, GLYCOLIPIDS, DISODIUM COCOYL
+        GLUTAMATE, SODIUM METHYL COCOYL TAURATE,
+        NIACINAMIDE, BENZOIC ACID (CODE F.I.L. N70055245/1)
+        606000 634671 WHILE PUMPING KEEP UPRIGHT
+        L'Oréal USA S/D, Inc, Dist. Made in USA
+        """
+        let output = LabelScanOutput(rawText: label, recognizedLines: label.components(separatedBy: .newlines), averageConfidence: 0.95, source: .camera)
+        #expect(output.parsedIngredientCandidates == ["AQUA/WATER/EAU", "GLYCERIN", "SODIUM CHLORIDE", "GLYCOLIPIDS", "DISODIUM COCOYL GLUTAMATE", "SODIUM METHYL COCOYL TAURATE", "NIACINAMIDE", "BENZOIC ACID"])
+    }
+
+    @Test func missedHeadingDoesNotTurnBottleMarketingIntoIngredients() {
+        let label = """
+        Developed with dermatologists, this advanced formula gently cleanses,
+        hydrates and controls oil without disrupting the skin barrier.
+        2051687 22 - AQUA/WATER/EAU, GLYCERIN, SODIUM CHLORIDE,
+        GLYCOLIPIDS, NIACINAMIDE, BENZOIC ACID
+        """
+        #expect(VisionLabelTextExtractor.extractIngredientSection(from: label) == nil)
+        let crop = "Aqua, Glycerin, Sodium Chloride, Disodium Cocoyl Glutamate"
+        #expect(VisionLabelTextExtractor.extractIngredientSection(from: crop) == crop)
+    }
+
+    @Test func inlineFormulaAndHandlingTextDoNotJoinFinalIngredient() {
+        for footer in ["(CODE F.I.L. N70055245/1)", "606000 634671 WHILE PUMPING", "KEEP UPRIGHT WHILE PUMPING"] {
+            let label = "Ingredients: Water, Glycerin, Niacinamide, Benzoic Acid \(footer)"
+            let output = LabelScanOutput(rawText: label, recognizedLines: [label], averageConfidence: 0.95, source: .camera)
+            #expect(output.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide", "Benzoic Acid"])
+        }
     }
 
     @Test func marketingOnlyScanEmitsNoCandidatesAndTriggersRetryFlow() async throws {

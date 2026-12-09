@@ -48,6 +48,7 @@
 				Tests/AesthelityTests/AnalysisFindingsTests.swift,
 				Tests/AesthelityTests/AuthModelAndValidationTests.swift,
 				Tests/AesthelityTests/AuthServiceAndKeychainTests.swift,
+				Tests/AesthelityTests/BarcodeLookupTests.swift,
 				Tests/AesthelityTests/CloudSyncAndCatalogSafetyTests.swift,
 				Tests/AesthelityTests/CreateRoutineStepBuilderTests.swift,
 				Tests/AesthelityTests/DemoAnalysisTests.swift,
@@ -89,6 +90,7 @@
 				Tests/AesthelityTests/AnalysisFindingsTests.swift,
 				Tests/AesthelityTests/AuthModelAndValidationTests.swift,
 				Tests/AesthelityTests/AuthServiceAndKeychainTests.swift,
+				Tests/AesthelityTests/BarcodeLookupTests.swift,
 				Tests/AesthelityTests/CloudSyncAndCatalogSafetyTests.swift,
 				Tests/AesthelityTests/CreateRoutineStepBuilderTests.swift,
 				Tests/AesthelityTests/DemoAnalysisTests.swift,
@@ -519,7 +521,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.Aesthelity.Aesthelity;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(AESTHELITY_DEBUG_BUNDLE_IDENTIFIER)";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;

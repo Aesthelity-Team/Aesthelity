@@ -11,7 +11,6 @@ struct RoutineAnalysisView: View {
     @EnvironmentObject private var products: ManualProductStore
     @ObservedObject private var auth = FirebaseAuthService.shared
     @EnvironmentObject private var profileStore: SkinProfileStore
-    @State private var showDemo = false
     @State private var showSignIn = false
     @State private var task: Task<Void, Never>?
     @State private var operation = UUID()
@@ -167,16 +166,6 @@ struct RoutineAnalysisView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
-                    Button(action: { showDemo = true }) {
-                        Text("Demo / Dev Mode")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(AppTheme.Semantic.inkBrand)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("open-analysis-demo")
-                    Text("Explore fictional scenarios using a local demo server or bundled sample findings.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
                 .padding(.horizontal, 22)
                 .padding(.vertical, 20)
@@ -184,7 +173,6 @@ struct RoutineAnalysisView: View {
             .accessibilityIdentifier("routine-analysis-scroll")
         }
         .background(AppTheme.Semantic.surfaceBase.ignoresSafeArea())
-        .sheet(isPresented: $showDemo) { LiveAnalysisView(onDismiss: { showDemo = false }) }
         .sheet(isPresented: $showSignIn) {
             AuthSignInView(onSuccess: { showSignIn = false }, onContinueWithoutAccount: { showSignIn = false })
         }
@@ -747,7 +735,7 @@ private struct IngredientConcernsView: View {
     }
 }
 
-/// Same layout as the Demo / Dev Mode result so both screens read alike.
+/// Shared layout for personal analysis findings.
 private struct PersonalAnalysisResultView: View {
     let result: AnalysisResponsePayload
     let names: [String: String]

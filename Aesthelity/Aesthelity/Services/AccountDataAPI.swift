@@ -78,6 +78,11 @@ private struct PrivateDeleteResponse: Decodable {
     let id: String
 }
 
+private struct ProductLookupResponse: Decodable {
+    let contractVersion: Int
+    let product: DemoProduct
+}
+
 /// Every operation is bound to the Firebase user object that started it.
 /// Sign-out/re-sign-in, including to the same UID, invalidates its completion.
 @MainActor
@@ -108,6 +113,52 @@ struct AccountDataAPI {
     static func configured() throws -> Self {
         guard let identity = AccountIdentity.current() else { throw APIClientError.signInRequired }
         return try Self(baseURL: ProtectedAPIConfiguration.baseURL(), identity: identity)
+    }
+
+    #if DEBUG && !targetEnvironment(simulator)
+    /// Fetches catalog data through the same signed-in HTTPS session as analysis.
+    func catalogProducts() async throws -> [DemoProduct] {
+        try checkSession()
+        let response = try await client.get(["api", "v1", "products"], as: ProductListResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1,
+              Set(response.products.map(\.id)).count == response.products.count,
+              response.products.allSatisfy({ !$0.id.isEmpty && !$0.name.isEmpty }) else {
+            throw APIClientError.invalidResponse
+        }
+        return response.products
+    }
+    #endif
+
+    func barcodeMatch(key: String) async throws -> BarcodeMatch {
+        try checkSession()
+        guard RetailBarcode.key(for: key) == key else { throw APIClientError.invalidResponse }
+        let productID = "obf-\(key)"
+        let response: ProductLookupResponse
+        do {
+            response = try await client.get(
+                ["api", "v1", "products", productID],
+                as: ProductLookupResponse.self
+            )
+        } catch APIClientError.notFound {
+            try checkSession()
+            return .missing
+        }
+        try checkSession()
+        guard response.contractVersion == 1,
+              response.product.id == productID,
+              !response.product.isFictional,
+              !response.product.name.isEmpty else { throw APIClientError.invalidResponse }
+        return .product(response.product)
+    }
+
+    func createLibraryProduct(_ product: ProductDetailItem) async throws {
+        try checkSession()
+        let response = try await client.post(
+            ["api", "v1", "users", identity.uid, "library"], body: PrivateWrite(data: LibrarySnapshot(product)),
+            as: PrivateResponse<LibrarySnapshot>.self
+        )
+        let _: LibrarySnapshot = try validated(response, id: product.libraryID)
     }
 
     func libraryRecords() async throws -> [LibraryRecord] {

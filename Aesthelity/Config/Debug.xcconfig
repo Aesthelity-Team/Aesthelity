@@ -1,2 +1,4 @@
+AESTHELITY_DEBUG_BUNDLE_IDENTIFIER = com.Aesthelity.Aesthelity
+AESTHELITY_API_BASE_URL = http:/$()/127.0.0.1:8765
 // Local HTTPS settings are optional and remain on the developer's machine.
 #include? "ManualTesting.local.xcconfig"

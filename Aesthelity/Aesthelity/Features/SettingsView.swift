@@ -98,10 +98,7 @@ public struct SettingsView: View {
     @State public var scanAlertsEnabled: Bool
     @State private var quietHoursStart: Int = NotificationPreferences.defaultQuietHoursStart
     @State private var quietHoursEnd: Int = NotificationPreferences.defaultQuietHoursEnd
-    @State private var showingDeleteAlert: Bool = false
-    @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
-    @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
     @EnvironmentObject private var profileStore: SkinProfileStore
     @EnvironmentObject private var productStore: ManualProductStore
     @State private var showingErasePhoneAlert = false
@@ -229,36 +226,6 @@ public struct SettingsView: View {
         }
         .alert(item: $accountCopyResult) { result in
             Alert(title: Text(result.title), message: Text(result.message), dismissButton: .default(Text("OK")))
-        }
-        .alert("Delete scan history?", isPresented: $showingDeleteAlert) {
-            Button("Delete", role: .destructive) {
-                ScanHistoryStore().clear()
-                onDeleteScanHistory?()
-                showingDeleteConfirmationToast = true
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Are you sure you want to remove all saved product scans? This action cannot be undone.")
-        }
-        .overlay(alignment: .bottom) {
-            if showingDeleteConfirmationToast {
-                Text("Scan history deleted")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(Constants.semanticInkPrimary.opacity(0.85))
-                    .clipShape(Capsule())
-                    .padding(.bottom, showsTabBar ? 120 : 40)
-                    .transition(.opacity.combined(with: .scale))
-                    .onAppear {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                            withAnimation {
-                                showingDeleteConfirmationToast = false
-                            }
-                        }
-                    }
-            }
         }
     }
     
@@ -428,37 +395,6 @@ public struct SettingsView: View {
             )
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("settings.privacyInfo")
-            Button(action: {
-                showingDeleteAlert = true
-            }) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Delete all scan history")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Constants.semanticInkBrand)
-                        
-                        Text(scanHistoryCleared ? "No scans saved" : "Remove all saved product scans")
-                            .font(.system(size: 13, weight: .regular))
-                            .foregroundStyle(Constants.semanticInkAccent)
-                    }
-
-                    Spacer()
-                }
-                .opacity(scanHistoryCleared ? 0.5 : 1)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity)
-                .background(Constants.semanticSurfaceRaised)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(cardBorderColor, lineWidth: 1.2)
-                )
-            }
-            .buttonStyle(.plain)
-            .disabled(scanHistoryCleared)
-            .accessibilityIdentifier("settings.deleteScanHistory")
-
             Button(action: { showingErasePhoneAlert = true }) {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
