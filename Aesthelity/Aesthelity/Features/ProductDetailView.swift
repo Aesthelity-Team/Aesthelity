@@ -12,6 +12,7 @@ import SwiftUI
 /// Dedicated screen displaying the product's relationships, AM/PM routine compatibility,
 /// ingredients, and ingredient guidance.
 public struct ProductDetailView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // State & Properties
     public var product: ProductDetailItem
     public var backTitle: String
@@ -282,7 +283,7 @@ public struct ProductDetailView: View {
                     
                     // Action Buttons: "Save product", "Avoid", and "Add to routine"
                     if let message = library.message {
-                        Text(message).foregroundStyle(.red).padding(.horizontal, 20)
+                        Text(message).foregroundStyle(Color(hex: "#B3302C")).padding(.horizontal, 20)
                         Button("Retry saved status") { Task { await library.reload() } }
                             .disabled(library.isLoading || library.busy)
                     }
@@ -311,6 +312,7 @@ public struct ProductDetailView: View {
             // Bottom Tab Bar
             if showsTabBar {
                 productTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
     }
@@ -323,25 +325,29 @@ public struct ProductDetailView: View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text(backTitle)
-                    .font(.system(size: 16, weight: .regular))
+                    .scaledFont(size: 16, weight: .regular)
             }
             .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.58))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("detail.backButton")
     }
-    
+
     // MARK: - 2. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(product.title)
-                .font(.system(size: 28, weight: .bold))
+                .scaledFont(size: 28, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("detail.title")
             
             Text(product.subtitle)
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 .accessibilityIdentifier("detail.subtitle")
         }
@@ -361,7 +367,7 @@ public struct ProductDetailView: View {
                 
                 // Avoid Button (Secondary / Destructive)
                 Button(isAvoided ? "Avoided" : "Avoid") {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                         isAvoided.toggle()
                     }
                 }
@@ -373,7 +379,7 @@ public struct ProductDetailView: View {
                 showAddToRoutineSheet = true
             } label: {
                 Label("Add to Routine", systemImage: "plus.circle.fill")
-                    .font(.system(size: 16, weight: .semibold))
+                    .scaledFont(size: 16, weight: .semibold)
                     .foregroundStyle(Color(hex: "#50578F"))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .padding(.horizontal, 16)
@@ -389,7 +395,7 @@ public struct ProductDetailView: View {
     private var routineFitHeaderSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Routine fit")
-                .font(.system(size: 20, weight: .bold))
+                .scaledFont(size: 20, weight: .bold)
                 .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 .accessibilityIdentifier("detail.routineFitTitle")
         }
@@ -433,11 +439,11 @@ public struct ProductDetailView: View {
             // Routine Name & Note
             VStack(alignment: .leading, spacing: 3) {
                 Text(fit.routineName)
-                    .font(.system(size: 16, weight: .bold))
+                    .scaledFont(size: 16, weight: .bold)
                     .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                 
                 Text(fit.note)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             }
             
@@ -445,7 +451,7 @@ public struct ProductDetailView: View {
             
             // Badge Pill
             Text(fit.badgeText)
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
@@ -471,12 +477,12 @@ public struct ProductDetailView: View {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ingredients")
-                        .font(.system(size: 20, weight: .bold))
+                        .scaledFont(size: 20, weight: .bold)
                         .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                         .accessibilityIdentifier("detail.ingredientsTitle")
                     
                     Text("Formulation breakdown & guidance")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 }
                 
@@ -508,8 +514,9 @@ public struct ProductDetailView: View {
             HStack(spacing: 4) {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 10))
+                    .accessibilityHidden(true)
                 Text("\(product.ingredients.count) ingredients")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
             }
             .foregroundStyle(Color(hex: "#2E5224"))
             .padding(.horizontal, 8)
@@ -522,8 +529,9 @@ public struct ProductDetailView: View {
             HStack(spacing: 4) {
                 Image(systemName: "info.circle.fill")
                     .font(.system(size: 10))
+                    .accessibilityHidden(true)
                 Text("Partial formula")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
             }
             .foregroundStyle(Color(hex: "#625478"))
             .padding(.horizontal, 8)
@@ -536,8 +544,9 @@ public struct ProductDetailView: View {
             HStack(spacing: 4) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
+                    .accessibilityHidden(true)
                 Text("Unavailable")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
             }
             .foregroundStyle(Color(hex: "#9E2A2B"))
             .padding(.horizontal, 8)
@@ -554,14 +563,15 @@ public struct ProductDetailView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color(hex: "#50578F"))
                 .padding(.top, 2)
-            
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text("Ingredient Guidance")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text(text)
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(hex: "#3E3A4A"))
                     .lineSpacing(2)
             }
@@ -583,14 +593,15 @@ public struct ProductDetailView: View {
                 .font(.system(size: 18))
                 .foregroundStyle(Color(hex: "#D05353"))
                 .padding(.top, 2)
-            
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 4) {
                 Text("Ingredient list unavailable")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(Color(hex: "#6D122B"))
                 
                 Text("The formulation for this product is not yet verified or provided. Routine clash detection cannot be confirmed.")
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(hex: "#6D122B").opacity(0.85))
                     .lineSpacing(2)
             }
@@ -618,7 +629,7 @@ public struct ProductDetailView: View {
                                 .frame(width: 6, height: 6)
                         }
                         Text(ingredient)
-                            .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                            .scaledFont(size: 12, weight: isActive ? .semibold : .regular)
                             .foregroundStyle(isActive ? Color(hex: "#1A1628") : Color(hex: "#3E3A4A"))
                     }
                     .padding(.horizontal, 10)
@@ -658,11 +669,11 @@ public struct ProductDetailView: View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
                 Text("Add to Routine")
-                    .font(.system(size: 20, weight: .bold))
+                    .scaledFont(size: 20, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text(product.title)
-                    .font(.system(size: 14, weight: .medium))
+                    .scaledFont(size: 14, weight: .medium)
                     .foregroundStyle(Color(hex: "#625478"))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
@@ -682,13 +693,14 @@ public struct ProductDetailView: View {
                                 .font(.system(size: 20))
                                 .foregroundStyle(Color(hex: "#DDA15E"))
                         }
-                        
+                        .accessibilityHidden(true)
+
                         VStack(alignment: .leading, spacing: 2) {
                             Text("AM Routine")
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(size: 16, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             Text("Morning skincare routine")
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         
@@ -697,6 +709,7 @@ public struct ProductDetailView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color(hex: "#7C83BC"))
+                            .accessibilityHidden(true)
                     }
                     .padding(14)
                     .background(Color.white)
@@ -721,13 +734,14 @@ public struct ProductDetailView: View {
                                 .font(.system(size: 20))
                                 .foregroundStyle(Color(hex: "#7C83BC"))
                         }
-                        
+                        .accessibilityHidden(true)
+
                         VStack(alignment: .leading, spacing: 2) {
                             Text("PM Routine")
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(size: 16, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             Text("Evening skincare routine")
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         
@@ -736,6 +750,7 @@ public struct ProductDetailView: View {
                         Image(systemName: "chevron.right")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Color(hex: "#7C83BC"))
+                            .accessibilityHidden(true)
                     }
                     .padding(14)
                     .background(Color.white)
@@ -756,7 +771,7 @@ public struct ProductDetailView: View {
                 showAddToRoutineSheet = false
             }) {
                 Text("Cancel")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Color(hex: "#625478"))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -802,7 +817,7 @@ public struct ProductDetailView: View {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                 .foregroundStyle(isError ? Color(hex: "#842029") : Color(hex: "#2E5224"))
             Text(message)
-                .font(.system(size: 13, weight: .semibold))
+                .scaledFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color(hex: "#1A1628"))
         }
         .padding(.horizontal, 16)
@@ -839,9 +854,10 @@ public struct ProductDetailView: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                     }
                     .frame(maxWidth: .infinity)
@@ -880,18 +896,21 @@ public struct ProductDetailView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                     .frame(width: 24, height: 24)
-                
+                    .accessibilityHidden(true)
+
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
-                
+
                 if isSelected {
                     Capsule()
                         .fill(Color(red: 0.31, green: 0.34, blue: 0.56))
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -900,6 +919,7 @@ public struct ProductDetailView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

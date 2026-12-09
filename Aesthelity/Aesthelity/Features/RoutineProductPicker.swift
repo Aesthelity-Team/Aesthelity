@@ -36,7 +36,7 @@ struct RoutineProductPicker: View {
                         Text(message).font(.caption)
                         Button("Retry Library") { Task { await library.reload() } }
                     }
-                    if let error = store.loadError { Text(error).foregroundStyle(.red) }
+                    if let error = store.loadError { Text(error).foregroundStyle(Color(hex: "#B3302C")) }
                     let products = RoutineLibraryProducts.snapshots(manual: store.products, saved: library.records).filter(matches)
                     if products.isEmpty {
                         Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -120,7 +120,7 @@ struct RoutineIngredientInfo: View {
             }
             .font(.caption)
         }
-        .foregroundStyle(.secondary)
+        .foregroundStyle(AppTheme.Semantic.inkSecondary)
     }
 }
 
@@ -132,6 +132,7 @@ struct RoutineStepsEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("STEPS · \(steps.count)").font(.headline)
+                .accessibilityAddTraits(.isHeader)
             if steps.isEmpty { Text("Add your first product to build this routine.") }
             ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
                 stepRow(index: index, step: step)

@@ -11,6 +11,7 @@ import SwiftUI
 /// Searchable, categorized catalog screen displaying products, ingredient transparency,
 /// and direct routine addition.
 public struct ProductCatalogView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public let products: [DemoProduct]
     private let loadsLiveCatalog: Bool
     @StateObject private var liveCatalog = ProductCatalogStore.shared
@@ -134,7 +135,7 @@ public struct ProductCatalogView: View {
         .overlay(alignment: .bottom) {
             if let toast = routineToastMessage {
                 Text(toast)
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
@@ -145,7 +146,7 @@ public struct ProductCatalogView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: routineToastMessage)
+        .animation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion), value: routineToastMessage)
     }
 
     private var catalogContent: some View {
@@ -179,17 +180,21 @@ public struct ProductCatalogView: View {
                             .background(Color.white)
                             .clipShape(Circle())
                             .overlay(Circle().stroke(Color(hex: "#DFD8F5"), lineWidth: 1))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Back")
                     .accessibilityIdentifier("catalog.backButton")
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Product Catalog")
-                        .font(.system(size: 24, weight: .bold))
+                        .scaledFont(size: 24, weight: .bold)
                         .foregroundStyle(Color(hex: "#222538"))
+                        .accessibilityAddTraits(.isHeader)
                     Text("\(filteredProducts.count) formulas with ingredient guidance")
-                        .font(.system(size: 13, weight: .regular))
-                        .foregroundStyle(Color(hex: "#7A7E99"))
+                        .scaledFont(size: 13, weight: .regular)
+                        .foregroundStyle(Color(hex: "#5F6380"))
                 }
 
                 Spacer()
@@ -222,10 +227,11 @@ public struct ProductCatalogView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16))
-                .foregroundStyle(Color(hex: "#7A7E99"))
+                .foregroundStyle(Color(hex: "#5F6380"))
+                .accessibilityHidden(true)
 
             TextField("Search by name, brand, or ingredient...", text: $searchText)
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .accessibilityIdentifier("catalog.searchField")
 
             if !searchText.isEmpty {
@@ -234,8 +240,11 @@ public struct ProductCatalogView: View {
                 }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 16))
-                        .foregroundStyle(Color(hex: "#7A7E99"))
+                        .foregroundStyle(Color(hex: "#5F6380"))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Clear search")
                 .accessibilityIdentifier("catalog.clearSearchButton")
             }
         }
@@ -301,22 +310,24 @@ public struct ProductCatalogView: View {
                     .font(.system(size: 32))
                     .foregroundStyle(Color(hex: "#50578F"))
             }
+            .accessibilityHidden(true)
 
             VStack(spacing: 6) {
                 Text("No matching products")
-                    .font(.system(size: 18, weight: .bold))
+                    .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(Color(hex: "#222538"))
+                    .accessibilityAddTraits(.isHeader)
 
                 if !searchText.isEmpty {
                     Text("No products match \"\(searchText)\". Try searching by another active ingredient or brand.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: "#7A7E99"))
+                        .scaledFont(size: 14)
+                        .foregroundStyle(Color(hex: "#5F6380"))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 32)
                 } else if selectedCategory != nil {
                     Text("No products currently cataloged in this category.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Color(hex: "#7A7E99"))
+                        .scaledFont(size: 14)
+                        .foregroundStyle(Color(hex: "#5F6380"))
                         .multilineTextAlignment(.center)
                 }
             }
@@ -325,7 +336,7 @@ public struct ProductCatalogView: View {
                 clearSearch()
             }) {
                 Text("Reset Filters")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color(hex: "#50578F"))
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)

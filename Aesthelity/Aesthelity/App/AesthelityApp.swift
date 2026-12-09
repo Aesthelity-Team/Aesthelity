@@ -18,6 +18,7 @@ struct AesthelityApp: App {
     @StateObject private var syncService = FirestoreSyncService.shared
     @StateObject private var routineStore = RoutineStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var reminderPreferences = NotificationPreferences()
     /// Bumped each time the app comes to the foreground, to top up every-other-day reminders.
     @State private var foregroundCount = 0
@@ -81,7 +82,7 @@ struct AesthelityApp: App {
             Group {
                 if hasCompletedStartup {
                     ContentView(onResetStartup: {
-                        withAnimation(.easeInOut(duration: 0.25)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                             hasCompletedStartup = false
                         }
                     })
@@ -89,7 +90,7 @@ struct AesthelityApp: App {
                     StartupFlowView(
                         initialScreen: .welcome,
                         onFinish: {
-                            withAnimation(.easeInOut(duration: 0.25)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                 hasCompletedStartup = true
                             }
                         }
@@ -100,6 +101,12 @@ struct AesthelityApp: App {
             .environmentObject(manualProductStore)
             .environmentObject(authService)
             .environmentObject(syncService)
+            // Replaces the system blue, which is too faint on the cream background.
+            .tint(AppTheme.Semantic.inkAccent)
+            // The palette is light only; without this, system text turns white on white cards.
+            .preferredColorScheme(.light)
+            // About 200% text, the largest size the layouts are built for.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .onOpenURL { url in
                 _ = GIDSignIn.sharedInstance.handle(url)
             }

@@ -48,7 +48,7 @@ public struct GuideCardView: View {
                 // Title & Read metadata
                 VStack(alignment: .leading, spacing: 4) {
                     Text(guide.title)
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold)
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
@@ -57,7 +57,7 @@ public struct GuideCardView: View {
                         .font(.caption)
                         .foregroundStyle(Color(red: 0.40, green: 0.28, blue: 0.20))
                     Text(guide.source)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
                         .fixedSize(horizontal: false, vertical: true)
                     Label("Read more on AAD", systemImage: "arrow.up.right.square")
@@ -298,6 +298,7 @@ public struct ExploreView: View {
                 // Bottom Tab Bar
                 if showsTabBar {
                     exploreTabBar
+                        .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
                 }
             }
             .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
@@ -384,7 +385,7 @@ public struct ExploreView: View {
             PrimaryTabTitle(title: "Explore")
             
             Text("Learn skincare science and routine basics.")
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Constants.semanticInkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -398,7 +399,7 @@ public struct ExploreView: View {
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             
             TextField("Search guides and products", text: $searchText)
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -439,7 +440,7 @@ public struct ExploreView: View {
                     }
                 }) {
                     Text(scope.rawValue)
-                        .font(.system(size: 13, weight: selectedScope == scope ? .semibold : .medium))
+                        .scaledFont(size: 13, weight: selectedScope == scope ? .semibold : .medium)
                         .foregroundStyle(selectedScope == scope ? Color.white : accentInk)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
@@ -465,7 +466,7 @@ public struct ExploreView: View {
     private var quickTopicsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Popular Searches")
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
                 .foregroundStyle(mutedInk)
             
             ExploreTopicLayout(spacing: 8) {
@@ -480,7 +481,7 @@ public struct ExploreView: View {
                                 .font(.system(size: 10))
                                 .foregroundStyle(accentInk)
                             Text(topic)
-                                .font(.system(size: 13, weight: .medium))
+                                .scaledFont(size: 13, weight: .medium)
                                 .foregroundStyle(brandInk)
                         }
                         .padding(.horizontal, 12)
@@ -507,7 +508,7 @@ public struct ExploreView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("FEATURED ARTICLE")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .tracking(0.8)
                         .foregroundStyle(mutedInk)
                     Spacer()
@@ -517,12 +518,12 @@ public struct ExploreView: View {
                 }
                 
                 Text(guides.first?.title ?? "")
-                    .font(.system(size: 22, weight: .bold))
+                    .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(brandInk)
                     .lineSpacing(2)
                 
                 Text(guides.first?.source ?? "")
-                    .font(.system(size: 13, weight: .medium))
+                    .scaledFont(size: 13, weight: .medium)
                     .foregroundStyle(accentInk)
                 Label("Read more on AAD", systemImage: "arrow.up.right.square")
                     .font(.subheadline.weight(.semibold))
@@ -542,7 +543,7 @@ public struct ExploreView: View {
     private var guideCardsList: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("AAD Articles")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(brandInk)
             
             VStack(spacing: 12) {
@@ -561,13 +562,13 @@ public struct ExploreView: View {
             // Results Summary
             HStack {
                 Text(isSearching ? "Results for \"\(trimmedQuery)\"" : selectedScope.rawValue)
-                    .font(.system(size: 16, weight: .bold))
+                    .scaledFont(size: 16, weight: .bold)
                     .foregroundStyle(brandInk)
                 
                 Spacer()
                 
                 Text("\(totalResultsCount) found")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(accentInk)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -587,7 +588,7 @@ public struct ExploreView: View {
             if totalResultsCount == 0 {
                 if productCatalog.isLoading && (selectedScope == .all || selectedScope == .products) {
                     Text("Checking the product catalog for matches…")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(AppTheme.Semantic.inkSecondary)
                 } else {
                     emptySearchState
                 }
@@ -599,7 +600,7 @@ public struct ExploreView: View {
                         if selectedScope == .all {
                             Text("Guides (\(filteredGuides.count))")
                                 .accessibilityIdentifier("explore-guides-heading")
-                                .font(.system(size: 16, weight: .bold))
+                                .scaledFont(size: 16, weight: .bold)
                                 .foregroundStyle(brandInk)
                         }
                         
@@ -617,7 +618,7 @@ public struct ExploreView: View {
                         if selectedScope == .all {
                             Text("Products (\(catalogMatches.count))")
                                 .accessibilityIdentifier("explore-products-heading")
-                                .font(.system(size: 16, weight: .bold))
+                                .scaledFont(size: 16, weight: .bold)
                                 .foregroundStyle(brandInk)
                         }
                         
@@ -673,11 +674,11 @@ public struct ExploreView: View {
             
             Text(isSearching ? "No results for \"\(trimmedQuery)\"" : "No products in this category")
                 .accessibilityIdentifier("explore-empty-results")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(brandInk)
             
             Text("Try searching for SPF, Vitamin C, Niacinamide, Retinol, or Cleanser.")
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.38))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 20)
@@ -689,7 +690,7 @@ public struct ExploreView: View {
                 }
             }) {
                 Text(selectedCatalogCategory == nil ? "Clear Search" : "Reset Filters")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color.white)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -744,7 +745,7 @@ public struct ExploreView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(mutedInk)
                     }
                     .frame(maxWidth: .infinity)
@@ -785,7 +786,7 @@ public struct ExploreView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? accentInk : mutedInk)
                 
                 if isSelected {

@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Color Hex Initializer
 
@@ -92,15 +93,15 @@ public enum AppTheme {
         /// Primary Text: #1A1A1A
         public static let primaryText = Color(hex: "#1A1A1A")
         
-        /// Secondary Text: #808080
-        public static let secondaryText = Color(hex: "#808080")
+        /// Secondary Text: #595959 (darkened from legacy #808080 for WCAG AA contrast against white/#F5F5F5)
+        public static let secondaryText = Color(hex: "#595959")
         
-        /// Accent/Brand Color: #A3B18A
-        public static let accent = Color(hex: "#A3B18A")
-        
+        /// Accent/Brand Color: #4F6B42 (darkened from legacy #A3B18A for WCAG AA contrast against white/light surfaces)
+        public static let accent = Color(hex: "#4F6B42")
+
         /// Light tint of accent for backgrounds/chips
-        public static let accentLight = Color(hex: "#A3B18A").opacity(0.15)
-        
+        public static let accentLight = Color(hex: "#4F6B42").opacity(0.15)
+
         /// Border color for subtle dividers and cards
         public static let border = Color(hex: "#1A1A1A").opacity(0.08)
         
@@ -121,55 +122,55 @@ public enum AppTheme {
     // MARK: - Typography
     public enum Typography {
         /// Large title for hero sections: 32pt Bold
-        public static let largeTitle = Font.system(size: 32, weight: .bold, design: .default)
+        public static var largeTitle: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 32), weight: .bold, design: .default) }
         
         /// Home Title: 28pt Bold
-        public static let homeTitle = Font.system(size: 28, weight: .bold, design: .default)
+        public static var homeTitle: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 28), weight: .bold, design: .default) }
         
         /// Title: 24pt Bold (from specification)
-        public static let title = Font.system(size: 24, weight: .bold, design: .default)
+        public static var title: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 24), weight: .bold, design: .default) }
         
         /// Title 2 / Subtitle: 20pt Semibold
-        public static let title2 = Font.system(size: 20, weight: .semibold, design: .default)
+        public static var title2: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 20), weight: .semibold, design: .default) }
         
         /// Section Title: 22pt Semibold
-        public static let sectionTitle = Font.system(size: 22, weight: .semibold, design: .default)
+        public static var sectionTitle: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 22), weight: .semibold, design: .default) }
         
         /// Headline: 18pt Semibold
-        public static let headline = Font.system(size: 18, weight: .semibold, design: .default)
+        public static var headline: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 18), weight: .semibold, design: .default) }
         
         /// Brand Headline / Greeting: 17pt Semibold (weight 590)
-        public static let headline17 = Font.system(size: 17, weight: .semibold, design: .default)
+        public static var headline17: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 17), weight: .semibold, design: .default) }
         
         /// Body: 16pt Regular (from specification)
-        public static let body = Font.system(size: 16, weight: .regular, design: .default)
+        public static var body: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 16), weight: .regular, design: .default) }
         
         /// Body Medium: 16pt Medium
-        public static let bodyMedium = Font.system(size: 16, weight: .medium, design: .default)
+        public static var bodyMedium: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 16), weight: .medium, design: .default) }
         
         /// Subheadline: 14pt Regular
-        public static let subheadline = Font.system(size: 14, weight: .regular, design: .default)
+        public static var subheadline: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 14), weight: .regular, design: .default) }
         
         /// Row item: 15pt Regular
-        public static let rowRegular = Font.system(size: 15, weight: .regular, design: .default)
+        public static var rowRegular: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 15), weight: .regular, design: .default) }
         
         /// Row item semibold: 15pt Semibold
-        public static let rowSemibold = Font.system(size: 15, weight: .semibold, design: .default)
+        public static var rowSemibold: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 15), weight: .semibold, design: .default) }
         
         /// Caption 13: 13pt Regular
-        public static let caption13 = Font.system(size: 13, weight: .regular, design: .default)
+        public static var caption13: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 13), weight: .regular, design: .default) }
         
         /// Caption: 12pt Regular
-        public static let caption = Font.system(size: 12, weight: .regular, design: .default)
+        public static var caption: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 12), weight: .regular, design: .default) }
         
         /// Caption Medium: 12pt Medium / Semibold (weight 510)
-        public static let captionMedium = Font.system(size: 12, weight: .medium, design: .default)
+        public static var captionMedium: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 12), weight: .medium, design: .default) }
         
         /// Caption Bold: 12pt Bold (for tags/badges)
-        public static let captionBold = Font.system(size: 12, weight: .bold, design: .default)
+        public static var captionBold: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 12), weight: .bold, design: .default) }
         
         /// Tiny Link / Note: 11pt Medium
-        public static let tiny11 = Font.system(size: 11, weight: .medium, design: .default)
+        public static var tiny11: Font { Font.system(size: UIFontMetrics.default.scaledValue(for: 11), weight: .medium, design: .default) }
     }
     
     // MARK: - Layout & Spacing
@@ -236,6 +237,20 @@ public enum AppTheme {
         public static let subtleX: CGFloat = 0
         public static let subtleY: CGFloat = 2
     }
+}
+
+// MARK: - Reduce Motion
+
+/// UserDefaults key for Aesthelity's own in-app Reduce Motion toggle (Settings > Accessibility),
+/// which applies in addition to the system-wide Reduce Motion setting.
+public let prefersReducedMotionDefaultsKey = "accessibility.prefersReducedMotion"
+
+/// Returns `animation` unless Reduce Motion is enabled — either the system-wide setting
+/// (passed in as `reduceMotion`) or Aesthelity's own in-app Reduce Motion toggle — in which
+/// case returns `nil` so the associated state change applies instantly instead of animating.
+public func reduceMotionAnimation(_ animation: Animation?, reduceMotion: Bool) -> Animation? {
+    let prefersReducedMotion = UserDefaults.standard.bool(forKey: prefersReducedMotionDefaultsKey)
+    return (reduceMotion || prefersReducedMotion) ? nil : animation
 }
 
 // MARK: - Color Convenience Extensions
@@ -391,7 +406,7 @@ public struct AppButtonStyle: ButtonStyle {
             }
             
             configuration.label
-                .font(.system(size: 16, weight: .semibold))
+                .scaledFont(size: 16, weight: .semibold)
                 .foregroundStyle(fg)
                 .multilineTextAlignment(.center)
         }
@@ -588,5 +603,47 @@ public struct SecondaryButtonStyle: ButtonStyle {
             .clipShape(RoundedRectangle(cornerRadius: AppTheme.Radius.button, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
             .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Dynamic Type
+
+/// A system font at a design size that grows and shrinks with the user's text size setting.
+private struct ScaledSystemFont: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    private let weight: Font.Weight
+    private let design: Font.Design
+
+    init(size: CGFloat, weight: Font.Weight, design: Font.Design) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        self.weight = weight
+        self.design = design
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: weight, design: design))
+    }
+}
+
+public extension View {
+    /// Use instead of `.font(.system(size:))` for text, so it respects Dynamic Type.
+    func scaledFont(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> some View {
+        modifier(ScaledSystemFont(size: size, weight: weight, design: design))
+    }
+}
+
+/// A line limit that is lifted at accessibility text sizes, so large text wraps instead of truncating.
+private struct AdaptiveLineLimit: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let limit: Int
+
+    func body(content: Content) -> some View {
+        content.lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : limit)
+    }
+}
+
+public extension View {
+    func adaptiveLineLimit(_ limit: Int) -> some View {
+        modifier(AdaptiveLineLimit(limit: limit))
     }
 }

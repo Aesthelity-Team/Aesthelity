@@ -219,6 +219,7 @@ public struct RoutineEmptyIllustration: View {
             Image(systemName: "shippingbox")
                 .font(.system(size: size * 0.42, weight: .light))
                 .foregroundStyle(Color(hex: "#1A1628").opacity(0.85))
+                .accessibilityHidden(true)
         }
     }
 }
@@ -274,17 +275,21 @@ public struct RoutineScheduleView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Builder")
-                            .font(.system(size: 15, weight: .medium))
+                            .scaledFont(size: 15, weight: .medium)
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                
+
                 Spacer()
-                
+
                 Text("Routine schedule")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -300,7 +305,7 @@ public struct RoutineScheduleView: View {
                     // Frequency Section
                     VStack(alignment: .leading, spacing: 12) {
                         Text("HOW OFTEN")
-                            .font(.system(size: 12, weight: .bold))
+                            .scaledFont(size: 12, weight: .bold)
                             .foregroundStyle(Color(hex: "#625478"))
                         
                         VStack(spacing: 8) {
@@ -310,7 +315,7 @@ public struct RoutineScheduleView: View {
                                 }) {
                                     HStack {
                                         Text(freq.rawValue)
-                                            .font(.system(size: 16, weight: .medium))
+                                            .scaledFont(size: 16, weight: .medium)
                                             .foregroundStyle(Color(hex: "#1A1628"))
                                         
                                         Spacer()
@@ -345,12 +350,12 @@ public struct RoutineScheduleView: View {
                         // Day of the month for monthly routines
                         VStack(alignment: .leading, spacing: 12) {
                             Text("DAY OF THE MONTH")
-                                .font(.system(size: 12, weight: .bold))
+                                .scaledFont(size: 12, weight: .bold)
                                 .foregroundStyle(Color(hex: "#625478"))
 
                             HStack {
                                 Text("Remind me on the")
-                                    .font(.system(size: 16, weight: .medium))
+                                    .scaledFont(size: 16, weight: .medium)
                                     .foregroundStyle(Color(hex: "#1A1628"))
 
                                 Spacer()
@@ -370,14 +375,14 @@ public struct RoutineScheduleView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                             Text("Days 29 to 31 aren't offered, so the reminder comes every month.")
-                                .font(.system(size: 13))
+                                .scaledFont(size: 13)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                     } else {
                         // Days Picker (if applicable)
                         VStack(alignment: .leading, spacing: 12) {
                             Text("DAYS OF WEEK")
-                                .font(.system(size: 12, weight: .bold))
+                                .scaledFont(size: 12, weight: .bold)
                                 .foregroundStyle(Color(hex: "#625478"))
                             
                             HStack(spacing: 8) {
@@ -391,7 +396,7 @@ public struct RoutineScheduleView: View {
                                         }
                                     }) {
                                         Text(day.rawValue)
-                                            .font(.system(size: 13, weight: .semibold))
+                                            .scaledFont(size: 13, weight: .semibold)
                                             .foregroundStyle(isSelected ? Color.white : Color(hex: "#1A1628"))
                                             .frame(maxWidth: .infinity)
                                             .frame(height: 44)
@@ -411,12 +416,12 @@ public struct RoutineScheduleView: View {
                     // Time Setting Row
                     VStack(alignment: .leading, spacing: 12) {
                         Text("TIME OF DAY")
-                            .font(.system(size: 12, weight: .bold))
+                            .scaledFont(size: 12, weight: .bold)
                             .foregroundStyle(Color(hex: "#625478"))
                         
                         HStack {
                             Text("Scheduled time")
-                                .font(.system(size: 16, weight: .medium))
+                                .scaledFont(size: 16, weight: .medium)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
                             Spacer()
@@ -483,18 +488,22 @@ public struct RoutineNotificationSettingsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Settings")
-                            .font(.system(size: 15, weight: .medium))
+                            .scaledFont(size: 15, weight: .medium)
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                
+
                 Spacer()
-                
+
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
-                    .lineLimit(1)
+                    .adaptiveLineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
@@ -511,11 +520,11 @@ public struct RoutineNotificationSettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Push reminders")
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(size: 16, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
                             Text("Get notified when it's time to start")
-                                .font(.system(size: 13))
+                                .scaledFont(size: 13)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         
@@ -532,15 +541,16 @@ public struct RoutineNotificationSettingsView: View {
                     // Notification Lead Time Picker
                     VStack(alignment: .leading, spacing: 10) {
                         Text("REMINDER TIMING")
-                            .font(.system(size: 12, weight: .bold))
+                            .scaledFont(size: 12, weight: .bold)
                             .foregroundStyle(Color(hex: "#625478"))
+                            .accessibilityAddTraits(.isHeader)
                         
                         VStack(spacing: 8) {
                             ForEach(NotificationLeadTime.allCases) { time in
                                 Button(action: { leadTime = time }) {
                                     HStack {
                                         Text(time.rawValue)
-                                            .font(.system(size: 15, weight: .medium))
+                                            .scaledFont(size: 15, weight: .medium)
                                             .foregroundStyle(Color(hex: "#1A1628"))
                                         
                                         Spacer()
@@ -549,6 +559,7 @@ public struct RoutineNotificationSettingsView: View {
                                             Image(systemName: "checkmark")
                                                 .font(.system(size: 14, weight: .bold))
                                                 .foregroundStyle(Color(hex: "#50578F"))
+                                                .accessibilityHidden(true)
                                         }
                                     }
                                     .padding(.horizontal, 16)
@@ -561,6 +572,7 @@ public struct RoutineNotificationSettingsView: View {
                                     )
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityAddTraits(leadTime == time ? .isSelected : [])
                             }
                         }
                     }
@@ -570,11 +582,11 @@ public struct RoutineNotificationSettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Quiet hours respect")
-                                .font(.system(size: 16, weight: .semibold))
+                                .scaledFont(size: 16, weight: .semibold)
                                 .foregroundStyle(Color(hex: "#1A1628"))
                             
                             Text("Never alert from \(RoutineReminderPolicy.currentPreferences().quietHoursLabel). Change the times in Settings.")
-                                .font(.system(size: 13))
+                                .scaledFont(size: 13)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         
@@ -641,6 +653,7 @@ public struct RoutineNotificationPreviewView: View {
                             .foregroundStyle(previewMode == 0 ? Color.white.opacity(0.8) : Color(hex: "#1A1628"))
                     }
                     .padding(20)
+                    .accessibilityLabel("Close")
                 }
                 
                 Spacer()
@@ -668,14 +681,15 @@ public struct RoutineNotificationPreviewView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 16))
                     .foregroundStyle(Color.white.opacity(0.7))
+                    .accessibilityHidden(true)
                 
                 VStack(spacing: 4) {
                     Text("Wednesday, October 11")
-                        .font(.system(size: 19, weight: .medium))
+                        .scaledFont(size: 19, weight: .medium)
                         .foregroundStyle(Color.white.opacity(0.85))
                     
                     Text("9:41")
-                        .font(.system(size: 78, weight: .thin))
+                        .scaledFont(size: 78, weight: .thin)
                         .foregroundStyle(Color.white)
                 }
                 
@@ -689,29 +703,29 @@ public struct RoutineNotificationPreviewView: View {
                                 .fill(Color(hex: "#7C83BC"))
                                 .frame(width: 20, height: 20)
                             Text("A")
-                                .font(.system(size: 12, weight: .bold))
+                                .scaledFont(size: 12, weight: .bold)
                                 .foregroundStyle(Color.white)
                         }
                         
                         Text("AESTHELITY")
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(size: 12, weight: .semibold)
                             .foregroundStyle(Color.white.opacity(0.8))
                         
                         Spacer()
                         
                         Text("now")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(Color.white.opacity(0.6))
                     }
                     
                     Text("🫧 Time for your \(routineName) ritual! 🫧")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color.white)
                     
                     Text("Your skin is ready for some love! Tap to start your routine 🫧")
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(Color.white.opacity(0.9))
-                        .lineLimit(2)
+                        .adaptiveLineLimit(2)
                 }
                 .padding(16)
                 .background(Color.white.opacity(0.22))
@@ -729,13 +743,15 @@ public struct RoutineNotificationPreviewView: View {
                         .fill(Color.white.opacity(0.2))
                         .frame(width: 50, height: 50)
                         .overlay(Image(systemName: "flashlight.off.fill").foregroundStyle(Color.white))
-                    
+                        .accessibilityHidden(true)
+
                     Spacer()
-                    
+
                     Circle()
                         .fill(Color.white.opacity(0.2))
                         .frame(width: 50, height: 50)
                         .overlay(Image(systemName: "camera.fill").foregroundStyle(Color.white))
+                        .accessibilityHidden(true)
                 }
                 .padding(.horizontal, 40)
                 .padding(.bottom, 60)
@@ -759,21 +775,22 @@ public struct RoutineNotificationPreviewView: View {
                             .font(.system(size: 18))
                             .foregroundStyle(Color.white)
                     }
-                    
+                    .accessibilityHidden(true)
+
                     VStack(alignment: .leading, spacing: 3) {
                         Text("🫧 \(routineName) reminder! 🫧")
-                            .font(.system(size: 15, weight: .bold))
+                            .scaledFont(size: 15, weight: .bold)
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
                         Text("Scheduled for \(reminderTime) · Tap to open your routine steps! 🫧")
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(Color(hex: "#625478"))
                     }
                     
                     Spacer()
                     
                     Text("Now")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
                 .padding(16)
@@ -785,7 +802,7 @@ public struct RoutineNotificationPreviewView: View {
                 
                 // Explanatory hint
                 Text("Tap notification to open routine · Swipe up to dismiss")
-                    .font(.system(size: 13, weight: .medium))
+                    .scaledFont(size: 13, weight: .medium)
                     .foregroundStyle(Color(hex: "#625478"))
                     .padding(.top, 16)
             }

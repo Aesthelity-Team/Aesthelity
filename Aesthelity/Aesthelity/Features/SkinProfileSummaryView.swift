@@ -84,7 +84,7 @@ struct SkinProfileCustomizationForm: View {
             Text("Choose what you want to share. You can leave any section empty.")
                 .font(.subheadline).foregroundStyle(Color(hex: "#625478"))
             if let saveError {
-                Text(saveError).font(.subheadline).foregroundStyle(.red)
+                Text(saveError).font(.subheadline).foregroundStyle(Color(hex: "#B3302C"))
             }
             Text("Skin type").font(.headline)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
@@ -262,7 +262,7 @@ struct SkinProfileSummaryView: View {
             if let ingredientLookupError {
                 Text(ingredientLookupError)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color(hex: "#B3302C"))
                     .accessibilityIdentifier("ingredient-lookup-error")
             }
             Text(allergenText).accessibilityIdentifier("profile-summary-allergens")

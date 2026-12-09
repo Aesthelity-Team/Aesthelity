@@ -11,6 +11,7 @@ import UIKit
 
 public struct EditRoutineView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     @Environment(\.routineEditorNavigation) private var navigation
     @StateObject private var exitGuard = RoutineEditorExitGuard()
@@ -74,15 +75,19 @@ public struct EditRoutineView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(Color(hex: "#2E5224"))
+                        .accessibilityHidden(true)
                     Text(bannerText)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Color(hex: "#2E5224"))
                     Spacer()
                     Button(action: { removedStepBannerText = nil }) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12))
                             .foregroundStyle(Color(hex: "#2E5224"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Dismiss")
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
@@ -116,7 +121,7 @@ public struct EditRoutineView: View {
 
                     if hasAttemptedSave && !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
                         Text(RoutineEditor.validationErrors(name: routineName, steps: steps).joined(separator: " "))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color(hex: "#B3302C"))
                             .accessibilityIdentifier("routine-validation")
                     }
                     // Save Button
@@ -223,18 +228,22 @@ public struct EditRoutineView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Routines")
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                 }
                 .foregroundStyle(Color(hex: "#6F4E37"))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            
+
             Spacer()
             
             Text("Edit \(routineName)")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(Color(hex: "#1A1628"))
-            
+                .accessibilityAddTraits(.isHeader)
+
             Spacer()
             
         }
@@ -248,15 +257,16 @@ public struct EditRoutineView: View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 20))
-                .foregroundStyle(Color(hex: "#D9534F"))
-            
+                .foregroundStyle(Color(hex: "#B3302C"))
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 2) {
                 Text("Couldn't save routine")
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold)
                     .foregroundStyle(Color(hex: "#842029"))
                 
                 Text("Check your connection, then retry.")
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(Color(hex: "#842029").opacity(0.85))
             }
             
@@ -265,7 +275,7 @@ public struct EditRoutineView: View {
             Button("Retry") {
                 withAnimation { showNetworkError = false }
             }
-            .font(.system(size: 13, weight: .bold))
+            .scaledFont(size: 13, weight: .bold)
             .foregroundStyle(Color(hex: "#842029"))
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
@@ -281,15 +291,16 @@ public struct EditRoutineView: View {
     private var nameInputSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("ROUTINE NAME")
-                .font(.system(size: 12, weight: .bold))
+                .scaledFont(size: 12, weight: .bold)
                 .foregroundStyle(Color(hex: "#625478"))
+                .accessibilityAddTraits(.isHeader)
             
             HStack {
                 TextField("Routine name", text: $routineName, prompt: Text("Routine name").foregroundStyle(Color(hex: "#625478")))
                     .accessibilityIdentifier("routine-name")
                     .submitLabel(.done)
                     .onSubmit { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-                    .font(.system(size: 16, weight: .medium))
+                    .scaledFont(size: 16, weight: .medium)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 if !routineName.isEmpty {
@@ -297,7 +308,10 @@ public struct EditRoutineView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(Color(hex: "#625478"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Clear routine name")
                 }
             }
             .padding(.horizontal, 16)
@@ -315,7 +329,7 @@ public struct EditRoutineView: View {
     private var periodSelectorSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("PERIOD")
-                .font(.system(size: 12, weight: .bold))
+                .scaledFont(size: 12, weight: .bold)
                 .foregroundStyle(Color(hex: "#625478"))
             
             HStack(spacing: 12) {
@@ -324,7 +338,7 @@ public struct EditRoutineView: View {
                         Image(systemName: "sun.max.fill")
                         Text("AM")
                     }
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(selectedPeriod == .am ? Color.white : Color(hex: "#1A1628"))
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
@@ -338,7 +352,7 @@ public struct EditRoutineView: View {
                         Image(systemName: "moon.fill")
                         Text("PM")
                     }
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(selectedPeriod == .pm ? Color.white : Color(hex: "#1A1628"))
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
@@ -359,11 +373,11 @@ public struct EditRoutineView: View {
             
             VStack(alignment: .leading, spacing: 2) {
                 Text("Steps · 8 · max")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(Color(hex: "#6F4E37"))
                 
                 Text("Step limit reached — \(routineName) can have up to 8 steps.")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Color(hex: "#6F4E37").opacity(0.9))
             }
             
@@ -394,15 +408,16 @@ public struct EditRoutineView: View {
                         .font(.system(size: 16))
                         .foregroundStyle(Color(hex: "#50578F"))
                 }
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Schedule")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#1A1628"))
 
                     Text(RoutineRecord.scheduleRowSummary(frequency: routine.frequency, reminderTime: routine.reminderTime,
                                                           monthDay: routine.monthDay))
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
 
@@ -411,6 +426,7 @@ public struct EditRoutineView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#625478"))
+                    .accessibilityHidden(true)
             }
             .padding(14)
             .background(Color.white)
@@ -433,7 +449,9 @@ public struct EditRoutineView: View {
             updated.quietHoursEnabled = saved.quietHoursEnabled
         }
         if onSave(updated) { dismiss(); return true }
-        withAnimation { showNetworkError = true }
+        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
+            showNetworkError = true
+        }
         return false
     }
 
@@ -454,14 +472,17 @@ struct NotificationSettingsLink: View {
         Button(action: { showingSettings = true }) {
             HStack(spacing: 6) {
                 Image(systemName: "bell")
+                    .accessibilityHidden(true)
                 Text("Notification settings")
                     .underline()
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
+                    .accessibilityHidden(true)
             }
             .font(.system(size: 14, weight: .medium))
             .foregroundStyle(Color(hex: "#50578F"))
             .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }

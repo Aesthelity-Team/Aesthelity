@@ -322,7 +322,7 @@ public struct CreateRoutineView: View {
                     
                     if hasAttemptedSave && !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
                         Text(RoutineEditor.validationErrors(name: routineName, steps: steps).joined(separator: " "))
-                            .foregroundStyle(.red).accessibilityIdentifier("routine-validation")
+                            .foregroundStyle(Color(hex: "#B3302C")).accessibilityIdentifier("routine-validation")
                     }
                     // Save Button
                     saveButton
@@ -387,24 +387,28 @@ public struct CreateRoutineView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Routines")
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                 }
                 .foregroundStyle(Color(hex: "#6F4E37"))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            
+
             Spacer()
-            
+
             Text("New routine")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(Color(hex: "#1A1628"))
+                .accessibilityAddTraits(.isHeader)
             
             Spacer()
             
             Button("Cancel") {
                 exitGuard.request(hasChanges: hasUnsavedChanges, action: onCancel)
             }
-            .font(.system(size: 15, weight: .medium))
+            .scaledFont(size: 15, weight: .medium)
             .foregroundStyle(Color(hex: "#625478"))
         }
         .padding(.horizontal, 20)
@@ -417,11 +421,12 @@ public struct CreateRoutineView: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 18))
-                .foregroundStyle(Color(hex: "#D9534F"))
-            
+                .foregroundStyle(Color(hex: "#B3302C"))
+                .accessibilityHidden(true)
+
             VStack(alignment: .leading, spacing: 3) {
                 Text("Couldn't save")
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold)
                     .foregroundStyle(Color(hex: "#842029"))
                 
                 Text(
@@ -429,7 +434,7 @@ public struct CreateRoutineView: View {
                         ? "Add a routine name, then try again."
                         : "Your routine could not be saved. Please try again."
                 )
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(Color(hex: "#842029").opacity(0.9))
             }
             
@@ -441,7 +446,10 @@ public struct CreateRoutineView: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#842029"))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .accessibilityLabel("Dismiss")
         }
         .padding(14)
         .background(Color(hex: "#F8D7DA"))
@@ -456,15 +464,16 @@ public struct CreateRoutineView: View {
     private var routineNameSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("ROUTINE NAME")
-                .font(.system(size: 12, weight: .bold))
+                .scaledFont(size: 12, weight: .bold)
                 .foregroundStyle(Color(hex: "#625478"))
+                .accessibilityAddTraits(.isHeader)
             
             HStack {
                 TextField("e.g. Morning Glow", text: $observedViewModel.routineName, prompt: Text("e.g. Morning Glow").foregroundStyle(Color(hex: "#625478")))
                     .accessibilityIdentifier("routine-name")
                     .submitLabel(.done)
                     .onSubmit { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
-                    .font(.system(size: 16, weight: .medium))
+                    .scaledFont(size: 16, weight: .medium)
                     .foregroundStyle(Color(hex: "#1A1628"))
                     .onChange(of: viewModel.routineName) { _, newValue in
                         if !newValue.isEmpty && showErrorBanner {
@@ -477,7 +486,10 @@ public struct CreateRoutineView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 16))
                             .foregroundStyle(Color(hex: "#625478"))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Clear routine name")
                 }
             }
             .padding(.horizontal, 16)
@@ -486,13 +498,13 @@ public struct CreateRoutineView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(isNameInvalid ? Color(hex: "#D9534F") : Color(hex: "#DFD8F5"), lineWidth: isNameInvalid ? 1.5 : 1)
+                    .stroke(isNameInvalid ? Color(hex: "#B3302C") : Color(hex: "#DFD8F5"), lineWidth: isNameInvalid ? 1.5 : 1)
             )
             
             if isNameInvalid {
                 Text("Name is required")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color(hex: "#D9534F"))
+                    .scaledFont(size: 12, weight: .medium)
+                    .foregroundStyle(Color(hex: "#B3302C"))
                     .padding(.leading, 4)
             }
         }
@@ -502,7 +514,7 @@ public struct CreateRoutineView: View {
     private var periodSelectorSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("WHEN DO YOU USE THIS")
-                .font(.system(size: 12, weight: .bold))
+                .scaledFont(size: 12, weight: .bold)
                 .foregroundStyle(Color(hex: "#625478"))
             
             HStack(spacing: 12) {
@@ -529,7 +541,7 @@ public struct CreateRoutineView: View {
                 Image(systemName: icon)
                     .font(.system(size: 14))
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
             }
             .foregroundStyle(isSelected ? Color.white : Color(hex: "#1A1628"))
             .frame(maxWidth: .infinity)
@@ -553,11 +565,11 @@ public struct CreateRoutineView: View {
             
             VStack(alignment: .leading, spacing: 2) {
                 Text("Steps · 8 · max")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(Color(hex: "#6F4E37"))
                 
                 Text("Step limit reached — routines can have up to 8 steps.")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Color(hex: "#6F4E37").opacity(0.9))
             }
             
@@ -577,7 +589,7 @@ public struct CreateRoutineView: View {
     private func stepRow(step: RoutineStepItem) -> some View {
         HStack(spacing: 12) {
             Text("\(step.stepNumber)")
-                .font(.system(size: 14, weight: .bold))
+                .scaledFont(size: 14, weight: .bold)
                 .foregroundStyle(Color(hex: "#50578F"))
                 .frame(width: 28, height: 28)
                 .background(Color(hex: "#DFD8F5"))
@@ -585,11 +597,11 @@ public struct CreateRoutineView: View {
             
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text(step.subtitle)
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(Color(hex: "#625478"))
             }
             
@@ -599,8 +611,8 @@ public struct CreateRoutineView: View {
                 removeStep(step)
             }) {
                 Text("Remove")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(hex: "#D9534F"))
+                    .scaledFont(size: 13, weight: .medium)
+                    .foregroundStyle(Color(hex: "#B3302C"))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Color(hex: "#F8D7DA"))
@@ -626,14 +638,14 @@ public struct CreateRoutineView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Color(hex: "#50578F"))
                     Text("QUICK ADD SUGGESTIONS")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
                 
                 Spacer()
                 
                 Text("Tap to add")
-                    .font(.system(size: 11, weight: .medium))
+                    .scaledFont(size: 11, weight: .medium)
                     .foregroundStyle(Color(hex: "#625478").opacity(0.8))
             }
             
@@ -657,7 +669,7 @@ public struct CreateRoutineView: View {
                                 Image(systemName: isAlreadyAdded ? "checkmark" : "plus")
                                     .font(.system(size: 11, weight: .bold))
                                 Text(suggestion.title)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .scaledFont(size: 13, weight: .semibold)
                             }
                             .foregroundStyle(isAlreadyAdded ? Color(hex: "#2E5224") : Color(hex: "#50578F"))
                             .padding(.horizontal, 12)
@@ -686,25 +698,29 @@ public struct CreateRoutineView: View {
         VStack(spacing: 20) {
             HStack {
                 Text("Add custom step")
-                    .font(.system(size: 18, weight: .bold))
+                    .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(Color(hex: "#1A1628"))
-                
+                    .accessibilityAddTraits(.isHeader)
+
                 Spacer()
-                
+
                 Button(action: { showCustomStepSheet = false }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 22))
                         .foregroundStyle(Color(hex: "#625478"))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("Close")
             }
             
             VStack(alignment: .leading, spacing: 6) {
                 Text("STEP OR PRODUCT NAME")
-                    .font(.system(size: 12, weight: .bold))
+                    .scaledFont(size: 12, weight: .bold)
                     .foregroundStyle(Color(hex: "#625478"))
                 
                 TextField("e.g. Rosewater Mist", text: $observedViewModel.customStepTitle)
-                    .font(.system(size: 15))
+                    .scaledFont(size: 15)
                     .padding(14)
                     .background(Color.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -716,11 +732,11 @@ public struct CreateRoutineView: View {
             
             VStack(alignment: .leading, spacing: 6) {
                 Text("CATEGORY OR NOTE (OPTIONAL)")
-                    .font(.system(size: 12, weight: .bold))
+                    .scaledFont(size: 12, weight: .bold)
                     .foregroundStyle(Color(hex: "#625478"))
                 
                 TextField("e.g. Hydrating mist", text: $observedViewModel.customStepCategory)
-                    .font(.system(size: 15))
+                    .scaledFont(size: 15)
                     .padding(14)
                     .background(Color.white)
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -782,15 +798,16 @@ public struct CreateRoutineView: View {
                             .font(.system(size: 16))
                             .foregroundStyle(Color(hex: "#50578F"))
                     }
-                    
+                    .accessibilityHidden(true)
+
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Schedule")
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Color(hex: "#1A1628"))
                         
                         Text(RoutineRecord.scheduleRowSummary(frequency: frequency, reminderTime: reminderTime,
                                                               monthDay: observedViewModel.monthDay))
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(Color(hex: "#625478"))
                     }
                     
@@ -799,6 +816,7 @@ public struct CreateRoutineView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Color(hex: "#625478"))
+                        .accessibilityHidden(true)
                 }
                 .padding(14)
                 .background(Color.white)
@@ -807,7 +825,7 @@ public struct CreateRoutineView: View {
             .buttonStyle(.plain)
         }
     }
-    
+
     // MARK: - Save Button
     @discardableResult private func saveRoutine() -> Bool {
         hasAttemptedSave = true

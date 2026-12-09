@@ -125,7 +125,8 @@ struct CatalogIngredientStatusBadge: View {
     private func badge(_ icon: String, _ text: String, _ hex: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon).font(.system(size: 11))
-            Text(text).font(.system(size: 11, weight: .semibold))
+                .accessibilityHidden(true)
+            Text(text).scaledFont(size: 11, weight: .semibold)
         }
         .foregroundStyle(Color(hex: hex))
     }
@@ -150,13 +151,13 @@ struct CatalogProductCard: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(product.brand.uppercased())
-                                .font(.system(size: 10, weight: .bold))
+                                .scaledFont(size: 10, weight: .bold)
                                 .foregroundStyle(Color(hex: "#5F65A0"))
                                 .tracking(0.5)
                             Spacer()
                             if let spf = product.spf {
                                 Text("SPF \(spf)")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .scaledFont(size: 11, weight: .bold)
                                     .foregroundStyle(Color(hex: "#8A4F0F"))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
@@ -166,14 +167,14 @@ struct CatalogProductCard: View {
                         }
 
                         Text(product.name)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Color(hex: "#222538"))
                             .multilineTextAlignment(.leading)
-                            .lineLimit(2)
+                            .adaptiveLineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text(CatalogPresentation.typeLabel(for: product))
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(Color(hex: "#5F6380"))
 
                         HStack(spacing: 8) {
@@ -195,13 +196,15 @@ struct CatalogProductCard: View {
             Button(action: onAddToRoutine) {
                 HStack(spacing: 4) {
                     Image(systemName: "plus").font(.system(size: 11, weight: .bold))
-                    Text("Routine").font(.system(size: 12, weight: .semibold))
+                    Text("Routine").scaledFont(size: 12, weight: .semibold)
                 }
                 .foregroundStyle(Color(hex: "#3F4678"))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(Color(hex: "#DFD8F5").opacity(0.8))
                 .clipShape(Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(14)
@@ -247,13 +250,15 @@ struct CatalogCategoryChips: View {
     private func chip(_ title: String, isSelected: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: isSelected ? .bold : .medium))
+                .scaledFont(size: 13, weight: isSelected ? .bold : .medium)
                 .foregroundStyle(isSelected ? Color.white : Color(hex: "#50578F"))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(isSelected ? Color(hex: "#50578F") : Color.white)
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(Color(hex: "#DFD8F5"), lineWidth: isSelected ? 0 : 1))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -276,10 +281,11 @@ struct CatalogAddToRoutineSheet: View {
 
             VStack(spacing: 6) {
                 Text("Add to Routine")
-                    .font(.system(size: 20, weight: .bold))
+                    .scaledFont(size: 20, weight: .bold)
                     .foregroundStyle(Color(hex: "#222538"))
+                    .accessibilityAddTraits(.isHeader)
                 Text(product.name)
-                    .font(.system(size: 14, weight: .medium))
+                    .scaledFont(size: 14, weight: .medium)
                     .foregroundStyle(Color(hex: "#5F6380"))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -307,12 +313,13 @@ struct CatalogAddToRoutineSheet: View {
                 Image(systemName: icon)
                     .foregroundStyle(Color(hex: tint))
                     .frame(width: 28)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#222538"))
                     Text(detail)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(Color(hex: "#5F6380"))
                         .multilineTextAlignment(.leading)
                 }
@@ -320,6 +327,7 @@ struct CatalogAddToRoutineSheet: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color(hex: "#8E92BC"))
+                    .accessibilityHidden(true)
             }
             .padding(16)
             .background(Color.white)
@@ -339,7 +347,7 @@ struct CatalogRoutineToast: View {
 
     var body: some View {
         Text(message)
-            .font(.system(size: 14, weight: .semibold))
+            .scaledFont(size: 14, weight: .semibold)
             .foregroundStyle(Color.white)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)

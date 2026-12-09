@@ -78,6 +78,7 @@ public struct ProductArchHeroView: View {
                 .stroke(Constants.semanticLineHairline, lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.10), radius: 12, x: 0, y: 6)
+        .accessibilityHidden(true)
     }
     
     // Procedural Cosmetic Bottle View
@@ -129,9 +130,9 @@ public struct ProductArchHeroView: View {
                 // Cosmetic Label
                 VStack(spacing: 2) {
                     Text(product.brand.uppercased())
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                         .minimumScaleFactor(0.4)
-                        .font(.system(size: 6, weight: .bold))
+                        .scaledFont(size: 6, weight: .bold)
                         .tracking(0.8)
                         .foregroundStyle(Color(red: 0.26, green: 0.16, blue: 0.11))
                     
@@ -141,9 +142,9 @@ public struct ProductArchHeroView: View {
                             .frame(width: 28, height: 1.5)
                         
                         Text(product.category.rawValue)
-                            .lineLimit(1)
+                            .adaptiveLineLimit(1)
                             .minimumScaleFactor(0.5)
-                            .font(.system(size: 4, weight: .medium))
+                            .scaledFont(size: 4, weight: .medium)
                             .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                     }
                     

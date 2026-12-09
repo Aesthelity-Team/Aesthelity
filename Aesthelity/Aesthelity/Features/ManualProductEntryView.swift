@@ -49,7 +49,7 @@ struct ManualProductEntryView: View {
                     Section {
                         Text("These ingredients were read from your label photo. Check them against the label, fix anything the camera misread, and add the product name.")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             .accessibilityIdentifier("manual-from-scan-note")
                     }
                 }
@@ -88,11 +88,11 @@ struct ManualProductEntryView: View {
                 if !loadingNormalizer && normalizer == nil {
                     Section {
                         Text("On-device ingredient catalog could not be loaded. Matching still tries the backend first.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                 }
                 if let message = store.loadError {
-                    Section { Text(message).foregroundStyle(.red) }
+                    Section { Text(message).foregroundStyle(Color(hex: "#B3302C")) }
                 }
                 Section {
                     Button("Review ingredients", action: review)
@@ -111,7 +111,7 @@ struct ManualProductEntryView: View {
                             if let matchingNote {
                                 Text(matchingNote)
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                     .accessibilityIdentifier("manual-matching-note")
                             }
                         } header: {
@@ -124,7 +124,7 @@ struct ManualProductEntryView: View {
                     Section {
                         if let saveError {
                             Text(saveError)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color(hex: "#B3302C"))
                                 .accessibilityIdentifier("manual-save-error")
                         }
                         Button(isSaving ? "Saving…" : "Save product on this device") { save(product) }
@@ -174,7 +174,7 @@ struct ManualProductEntryView: View {
         ForEach(Array(errors.filter { $0.field == field }.enumerated()), id: \.offset) { _, error in
             Text(error.entryIndex.map { "Ingredient \($0 + 1) (\(error.input.trimmingCharacters(in: .whitespacesAndNewlines))): \(error.message)" } ?? error.message)
                 .font(.footnote)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color(hex: "#B3302C"))
                 .accessibilityIdentifier("manual-error-\(String(describing: field))")
         }
     }
@@ -324,22 +324,22 @@ struct ManualIngredientRows: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(ingredient.canonicalName ?? ingredient.originalText)
                 if ingredient.correction != nil {
-                    Text("Corrected from \(ingredient.originalText)").font(.footnote).foregroundStyle(.secondary)
+                    Text("Corrected from \(ingredient.originalText)").font(.footnote).foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
                 if ingredient.analysisKnowledge == "limited" {
-                    Text("Analysis knowledge is limited.").font(.footnote).foregroundStyle(.secondary)
+                    Text("Analysis knowledge is limited.").font(.footnote).foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
                 if let reason = ingredient.exclusionReason {
-                    Text("Excluded packaging text: \(reason)").font(.footnote).foregroundStyle(.secondary)
+                    Text("Excluded packaging text: \(reason)").font(.footnote).foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
                 Text(statusLabel(for: ingredient))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     .accessibilityIdentifier("manual-status-\(index)")
                 if let warning = ingredient.warning {
                     Text(warning.message)
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .accessibilityIdentifier("manual-warning-\(index)")
                 }
             }

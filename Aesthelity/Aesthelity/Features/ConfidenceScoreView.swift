@@ -85,20 +85,24 @@ public struct ConfidenceScoreView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
+                        .accessibilityHidden(true)
                     Text("Back")
                         .font(AppTheme.Typography.bodyMedium)
                 }
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("Back")
             .accessibilityLabel("Back")
-            
+
             Spacer()
-            
+
             Text("Confidence Score")
                 .font(AppTheme.Typography.headline17)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
+                .accessibilityAddTraits(.isHeader)
             
             Spacer()
             
@@ -281,6 +285,7 @@ public struct ConfidenceScoreView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(AppTheme.Semantic.inkAccent)
                 .frame(width: 22, height: 22)
+                .accessibilityHidden(true)
             
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -303,6 +308,7 @@ public struct ConfidenceScoreView: View {
                 .font(.system(size: 14))
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .padding(.top, 1)
+                .accessibilityHidden(true)
             
             Text("Aesthelity confidence scores reflect known ingredient compatibility and layering principles. Individual skin sensitivities may vary.")
                 .font(AppTheme.Typography.tiny11)

@@ -87,7 +87,7 @@ struct BarcodeScanView: View {
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("barcode.result")
-            Text(message).foregroundStyle(.secondary)
+            Text(message).foregroundStyle(AppTheme.Semantic.inkSecondary)
         }
     }
 
@@ -99,7 +99,7 @@ struct BarcodeScanView: View {
                 .font(.title2.bold())
                 .accessibilityIdentifier("barcode.productName")
             Text(product.brand)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppTheme.Semantic.inkSecondary)
 
             switch product.ingredientListStatus {
             case .complete:

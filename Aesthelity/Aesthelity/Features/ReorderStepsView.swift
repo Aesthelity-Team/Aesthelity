@@ -57,16 +57,19 @@ public struct ReorderStepsView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 16, weight: .semibold))
+                            .accessibilityHidden(true)
                         Text("Edit")
-                            .font(.system(size: 15, weight: .medium))
+                            .scaledFont(size: 15, weight: .medium)
                     }
                     .foregroundStyle(Color(hex: "#6F4E37"))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 
                 Spacer()
                 
                 Text("Reorder steps")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Spacer()
@@ -74,7 +77,7 @@ public struct ReorderStepsView: View {
                 Button("Cancel") {
                     onBack()
                 }
-                .font(.system(size: 15, weight: .medium))
+                .scaledFont(size: 15, weight: .medium)
                 .foregroundStyle(Color(hex: "#625478"))
             }
             .padding(.horizontal, 20)
@@ -84,8 +87,9 @@ public struct ReorderStepsView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 18) {
                     Text("REORDER STEPS")
-                        .font(.system(size: 12, weight: .bold))
+                        .scaledFont(size: 12, weight: .bold)
                         .foregroundStyle(Color(hex: "#625478"))
+                        .accessibilityAddTraits(.isHeader)
                     
                     VStack(spacing: 12) {
                         ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
@@ -120,15 +124,16 @@ public struct ReorderStepsView: View {
                 .font(.system(size: 18))
                 .foregroundStyle(Color(hex: "#625478"))
                 .frame(width: 24)
+                .accessibilityHidden(true)
             
             // Step title and position
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 Text("Position \(index + 1) of \(steps.count)")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(Color(hex: "#625478"))
             }
             
@@ -144,10 +149,13 @@ public struct ReorderStepsView: View {
                     .frame(width: 32, height: 32)
                     .background(Color(hex: "#F7F3ED"))
                     .clipShape(Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(index == 0)
             .buttonStyle(.plain)
-            
+            .accessibilityLabel("Move \(step.title) up")
+
             // Move Down chevron
             Button(action: {
                 moveStep(from: index, to: index + 1)
@@ -158,9 +166,12 @@ public struct ReorderStepsView: View {
                     .frame(width: 32, height: 32)
                     .background(Color(hex: "#F7F3ED"))
                     .clipShape(Circle())
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .disabled(index >= steps.count - 1)
             .buttonStyle(.plain)
+            .accessibilityLabel("Move \(step.title) down")
         }
         .padding(14)
         .background(Color.white)
@@ -203,8 +214,9 @@ public struct OrderUpdatedView: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 15))
                     .foregroundStyle(Color(hex: "#2E5224"))
+                    .accessibilityHidden(true)
                 Text("Steps reordered")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(Color(hex: "#2E5224"))
                 Spacer()
             }
@@ -231,14 +243,16 @@ public struct OrderUpdatedView: View {
                         .font(.system(size: 44))
                         .foregroundStyle(Color.white)
                 }
-                
+                .accessibilityHidden(true)
+
                 VStack(spacing: 8) {
                     Text("Order updated")
-                        .font(.system(size: 22, weight: .bold))
+                        .scaledFont(size: 22, weight: .bold)
                         .foregroundStyle(Color(hex: "#1A1628"))
+                        .accessibilityAddTraits(.isHeader)
                     
                     Text("\(routineName) steps are in your new order.")
-                        .font(.system(size: 15))
+                        .scaledFont(size: 15)
                         .foregroundStyle(Color(hex: "#625478"))
                         .multilineTextAlignment(.center)
                 }

@@ -13,8 +13,11 @@ import SwiftUI
 /// - ON state: Periwinkle background (#7C83BC) with smooth white thumb
 /// - OFF state: Soft lavender background (#DFD8F5) with smooth white thumb
 public struct AesthelityPillToggleStyle: ToggleStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+
     public init() {}
-    
+
     public func makeBody(configuration: Configuration) -> some View {
         Button(action: {
             configuration.isOn.toggle()
@@ -27,16 +30,22 @@ public struct AesthelityPillToggleStyle: ToggleStyle {
                             : Color(red: 0.88, green: 0.86, blue: 0.95)
                     )
                     .frame(width: 52, height: 30)
-                
+
                 Circle()
                     .fill(Color.white)
                     .frame(width: 24, height: 24)
                     .padding(.horizontal, 3)
                     .shadow(color: Color.black.opacity(0.12), radius: 2, x: 0, y: 1)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.6)
         }
         .buttonStyle(.plain)
-        .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isOn)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel { _ in configuration.label }
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .animation(reduceMotionAnimation(.spring(response: 0.25, dampingFraction: 0.7), reduceMotion: reduceMotion), value: configuration.isOn)
     }
 }
 
@@ -74,6 +83,49 @@ enum PrivacyInformation {
     ]
 }
 
+// MARK: - Accessibility information
+
+/// Plain-language description of the accessibility support built into Aesthelity.
+/// Kept as data so a test can check that every supported feature is explained.
+enum AccessibilitySupportInfo {
+    struct Topic: Equatable {
+        /// Stable identifier used for accessibility identifiers in the Settings row.
+        let id: String
+        let title: String
+        let body: String
+        /// Whether this row is a real in-app switch, or always-on compliance work
+        /// that's shown as a locked toggle because there's no reduced mode to fall back to.
+        let isUserConfigurable: Bool
+    }
+
+    static let topics: [Topic] = [
+        Topic(
+            id: "voiceOver",
+            title: "VoiceOver",
+            body: "Buttons, tabs and controls have clear spoken labels, and purely decorative icons are hidden from VoiceOver. Always on — there's no reduced version of this to switch to.",
+            isUserConfigurable: false
+        ),
+        Topic(
+            id: "reduceMotion",
+            title: "Reduce Motion",
+            body: "Skip animations in Aesthelity. This is also turned on automatically when Reduce Motion is on system-wide.",
+            isUserConfigurable: true
+        ),
+        Topic(
+            id: "colorContrast",
+            title: "Color contrast",
+            body: "Text and icons are checked against WCAG 2.1 AA contrast guidelines so they stay readable against their backgrounds. Always on.",
+            isUserConfigurable: false
+        ),
+        Topic(
+            id: "touchTargets",
+            title: "Touch targets",
+            body: "Buttons and other controls keep at least a 44×44pt tap area, even when the icon itself is smaller. Always on.",
+            isUserConfigurable: false
+        )
+    ]
+}
+
 // MARK: - Main SettingsView
 
 /// Dedicated Settings screen for Aesthelity managing skin profile details, notification preferences, and privacy controls.
@@ -99,6 +151,7 @@ public struct SettingsView: View {
     @State private var quietHoursStart: Int = NotificationPreferences.defaultQuietHoursStart
     @State private var quietHoursEnd: Int = NotificationPreferences.defaultQuietHoursEnd
     @State private var showingSignOutAlert: Bool = false
+    @AppStorage(prefersReducedMotionDefaultsKey) private var prefersReducedMotion = false
     @EnvironmentObject private var profileStore: SkinProfileStore
     @EnvironmentObject private var productStore: ManualProductStore
     @State private var showingErasePhoneAlert = false
@@ -168,7 +221,11 @@ public struct SettingsView: View {
                     // Section 2: Notifications
                     notificationsSection
                         .padding(.bottom, 24)
-                    
+
+                    // Section 2.5: Accessibility
+                    accessibilitySection
+                        .padding(.bottom, 24)
+
                     // Section 3: Privacy & Data
                     privacySection
                         .padding(.bottom, 24)
@@ -182,13 +239,16 @@ public struct SettingsView: View {
                         .padding(.bottom, showsTabBar ? 24 : 36)
                 }
                 .padding(.horizontal, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Exactly the screen width, so no row can make the page pan sideways.
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             
             // Bottom Tab Bar (if displayed standalone)
             if showsTabBar {
                 settingsTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -262,10 +322,13 @@ public struct SettingsView: View {
             HStack(spacing: 4) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text("Profile")
-                    .font(.system(size: 16, weight: .medium))
+                    .scaledFont(size: 16, weight: .medium)
             }
             .foregroundStyle(Constants.semanticInkBrand)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -273,27 +336,28 @@ public struct SettingsView: View {
     // MARK: - 2. Title Section
     private var titleSection: some View {
         Text("Settings")
-            .font(.system(size: 34, weight: .bold))
+            .scaledFont(size: 34, weight: .bold)
             .foregroundStyle(Constants.semanticInkBrand)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
     
     // MARK: - 3. Skin Profile Section
     private var skinProfileSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Skin Profile")
-                .font(.system(size: 18, weight: .semibold))
+                .scaledFont(size: 18, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkBrand)
             
             VStack(alignment: .leading, spacing: 12) {
                 // Skin Type Row
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Skin Type")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                     
                     Text(skinType)
-                        .font(.system(size: 15, weight: .regular))
+                        .scaledFont(size: 15, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
                 
@@ -305,11 +369,11 @@ public struct SettingsView: View {
                 // Concerns Row
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Concerns")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                     
                     Text(concerns)
-                        .font(.system(size: 15, weight: .regular))
+                        .scaledFont(size: 15, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
             }
@@ -326,14 +390,14 @@ public struct SettingsView: View {
             HStack(spacing: 16) {
                 if let onEditSkinProfile {
                     Button("Edit skin profile", action: onEditSkinProfile)
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("settings.editSkinProfile")
                 }
                 Spacer()
                 Button("Clear skin profile", role: .destructive) { showingClearProfileAlert = true }
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color(hex: "#DC3545"))
                     .frame(minHeight: 44)
                     .disabled(profileStore.profile == .skipped)
@@ -361,24 +425,132 @@ public struct SettingsView: View {
         ))
     }
     
+    // MARK: - 4.5. Accessibility Section
+    private var accessibilitySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Accessibility")
+                .scaledFont(size: 18, weight: .semibold)
+                .foregroundStyle(Constants.semanticInkBrand)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text("What Aesthelity supports")
+                    .scaledFont(size: 14, weight: .semibold)
+                    .foregroundStyle(Constants.semanticInkBrand)
+                    .padding(.bottom, 12)
+                ForEach(Array(AccessibilitySupportInfo.topics.enumerated()), id: \.element.id) { index, topic in
+                    accessibilityToggleRow(topic)
+                    if index < AccessibilitySupportInfo.topics.count - 1 {
+                        Rectangle()
+                            .fill(cardBorderColor.opacity(0.4))
+                            .frame(height: 1)
+                            .padding(.vertical, 12)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Constants.semanticSurfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(cardBorderColor, lineWidth: 1.2)
+            )
+            .accessibilityIdentifier("settings.accessibilityInfo")
+
+            Button(action: openSystemSettings) {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Open Settings")
+                            .scaledFont(size: 15, weight: .semibold)
+                            .foregroundStyle(Constants.semanticInkBrand)
+                        Text("Then go to Accessibility to adjust VoiceOver, text size and Reduce Motion.")
+                            .scaledFont(size: 13, weight: .regular)
+                            .foregroundStyle(Constants.semanticInkAccent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Constants.semanticLineHairline)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(Constants.semanticSurfaceRaised)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(cardBorderColor, lineWidth: 1.2)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.openSystemSettings")
+        }
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    /// One row per supported accessibility feature. Reduce Motion is a real switch;
+    /// the rest are shown locked on since they're always-on compliance work, not an
+    /// optional mode a person would turn off.
+    private func accessibilityToggleRow(_ topic: AccessibilitySupportInfo.Topic) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(topic.title)
+                    .scaledFont(size: 14, weight: .semibold)
+                    .foregroundStyle(Constants.semanticInkBrand)
+                Text(topic.body)
+                    .scaledFont(size: 13, weight: .regular)
+                    .foregroundStyle(Constants.semanticInkAccent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 12)
+
+            if topic.isUserConfigurable {
+                Toggle(topic.title, isOn: $prefersReducedMotion)
+                    .labelsHidden()
+                    .toggleStyle(AesthelityPillToggleStyle())
+                    .accessibilityIdentifier("settings.accessibility.\(topic.id)")
+            } else {
+                Toggle(topic.title, isOn: .constant(true))
+                    .labelsHidden()
+                    .toggleStyle(AesthelityPillToggleStyle())
+                    .disabled(true)
+                    .accessibilityIdentifier("settings.accessibility.\(topic.id)")
+                    .accessibilityHint("Always on in Aesthelity")
+            }
+        }
+    }
+
     // MARK: - 5. Privacy & Data Section
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Privacy & Data")
-                .font(.system(size: 18, weight: .semibold))
+                .scaledFont(size: 18, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkBrand)
             
             VStack(alignment: .leading, spacing: 12) {
                 Text("How your data is used")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkBrand)
                 ForEach(PrivacyInformation.topics, id: \.title) { topic in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(topic.title)
-                            .font(.system(size: 14, weight: .semibold))
+                            .scaledFont(size: 14, weight: .semibold)
                             .foregroundStyle(Constants.semanticInkBrand)
                         Text(topic.body)
-                            .font(.system(size: 13, weight: .regular))
+                            .scaledFont(size: 13, weight: .regular)
                             .foregroundStyle(Constants.semanticInkAccent)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -399,11 +571,11 @@ public struct SettingsView: View {
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Erase data on this phone")
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Color(hex: "#DC3545"))
 
                         Text("Remove your profile, routines, products, analyses and journal entries from this phone without signing out")
-                            .font(.system(size: 13, weight: .regular))
+                            .scaledFont(size: 13, weight: .regular)
                             .foregroundStyle(Constants.semanticInkAccent)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -449,19 +621,19 @@ public struct SettingsView: View {
     private var accountSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Cloud Sync & Account")
-                .font(.system(size: 18, weight: .semibold))
+                .scaledFont(size: 18, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkBrand)
             
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(authService.isAuthenticated && !authService.isAnonymous ? (authService.userEmail ?? "Signed in") : "Using this device")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                     
                     Text(CloudSyncConfiguration.isEnabled
                          ? "Cloud sync is enabled"
                          : "Automatic cloud sync is off. Use account storage in Profile or My Routines to transfer a copy when a secure backend is configured.")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -492,11 +664,11 @@ public struct SettingsView: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(deletingAccountCopy ? "Deleting account copy…" : "Delete my account copy")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#DC3545"))
 
                     Text("Remove everything saved to your account. This phone keeps its copy.")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -549,8 +721,9 @@ public struct SettingsView: View {
                 Spacer()
                 Image(systemName: "rectangle.portrait.and.arrow.right")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text("Sign Out")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                 Spacer()
             }
             .foregroundStyle(Color(hex: "#DC3545"))
@@ -591,9 +764,10 @@ public struct SettingsView: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Constants.semanticInkPrimary)
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Constants.semanticInkBrand)
                     }
                     .frame(maxWidth: .infinity)
@@ -634,18 +808,21 @@ public struct SettingsView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(selectedTab == tabIndex ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                     .frame(width: 24, height: 24)
-                
+                    .accessibilityHidden(true)
+
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(selectedTab == tabIndex ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                
+
                 if selectedTab == tabIndex {
                     Capsule()
                         .fill(Constants.semanticInkAccent)
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 } else {
                     Color.clear
                         .frame(width: 16, height: 4)
+                        .accessibilityHidden(true)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -654,6 +831,7 @@ public struct SettingsView: View {
             .padding(.bottom, 8)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selectedTab == tabIndex ? .isSelected : [])
     }
 }
 
@@ -662,6 +840,7 @@ public struct SettingsView: View {
 /// Every reminder and alert switch in one place. Shown inside Settings, and in a sheet
 /// opened from the bottom of each routine editor.
 struct NotificationSettingsSection: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var preferences: NotificationPreferences
     @ObservedObject private var routineStore = RoutineStore.shared
     @State private var routineBeingEdited: RoutineRecord?
@@ -672,7 +851,7 @@ struct NotificationSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Notifications")
-                .font(.system(size: 18, weight: .semibold))
+                .scaledFont(size: 18, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkBrand)
             
             VStack(spacing: 10) {
@@ -732,11 +911,11 @@ struct NotificationSettingsSection: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                     
                     Text(isOn.wrappedValue ? "Choose which routines remind you" : "No \(period == .am ? "morning" : "evening") routine will remind you")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
                 
@@ -750,7 +929,7 @@ struct NotificationSettingsSection: View {
             if isOn.wrappedValue {
                 if routines.isEmpty {
                     Text("You don't have any \(period == .am ? "morning" : "evening") routines yet.")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                 } else {
                     ForEach(routines) { routine in
@@ -771,7 +950,7 @@ struct NotificationSettingsSection: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(cardBorderColor, lineWidth: 1.2)
         )
-        .animation(.easeInOut(duration: 0.2), value: isOn.wrappedValue)
+        .animation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion), value: isOn.wrappedValue)
     }
     
     private func routineReminderRow(_ routine: RoutineRecord) -> some View {
@@ -779,11 +958,11 @@ struct NotificationSettingsSection: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(routine.name)
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                     
                     Text(reminderSummary(routine))
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
                 
@@ -792,6 +971,7 @@ struct NotificationSettingsSection: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticInkAccent)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
@@ -804,22 +984,22 @@ struct NotificationSettingsSection: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Quiet Hours")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkBrand)
 
                 Text("Routines with quiet hours on won't remind you during this time. A reminder that falls inside moves to just before it starts or to when it ends.")
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Constants.semanticInkAccent)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             DatePicker("From", selection: timeOfDay($preferences.quietHoursStart), displayedComponents: .hourAndMinute)
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkBrand)
                 .accessibilityIdentifier("settings.quietHours.start")
 
             DatePicker("To", selection: timeOfDay($preferences.quietHoursEnd), displayedComponents: .hourAndMinute)
-                .font(.system(size: 14, weight: .semibold))
+                .scaledFont(size: 14, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkBrand)
                 .accessibilityIdentifier("settings.quietHours.end")
         }
@@ -857,18 +1037,18 @@ struct NotificationSettingsSection: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkBrand)
 
                 Text(subtitle)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Constants.semanticInkAccent)
             }
 
             Spacer()
 
             Text("Coming soon")
-                .font(.system(size: 12, weight: .semibold))
+                .scaledFont(size: 12, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkAccent)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -896,17 +1076,17 @@ struct NotificationSettingsSection: View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkBrand)
                 
                 Text(subtitle)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Constants.semanticInkAccent)
             }
             
             Spacer()
             
-            Toggle("", isOn: isOn)
+            Toggle(title, isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(AesthelityPillToggleStyle())
         }
@@ -934,7 +1114,7 @@ struct NotificationSettingsSheet: View {
                 Spacer()
                 Button(action: { dismiss() }) {
                     Text("Done")
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(size: 16, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkBrand)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
@@ -949,7 +1129,9 @@ struct NotificationSettingsSheet: View {
                 NotificationSettingsSection(preferences: $preferences)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 16)
+                    .containerRelativeFrame(.horizontal)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
         .background(Constants.semanticSurfaceBase)
         .onChange(of: preferences) { _, newValue in

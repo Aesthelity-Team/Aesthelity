@@ -338,7 +338,7 @@ public struct AestheticScannerViewfinder: View {
                                 .fill(Color(red: 0.42, green: 0.69, blue: 0.38))
                                 .frame(width: 6, height: 6)
                             Text(statusHintText)
-                                .font(.system(size: 11, weight: .semibold))
+                                .scaledFont(size: 11, weight: .semibold)
                                 .foregroundStyle(Color.white)
                         }
                         .padding(.horizontal, 12)
@@ -400,7 +400,7 @@ public struct AestheticScannerViewfinder: View {
                                 .shadow(color: Color(red: 0.42, green: 0.69, blue: 0.38).opacity(0.6), radius: 3)
                             
                             Text(statusBadgeTitle)
-                                .font(.system(size: 11, weight: .medium))
+                                .scaledFont(size: 11, weight: .medium)
                                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                         }
                         .padding(.horizontal, 10)
@@ -409,7 +409,7 @@ public struct AestheticScannerViewfinder: View {
                         .clipShape(Capsule())
                         
                         Text(statusHintText)
-                            .font(.system(size: 11, weight: .regular))
+                            .scaledFont(size: 11, weight: .regular)
                             .foregroundStyle(Color(red: 0.55, green: 0.50, blue: 0.65))
                     }
                 }
@@ -504,7 +504,7 @@ public struct AestheticScannerViewfinder: View {
                             Image(systemName: scanMode.iconName)
                                 .font(.system(size: 11, weight: .semibold))
                             Text(scanMode.rawValue)
-                                .font(.system(size: 10, weight: .semibold))
+                                .scaledFont(size: 10, weight: .semibold)
                         }
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                         .padding(.horizontal, 8)
@@ -584,7 +584,7 @@ public struct ScanProTipCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(tips[currentTipIndex].title)
-                            .font(.system(size: 14, weight: .bold))
+                            .scaledFont(size: 14, weight: .bold)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         
                         Spacer()
@@ -599,7 +599,7 @@ public struct ScanProTipCard: View {
                     }
                     
                     Text(tips[currentTipIndex].body)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                         .lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -655,14 +655,14 @@ public struct RecentScanRowCard: View {
                 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.productName)
-                        .font(.system(size: 14, weight: .bold))
+                        .scaledFont(size: 14, weight: .bold)
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                     
                     Text("\(item.brand) · \(item.timeAgo)")
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                 }
                 
                 Spacer()
@@ -671,7 +671,7 @@ public struct RecentScanRowCard: View {
                     Image(systemName: "circle.dashed")
                         .font(.system(size: 11, weight: .bold))
                     Text(item.safetyText)
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                 }
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 .padding(.horizontal, 9)
@@ -761,12 +761,12 @@ public struct ScanResultSheet: View {
                         
                         VStack(alignment: .leading, spacing: 3) {
                             Text(scannedBrand.uppercased())
-                                .font(.system(size: 11, weight: .bold))
+                                .scaledFont(size: 11, weight: .bold)
                                 .tracking(0.5)
                                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                             
                             Text(scannedTitle)
-                                .font(.system(size: 18, weight: .bold))
+                                .scaledFont(size: 18, weight: .bold)
                                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         }
                         
@@ -783,12 +783,12 @@ public struct ScanResultSheet: View {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("UI PREVIEW")
-                                .font(.system(size: 11, weight: .bold))
+                                .scaledFont(size: 11, weight: .bold)
                                 .tracking(0.5)
                                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                             
                             Text("Not analyzed")
-                                .font(.system(size: 15, weight: .semibold))
+                                .scaledFont(size: 15, weight: .semibold)
                                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         }
                         
@@ -800,7 +800,7 @@ public struct ScanResultSheet: View {
                                 .font(.system(size: 16))
                                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                             Text(routineSummary)
-                                .font(.system(size: 13))
+                                .scaledFont(size: 13)
                                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         }
                     }
@@ -816,18 +816,18 @@ public struct ScanResultSheet: View {
                     
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Detected Active Ingredients (\(actives.count))")
-                            .font(.system(size: 16, weight: .semibold))
+                            .scaledFont(size: 16, weight: .semibold)
                             .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         
                         ForEach(actives) { active in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(active.name)
-                                        .font(.system(size: 15, weight: .bold))
+                                        .scaledFont(size: 15, weight: .bold)
                                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                                     
                                     Text(active.concentration)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .scaledFont(size: 12, weight: .semibold)
                                         .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
@@ -840,7 +840,7 @@ public struct ScanResultSheet: View {
                                         Image(systemName: "circle.dashed")
                                             .font(.system(size: 11))
                                         Text("Sample")
-                                            .font(.system(size: 11, weight: .semibold))
+                                            .scaledFont(size: 11, weight: .semibold)
                                     }
                                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                                     .padding(.horizontal, 8)
@@ -850,11 +850,11 @@ public struct ScanResultSheet: View {
                                 }
                                 
                                 Text(active.role)
-                                    .font(.system(size: 12, weight: .medium))
+                                    .scaledFont(size: 12, weight: .medium)
                                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                                 
                                 Text(active.compatibilityNote)
-                                    .font(.system(size: 12))
+                                    .scaledFont(size: 12)
                                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16).opacity(0.8))
                             }
                             .padding(14)
@@ -873,7 +873,7 @@ public struct ScanResultSheet: View {
                                 Image(systemName: "plus.circle")
                                     .font(.system(size: 16, weight: .semibold))
                                 Text(Self.routinePreviewTitle)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .scaledFont(size: 15, weight: .semibold)
                             }
                             .foregroundStyle(Color.white)
                             .frame(maxWidth: .infinity)
@@ -890,7 +890,7 @@ public struct ScanResultSheet: View {
                                 Image(systemName: "bookmark")
                                     .font(.system(size: 16, weight: .semibold))
                                 Text(Self.libraryPreviewTitle)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .scaledFont(size: 15, weight: .semibold)
                             }
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                             .frame(maxWidth: .infinity)
@@ -918,7 +918,7 @@ public struct ScanResultSheet: View {
                     Button("Done") {
                         onDismiss()
                     }
-                    .font(.system(size: 16, weight: .semibold))
+                    .scaledFont(size: 16, weight: .semibold)
                     .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 }
             }
@@ -1080,6 +1080,7 @@ public struct ScanView: View {
             // Standalone Bottom Tab Bar if requested
             if showsTabBar {
                 scanTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1199,25 +1200,25 @@ public struct ScanView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .center) {
                 Text("Scan")
-                    .font(.system(size: 28, weight: .bold))
+                    .scaledFont(size: 28, weight: .bold)
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
-                    .lineLimit(1)
+                    .adaptiveLineLimit(1)
                 
                 Spacer()
                 
                 Text("Aesthelity")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
-                    .lineLimit(1)
+                    .adaptiveLineLimit(1)
             }
             
             Text("Ingredient label capture")
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .padding(.top, 2)
             
             Text("Photograph an ingredient list or upload a label photo to extract text on your device.")
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1237,7 +1238,7 @@ public struct ScanView: View {
                         Image(systemName: mode.iconName)
                             .font(.system(size: 13, weight: .medium))
                         Text(mode.rawValue)
-                            .font(.system(size: 13, weight: .medium))
+                            .scaledFont(size: 13, weight: .medium)
                     }
                     .foregroundStyle(scanMode == mode ? Color(red: 0.97, green: 0.95, blue: 0.93) : Color(red: 0.38, green: 0.33, blue: 0.47))
                     .frame(maxWidth: .infinity)
@@ -1315,7 +1316,7 @@ public struct ScanView: View {
                     Image(systemName: cameraController.permissionStatus == .denied ? "gearshape" : "camera.viewfinder")
                         .font(.system(size: 18, weight: .semibold))
                     Text(primaryScanButtonTitle)
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(size: 16, weight: .semibold)
                 }
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
@@ -1353,7 +1354,7 @@ public struct ScanView: View {
                     Image(systemName: "photo.on.rectangle.angled")
                         .font(.system(size: 17, weight: .medium))
                     Text("Upload Image")
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(size: 16, weight: .semibold)
                 }
                 .foregroundStyle(Color.white)
                 .frame(maxWidth: .infinity)
@@ -1391,7 +1392,7 @@ public struct ScanView: View {
                 Text(scanMode.usesBarcodeRecognition
                      ? (isRestricted ? "Camera access is restricted." : "Camera access is denied.")
                      : (scanError.errorDescription ?? "Camera access unavailable."))
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             }
 
@@ -1400,7 +1401,7 @@ public struct ScanView: View {
                     ? "Barcode scanning is unavailable while camera access is restricted."
                     : "Enable Camera access in Settings to scan a product barcode.")
                  : scanError.nextStepDescription)
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 .lineSpacing(2)
 
@@ -1408,7 +1409,7 @@ public struct ScanView: View {
                 Button("Open Settings") {
                     openAppSettings()
                 }
-                .font(.system(size: 13, weight: .semibold))
+                .scaledFont(size: 13, weight: .semibold)
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 .accessibilityIdentifier("scan.openSettingsButton")
             }
@@ -1430,7 +1431,7 @@ public struct ScanView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
             Text(message)
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 .lineSpacing(2)
         }
@@ -1576,30 +1577,30 @@ public struct ScanView: View {
     private func barcodeProductMatchCard(_ product: DemoProduct) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Product found")
-                .font(.system(size: 14, weight: .bold))
+                .scaledFont(size: 14, weight: .bold)
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .accessibilityIdentifier("barcode.productMatch")
             Text(product.name)
-                .font(.system(size: 17, weight: .semibold))
+                .scaledFont(size: 17, weight: .semibold)
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .accessibilityIdentifier("barcode.productName")
             Text(product.brand)
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             if product.ingredientListStatus == .complete {
                 Text("The catalog has a complete ingredient list. Compare it with your package.")
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             } else {
                 Text("Ingredient coverage is incomplete. Switch to Ingredients mode to scan the package label.")
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
             }
             Button {
                 selectedProductDetail = ProductDatabase.shared.detail(forDemoProduct: product)
             } label: {
                 Text("View product")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Color.white)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(Color(red: 0.50, green: 0.51, blue: 0.73))
@@ -1734,7 +1735,7 @@ public struct ScanView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         
                         Capsule()
@@ -1775,7 +1776,7 @@ public struct ScanView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                 
                 if isSelected {
@@ -1814,11 +1815,11 @@ private struct ScanExtractingView: View {
 
             VStack(spacing: 6) {
                 Text("Reading Ingredient Label...")
-                    .font(.system(size: 22, weight: .bold))
+                    .scaledFont(size: 22, weight: .bold)
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
 
                 Text("Running on-device text recognition with Apple Vision.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                     .multilineTextAlignment(.center)
             }
@@ -1857,7 +1858,7 @@ private struct ScanExtractedResultView: View {
                             Image(systemName: "chevron.left")
                                 .font(.system(size: 15, weight: .semibold))
                             Text("Scanner")
-                                .font(.system(size: 15, weight: .medium))
+                                .scaledFont(size: 15, weight: .medium)
                         }
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                     }
@@ -1866,28 +1867,28 @@ private struct ScanExtractedResultView: View {
                     Spacer()
 
                     Text("Aesthelity")
-                        .font(.system(size: 16, weight: .semibold))
+                        .scaledFont(size: 16, weight: .semibold)
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Label Text Extracted")
-                        .font(.system(size: 26, weight: .bold))
+                        .scaledFont(size: 26, weight: .bold)
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
 
                     Text("Captured via \(sourceLabel) · \(output.recognizedLines.count) line\(output.recognizedLines.count == 1 ? "" : "s") · \(output.parsedIngredientCandidates.count) ingredient candidate\(output.parsedIngredientCandidates.count == 1 ? "" : "s")")
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("INGREDIENT CANDIDATES (\(output.parsedIngredientCandidates.count))")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
 
                     Text(output.parsedIngredientCandidates.joined(separator: ", "))
-                        .font(.system(size: 14, weight: .regular))
+                        .scaledFont(size: 14, weight: .regular)
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1903,12 +1904,12 @@ private struct ScanExtractedResultView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Text("FULL OCR TEXT (FOR REVIEW)")
-                        .font(.system(size: 11, weight: .bold))
+                        .scaledFont(size: 11, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
 
                     Text(output.rawText)
-                        .font(.system(size: 14, weight: .regular))
+                        .scaledFont(size: 14, weight: .regular)
                         .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1923,7 +1924,7 @@ private struct ScanExtractedResultView: View {
                 )
 
                 Text("Next, review the ingredients to match them to our catalog and save the product. Nothing is matched or saved until you do.")
-                    .font(.system(size: 12, weight: .regular))
+                    .scaledFont(size: 12, weight: .regular)
                     .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
 
                 VStack(spacing: 12) {

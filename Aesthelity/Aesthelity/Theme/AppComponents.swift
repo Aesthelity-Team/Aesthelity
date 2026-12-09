@@ -70,6 +70,7 @@ public struct AppBadge: View {
             if let icon = icon {
                 Image(systemName: icon)
                     .font(.system(size: 11, weight: .semibold))
+                    .accessibilityHidden(true)
             }
             Text(text)
                 .font(AppTheme.Typography.captionBold)
@@ -79,6 +80,7 @@ public struct AppBadge: View {
         .padding(.vertical, 5)
         .background(style.backgroundColor)
         .clipShape(Capsule())
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -177,26 +179,31 @@ public struct RoutineStepCard: View {
                             .foregroundStyle(AppTheme.Colors.primaryText)
                     }
                 }
-                
+                .accessibilityHidden(true)
+
                 // Content
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(AppTheme.Typography.headline)
                         .foregroundStyle(AppTheme.Colors.primaryText)
-                    
+
                     Text(productType)
                         .font(AppTheme.Typography.subheadline)
                         .foregroundStyle(AppTheme.Colors.secondaryText)
                 }
-                
+
                 Spacer()
-                
+
                 // Toggle Button
                 Button(action: onToggle) {
                     Image(systemName: isCompleted ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 24))
                         .foregroundStyle(isCompleted ? AppTheme.Colors.accent : AppTheme.Colors.secondaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel("\(title) step")
+                .accessibilityValue(isCompleted ? "Completed" : "Not completed")
             }
         }
     }
@@ -291,6 +298,7 @@ public struct AnalysisFindingCard: View {
                         Image(systemName: "info.circle")
                             .font(.system(size: 12, weight: .semibold))
                             .padding(.top, 2)
+                            .accessibilityHidden(true)
                         Text(note)
                             .font(AppTheme.Typography.caption)
                     }
@@ -351,16 +359,16 @@ public struct ConfidenceCard: View {
             // Left Column: Title, Percentage Score, and Subtitle
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .tracking(0.5)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 
                 Text("\(score)%")
-                    .font(.system(size: 28, weight: .bold))
+                    .scaledFont(size: 28, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 
                 Text(subtitle)
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
             .frame(maxWidth: 160, alignment: .leading)
@@ -370,14 +378,14 @@ public struct ConfidenceCard: View {
             // Right Column: AM / PM Step Count Badges
             VStack(spacing: 8) {
                 Text(amBadgeText ?? "AM: \(amSteps) steps")
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(AppTheme.Semantic.inkInverse)
                     .frame(width: 110, height: 26)
                     .background(AppTheme.Semantic.inkAccent)
                     .clipShape(Capsule())
                 
                 Text(pmBadgeText ?? "PM: \(pmSteps) steps")
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(AppTheme.Semantic.inkInverse)
                     .frame(width: 110, height: 26)
                     .background(AppTheme.Semantic.inkBrand)
@@ -551,7 +559,7 @@ public struct LabeledButton: View {
             // BrandPill Section
             VStack(alignment: .leading, spacing: 10) {
                 Text("BUTTON / BRANDPILL")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 
                 BrandPillButton("BrandPill · Default") {}
@@ -563,7 +571,7 @@ public struct LabeledButton: View {
             // Labeled - Primary
             VStack(alignment: .leading, spacing: 10) {
                 Text("BUTTON / LABELED · PRIMARY")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 
                 LabeledButton("Primary · Default", variant: .primary) {}
@@ -575,7 +583,7 @@ public struct LabeledButton: View {
             // Labeled - Secondary
             VStack(alignment: .leading, spacing: 10) {
                 Text("BUTTON / LABELED · SECONDARY")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 
                 LabeledButton("Secondary · Default", variant: .secondary) {}
@@ -587,7 +595,7 @@ public struct LabeledButton: View {
             // Labeled - Tertiary
             VStack(alignment: .leading, spacing: 10) {
                 Text("BUTTON / LABELED · TERTIARY")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 
                 LabeledButton("Tertiary · Default", variant: .tertiary) {}
@@ -599,7 +607,7 @@ public struct LabeledButton: View {
             // Labeled - Destructive
             VStack(alignment: .leading, spacing: 10) {
                 Text("BUTTON / LABELED · DESTRUCTIVE")
-                    .font(.system(size: 13, weight: .bold))
+                    .scaledFont(size: 13, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 
                 LabeledButton("Destructive · Default", variant: .destructive) {}
@@ -768,7 +776,7 @@ struct AnalysisFindingDetails: View {
 
     var body: some View {
         if let reason = finding.plainLanguageReason, !reason.isEmpty {
-            Text(reason).font(.caption).foregroundStyle(.secondary)
+            Text(reason).font(.caption).foregroundStyle(AppTheme.Semantic.inkSecondary)
         }
         if let ingredients = finding.affectedIngredientText {
             Text(ingredients).font(.caption)
@@ -828,7 +836,7 @@ struct PrimaryTabTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: 32, weight: .bold))
+            .scaledFont(size: 32, weight: .bold)
             .foregroundStyle(Color(hex: "#43281C"))
             .frame(minHeight: 44, alignment: .leading)
             .accessibilityAddTraits(.isHeader)

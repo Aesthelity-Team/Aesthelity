@@ -169,6 +169,8 @@ final class ContentViewStepModel: ObservableObject {
 // MARK: - Main ContentView / Home Screen
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     // State
     @State var selectedPeriod: RoutinePeriod = .am
     @State var selectedTab: Int = 0
@@ -312,13 +314,13 @@ struct ContentView: View {
                 case 0:
                     if showIngredientClashDetail {
                         IngredientClashView(onBack: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                 showIngredientClashDetail = false
                             }
                         })
                     } else if showManageRoutinesView {
                         MyRoutinesView(onBack: {
-                            withAnimation(.easeInOut(duration: 0.2)) {
+                            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                 showManageRoutinesView = false
                             }
                         })
@@ -326,14 +328,14 @@ struct ContentView: View {
                         EditRoutineView(
                             routine: routine,
                             onBack: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                     showEditRoutineView = false
                                 }
                             },
                             onSave: { updatedRoutine in
                                 do {
                                     try routineStore.update(updatedRoutine)
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                         showEditRoutineView = false
                                         routineEditorError = nil
                                     }
@@ -345,7 +347,7 @@ struct ContentView: View {
                             },
                             onDelete: {
                                 guard (try? routineStore.delete(id: routine.id)) != nil else { return false }
-                                withAnimation(.easeInOut(duration: 0.2)) { showEditRoutineView = false }
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) { showEditRoutineView = false }
                                 return true
                             }
                         )
@@ -354,7 +356,7 @@ struct ContentView: View {
                             initialName: selectedPeriod == .am ? "Morning Routine" : "Evening Routine",
                             initialPeriod: selectedPeriod,
                             onCancel: {
-                                withAnimation(.easeInOut(duration: 0.2)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                     showCreateRoutineView = false
                                     showEditRoutineView = false
                                 }
@@ -362,7 +364,7 @@ struct ContentView: View {
                             onSaveRoutine: { newRoutine in
                                 do {
                                     try routineStore.save(newRoutine)
-                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                                         showCreateRoutineView = false
                                         showEditRoutineView = false
                                         routineEditorError = nil
@@ -393,6 +395,7 @@ struct ContentView: View {
             
             // Fixed Bottom Tab Bar
             customTabBar
+                .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Constants.semanticSurfaceBase)
@@ -457,14 +460,15 @@ struct ContentView: View {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(Color(hex: "#842029"))
+                            .accessibilityHidden(true)
                         Text(routineEditorError)
-                            .font(.system(size: 13, weight: .medium))
+                            .scaledFont(size: 13, weight: .medium)
                             .foregroundStyle(Color(hex: "#842029"))
                         Spacer(minLength: 0)
                         Button("Dismiss") {
                             self.routineEditorError = nil
                         }
-                        .font(.system(size: 12, weight: .semibold))
+                        .scaledFont(size: 12, weight: .semibold)
                         .foregroundStyle(Color(hex: "#842029"))
                     }
                     .padding(12)
@@ -513,11 +517,11 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             PrimaryTabTitle(title: "Home")
             Text("Welcome, User")
-                .font(.system(size: 15, weight: .regular))
+                .scaledFont(size: 15, weight: .regular)
                 .foregroundStyle(Constants.semanticInkSecondary)
             if !showClashDemo {
                 Text("Your personalized routine, one step at a time.")
-                    .font(.system(size: 15, weight: .regular))
+                    .scaledFont(size: 15, weight: .regular)
                     .foregroundStyle(Constants.semanticInkSecondary)
             }
         }
@@ -527,7 +531,7 @@ struct ContentView: View {
     // MARK: - Ingredient Clash Alert Banner
     private var ingredientClashAlertBanner: some View {
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 showIngredientClashDetail = true
             }
         }) {
@@ -539,11 +543,11 @@ struct ContentView: View {
                 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Ingredient clash")
-                        .font(.system(size: 15, weight: .bold))
+                        .scaledFont(size: 15, weight: .bold)
                         .foregroundStyle(Color(hex: "#6D122B"))
                     
                     Text("Vitamin C Serum + Retinol Night Cream are both in AM Glow. Tap a flagged step for why.")
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Color(hex: "#6D122B"))
                         .lineSpacing(2)
                 }
@@ -561,13 +565,13 @@ struct ContentView: View {
     // MARK: - 2. Manage Routines Row
     private var manageRoutinesRow: some View {
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 showManageRoutinesView = true
             }
         }) {
             HStack {
                 Text("Manage routines")
-                    .font(.system(size: 15, weight: .regular))
+                    .scaledFont(size: 15, weight: .regular)
                     .foregroundStyle(Constants.semanticInkBrand)
                 
                 Spacer()
@@ -590,7 +594,7 @@ struct ContentView: View {
     private var editRoutineCard: some View {
         let hasRoutine = selectedPeriodRoutine != nil
         return Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 routineEditorError = nil
                 if hasRoutine {
                     showCreateRoutineView = false
@@ -603,13 +607,13 @@ struct ContentView: View {
         }) {
             HStack {
                 Text(hasRoutine ? "Edit routine" : "Create routine")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkAccent)
                 
                 Spacer()
                 
                 Text(hasRoutine ? selectedRoutineDisplayName : "Add \(selectedPeriod.rawValue)")
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Constants.semanticInkSecondary)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
@@ -652,40 +656,42 @@ struct ContentView: View {
             // Header & Segmented Control
             VStack(alignment: .leading, spacing: 16) {
                 Text("Today's Routine")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkBrand)
                 
                 // AM / PM Toggle
                 HStack(spacing: 9) {
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             selectedPeriod = .am
                         }
                     }) {
                         Text("AM")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(selectedPeriod == .am ? Constants.semanticInkInverse : Constants.semanticInkPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 40)
+                            .frame(height: 44)
                             .background(selectedPeriod == .am ? Constants.semanticInkBrand : Constants.semanticSurfaceBase)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    
+                    .accessibilityAddTraits(selectedPeriod == .am ? .isSelected : [])
+
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             selectedPeriod = .pm
                         }
                     }) {
                         Text("PM")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(selectedPeriod == .pm ? Constants.semanticInkInverse : Constants.semanticInkPrimary)
                             .frame(maxWidth: .infinity)
-                            .frame(height: 40)
+                            .frame(height: 44)
                             .background(selectedPeriod == .pm ? Constants.semanticInkBrand : Constants.semanticSurfaceBase)
                             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selectedPeriod == .pm ? .isSelected : [])
                 }
                 .frame(height: 44)
             }
@@ -695,11 +701,11 @@ struct ContentView: View {
                 if let emptyRoutineMessage {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(emptyRoutineMessage)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Constants.semanticInkPrimary)
 
                         Text("Save a \(selectedPeriod.rawValue) routine to see its steps here.")
-                            .font(.system(size: 13, weight: .regular))
+                            .scaledFont(size: 13, weight: .regular)
                             .foregroundStyle(Constants.semanticInkSecondary)
                     }
                     .padding(.horizontal, 12)
@@ -745,14 +751,18 @@ struct ContentView: View {
     private func stepRowView(for step: RoutineStepItem) -> some View {
         Button(action: {
             if step.hasClash {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     showIngredientClashDetail = true
                 }
             } else {
                 toggleStep(step)
             }
         }) {
-            HStack(spacing: 12) {
+            // At accessibility sizes the pieces stack so the titles keep the full width.
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout {
                 // Circle Indicator
                 ZStack {
                     if step.hasClash {
@@ -772,6 +782,7 @@ struct ContentView: View {
                         Image(systemName: "checkmark")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Color.white)
+                            .accessibilityHidden(true)
                     } else {
                         Circle()
                             .fill(Constants.semanticSurfaceRaised)
@@ -786,11 +797,11 @@ struct ContentView: View {
                 // Titles & Clash Badge
                 VStack(alignment: .leading, spacing: 3) {
                     Text(step.title)
-                        .font(.system(size: 17, weight: .semibold))
+                        .scaledFont(size: 17, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkPrimary)
                     
                     Text(step.subtitle)
-                        .font(.system(size: 13, weight: .regular))
+                        .scaledFont(size: 13, weight: .regular)
                         .foregroundStyle(Constants.semanticInkSecondary)
                     
                     if step.hasClash {
@@ -799,7 +810,7 @@ struct ContentView: View {
                                 .fill(Color(hex: "#6D122B"))
                                 .frame(width: 14, height: 14)
                             Text("Ingredient clash")
-                                .font(.system(size: 12, weight: .bold))
+                                .scaledFont(size: 12, weight: .bold)
                                 .foregroundStyle(Color(hex: "#6D122B"))
                         }
                         .padding(.horizontal, 10)
@@ -810,16 +821,16 @@ struct ContentView: View {
                     }
                 }
                 
-                Spacer()
+                if !dynamicTypeSize.isAccessibilitySize { Spacer() }
                 
                 // Legacy active steps are displayed as incomplete until checked off.
                 Text(step.hasClash ? "Review" : step.state == .complete ? "Complete" : "Incomplete")
                     .foregroundStyle(step.state == .complete ? Constants.semanticInkAccent : Constants.semanticInkSecondary)
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, step.hasClash ? 12 : 14)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 step.hasClash
                     ? Color(hex: "#EDA5B7")
@@ -850,7 +861,7 @@ struct ContentView: View {
               let idx = routine.steps.firstIndex(where: { $0.id == step.id }) else {
             return
         }
-        withAnimation(.easeInOut(duration: 0.15)) {
+        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
             routine.steps[idx].state = routine.steps[idx].state.toggledCompletion
             try? routineStore.update(routine)
         }
@@ -860,17 +871,17 @@ struct ContentView: View {
         if selectedPeriod == .am {
             if showClashDemo {
                 if let idx = amClashSteps.firstIndex(where: { $0.id == step.id }) {
-                    withAnimation(.easeInOut(duration: 0.15)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                         amClashSteps[idx].state = amClashSteps[idx].state.toggledCompletion
                     }
                 }
             } else if let idx = amSteps.firstIndex(where: { $0.id == step.id }) {
-                withAnimation(.easeInOut(duration: 0.15)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                     amSteps[idx].state = amSteps[idx].state.toggledCompletion
                 }
             }
         } else if let idx = pmSteps.firstIndex(where: { $0.id == step.id }) {
-            withAnimation(.easeInOut(duration: 0.15)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.15), reduceMotion: reduceMotion)) {
                 pmSteps[idx].state = pmSteps[idx].state.toggledCompletion
             }
         }
@@ -885,16 +896,17 @@ struct ContentView: View {
     private var skinJournalSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Skin Journal")
-                .font(.system(size: 22, weight: .semibold))
+                .scaledFont(size: 22, weight: .semibold)
                 .foregroundStyle(Constants.semanticInkPrimary)
-            
+                .accessibilityAddTraits(.isHeader)
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Skin Journal")
-                    .font(.system(size: 17, weight: .semibold))
+                    .scaledFont(size: 17, weight: .semibold)
                     .foregroundStyle(Constants.semanticInkPrimary)
                 
                 Text("Track how your skin feels over time.")
-                    .font(.system(size: 13, weight: .regular))
+                    .scaledFont(size: 13, weight: .regular)
                     .foregroundStyle(Constants.semanticInkSecondary)
                 
                 HStack(spacing: 10) {
@@ -902,7 +914,7 @@ struct ContentView: View {
                         showJournalSheet = true
                     }) {
                         Text("View journal")
-                            .font(.system(size: 13, weight: .medium))
+                            .scaledFont(size: 13, weight: .medium)
                             .foregroundStyle(Constants.semanticInkPrimary)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 44)
@@ -917,8 +929,9 @@ struct ContentView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "calendar")
                                 .font(.system(size: 13, weight: .medium))
+                                .accessibilityHidden(true)
                             Text("Calendar")
-                                .font(.system(size: 13, weight: .medium))
+                                .scaledFont(size: 13, weight: .medium)
                         }
                         .foregroundStyle(Constants.semanticInkBrand)
                         .frame(maxWidth: .infinity)
@@ -958,18 +971,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 0 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Home")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(selectedTab == 0 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 0 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -978,6 +994,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 0 ? .isSelected : [])
                 .accessibilityIdentifier("tab.home")
                 
                 // Tab 1: Library
@@ -989,18 +1006,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 1 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Library")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(selectedTab == 1 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 1 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1009,6 +1029,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 1 ? .isSelected : [])
                 .accessibilityIdentifier("tab.library")
                 
                 // Tab 2: Scan (Center Elevated Button)
@@ -1026,9 +1047,10 @@ struct ContentView: View {
                                 .font(.system(size: 22, weight: .semibold))
                                 .foregroundStyle(Constants.semanticInkPrimary)
                         }
-                        
+                        .accessibilityHidden(true)
+
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Constants.semanticInkBrand)
                     }
                     .frame(maxWidth: .infinity)
@@ -1036,6 +1058,7 @@ struct ContentView: View {
                     .padding(.bottom, 4)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 2 ? .isSelected : [])
                 .accessibilityIdentifier("tab.scan")
                 
                 // Tab 3: Explore
@@ -1047,18 +1070,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 3 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Explore")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(selectedTab == 3 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 3 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1067,6 +1093,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 3 ? .isSelected : [])
                 .accessibilityIdentifier("tab.explore")
                 
                 // Tab 4: Profile
@@ -1078,18 +1105,21 @@ struct ContentView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(selectedTab == 4 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
                             .frame(width: 24, height: 24)
-                        
+                            .accessibilityHidden(true)
+
                         Text("Profile")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(selectedTab == 4 ? Constants.semanticInkAccent : Constants.semanticInkBrand)
-                        
+
                         if selectedTab == 4 {
                             Capsule()
                                 .fill(Constants.semanticInkAccent)
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         } else {
                             Color.clear
                                 .frame(width: 16, height: 4)
+                                .accessibilityHidden(true)
                         }
                     }
                     .frame(maxWidth: .infinity)
@@ -1098,6 +1128,7 @@ struct ContentView: View {
                     .padding(.bottom, 8)
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selectedTab == 4 ? .isSelected : [])
                 .accessibilityIdentifier("profile-tab")
             }
             .frame(height: 72)

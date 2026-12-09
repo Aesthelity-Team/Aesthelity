@@ -177,7 +177,7 @@ public struct ScanErrorHeroGraphic: View {
                             .foregroundStyle(Color(red: 0.43, green: 0.07, blue: 0.17))
                         
                         Text(errorType.badgeText)
-                            .font(.system(size: 11, weight: .bold))
+                            .scaledFont(size: 11, weight: .bold)
                             .foregroundStyle(Color(red: 0.43, green: 0.07, blue: 0.17))
                     }
                     .padding(.horizontal, 10)
@@ -186,7 +186,7 @@ public struct ScanErrorHeroGraphic: View {
                     .clipShape(Capsule())
                     
                     Text(errorType == .unableToReadLabel ? "Text blurry or obscured" : "No barcode pattern detected")
-                        .font(.system(size: 11, weight: .regular))
+                        .scaledFont(size: 11, weight: .regular)
                         .foregroundStyle(Color(red: 0.45, green: 0.38, blue: 0.34))
                 }
             }
@@ -219,7 +219,7 @@ public struct ScanErrorTipsCard: View {
                     .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
                 
                 Text("Troubleshooting Tips")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
             }
             
@@ -239,11 +239,11 @@ public struct ScanErrorTipsCard: View {
                         
                         VStack(alignment: .leading, spacing: 2) {
                             Text(tip.title)
-                                .font(.system(size: 13, weight: .semibold))
+                                .scaledFont(size: 13, weight: .semibold)
                                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                             
                             Text(tip.subtitle)
-                                .font(.system(size: 12, weight: .regular))
+                                .scaledFont(size: 12, weight: .regular)
                                 .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
                                 .lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -344,6 +344,7 @@ public struct ScanErrorView: View {
             // Standalone Bottom Tab Bar if requested
             if showsTabBar {
                 scanTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -368,7 +369,7 @@ public struct ScanErrorView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 15, weight: .semibold))
                     Text("Scanner")
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                 }
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
             }
@@ -377,7 +378,7 @@ public struct ScanErrorView: View {
             Spacer()
             
             Text("Aesthelity")
-                .font(.system(size: 16, weight: .semibold))
+                .scaledFont(size: 16, weight: .semibold)
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
         }
     }
@@ -385,11 +386,11 @@ public struct ScanErrorView: View {
     private var descriptionSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(errorType.title)
-                .font(.system(size: 26, weight: .bold))
+                .scaledFont(size: 26, weight: .bold)
                 .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
             
             Text(displayedMessage)
-                .font(.system(size: 14, weight: .regular))
+                .scaledFont(size: 14, weight: .regular)
                 .foregroundStyle(Color(red: 0.45, green: 0.38, blue: 0.34))
                 .lineSpacing(3)
         }
@@ -406,12 +407,12 @@ public struct ScanErrorView: View {
     private func capturedTextReviewCard(_ rawText: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("CAPTURED TEXT (FOR REVIEW)")
-                .font(.system(size: 11, weight: .bold))
+                .scaledFont(size: 11, weight: .bold)
                 .tracking(0.5)
                 .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
 
             Text(rawText)
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -475,7 +476,7 @@ public struct ScanErrorView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         
                         Capsule()
@@ -516,7 +517,7 @@ public struct ScanErrorView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                 
                 if isSelected {

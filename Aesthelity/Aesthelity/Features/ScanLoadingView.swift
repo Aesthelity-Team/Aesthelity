@@ -43,11 +43,11 @@ public struct ScanLoadingView: View {
                         // Header Section
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Analyzing...")
-                                .font(.system(size: 30, weight: .bold))
+                                .scaledFont(size: 30, weight: .bold)
                                 .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
                             
                             Text("Reading ingredients and checking compatibility.")
-                                .font(.system(size: 15, weight: .regular))
+                                .scaledFont(size: 15, weight: .regular)
                                 .foregroundStyle(Color(red: 0.45, green: 0.38, blue: 0.34))
                                 .lineSpacing(3)
                         }
@@ -85,7 +85,7 @@ public struct ScanLoadingView: View {
                             
                             // Status text
                             Text("Matching ingredients against your skin profile...")
-                                .font(.system(size: 14, weight: .regular))
+                                .scaledFont(size: 14, weight: .regular)
                                 .foregroundStyle(Color(red: 0.45, green: 0.38, blue: 0.34))
                         }
                         .padding(.horizontal, 24)
@@ -105,6 +105,7 @@ public struct ScanLoadingView: View {
             // Bottom Tab Bar (if standalone)
             if showsTabBar {
                 scanTabBar
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge) // as system tab bars do
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -204,7 +205,7 @@ public struct ScanLoadingView: View {
             
             // 82% Indigo/Periwinkle Percentage Text
             Text("\(displayedPercentage)%")
-                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .scaledFont(size: 34, weight: .bold, design: .rounded)
                 .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
         }
     }
@@ -274,7 +275,7 @@ public struct ScanLoadingView: View {
                         }
                         
                         Text("Scan")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(Color(red: 0.31, green: 0.34, blue: 0.56))
                         
                         Capsule()
@@ -319,7 +320,7 @@ public struct ScanLoadingView: View {
                     .frame(width: 24, height: 24)
                 
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(isSelected ? Color(red: 0.31, green: 0.34, blue: 0.56) : Color(red: 0.44, green: 0.31, blue: 0.22))
                 
                 if isSelected {

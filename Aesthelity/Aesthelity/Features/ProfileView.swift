@@ -173,15 +173,16 @@ public struct ProfileView: View {
             .frame(width: 112, height: 112)
             .clipShape(Circle())
             .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 4)
+            .accessibilityHidden(true)
             
             // Name & Skin Type Subtitle
             VStack(spacing: 5) {
                 Text("Your Skincare Profile")
-                    .font(.system(size: 21, weight: .bold))
+                    .scaledFont(size: 21, weight: .bold)
                     .foregroundStyle(Constants.semanticInkBrand)
                 
                 Text(profileStore.profile.skinType.map { "\($0.displayName) skin" } ?? "Skin type not provided")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(Constants.semanticInkBrand.opacity(0.85))
             }
         }
@@ -207,7 +208,7 @@ public struct ProfileView: View {
             sectionHeading("Skin Profile")
             VStack(alignment: .leading, spacing: 16) {
                 if let error = profileStore.loadError {
-                    Text(error).font(.subheadline).foregroundStyle(.red)
+                    Text(error).font(.subheadline).foregroundStyle(Color(hex: "#B3302C"))
                 }
                 SkinProfileSummaryView(profile: profileStore.profile)
                 Button("Edit skin profile") { onEditSkinProfile?() }
@@ -316,17 +317,18 @@ public struct ProfileView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(Constants.semanticInkInverse)
                 }
-                
+                .accessibilityHidden(true)
+
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
                         Text(title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .scaledFont(size: 15, weight: .semibold)
                             .foregroundStyle(Constants.semanticInkPrimary)
                         
                         Spacer()
                         
                         Text("\(stepsCount) steps")
-                            .font(.system(size: 12, weight: .medium))
+                            .scaledFont(size: 12, weight: .medium)
                             .foregroundStyle(accentColor)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -335,14 +337,15 @@ public struct ProfileView: View {
                     }
                     
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Constants.semanticInkSecondary)
-                        .lineLimit(1)
+                        .adaptiveLineLimit(1)
                 }
                 
                 Image(systemName: "chevron.right")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Constants.semanticLineHairline)
+                    .accessibilityHidden(true)
             }
             .padding(cardContentInset)
             .frame(maxWidth: .infinity)
@@ -373,7 +376,7 @@ public struct ProfileView: View {
                     onOpenSettings?()
                 }) {
                     Text("All Settings")
-                        .font(.system(size: 13, weight: .semibold))
+                        .scaledFont(size: 13, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
                 .buttonStyle(.plain)
@@ -420,14 +423,15 @@ public struct ProfileView: View {
                         .font(.system(size: 15))
                         .foregroundStyle(Constants.semanticInkAccent)
                 }
+                .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Constants.semanticInkPrimary)
 
                     Text(subtitle)
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Constants.semanticInkSecondary)
                 }
 
@@ -436,6 +440,7 @@ public struct ProfileView: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticLineHairline)
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, cardContentInset)
             .padding(.vertical, 14)
@@ -453,8 +458,9 @@ public struct ProfileView: View {
                 Spacer()
                 Image(systemName: "rectangle.portrait.and.arrow.right")
                     .font(.system(size: 15, weight: .semibold))
+                    .accessibilityHidden(true)
                 Text("Sign Out")
-                    .font(.system(size: 15, weight: .semibold))
+                    .scaledFont(size: 15, weight: .semibold)
                 Spacer()
             }
             .foregroundStyle(Color(hex: "#DC3545"))

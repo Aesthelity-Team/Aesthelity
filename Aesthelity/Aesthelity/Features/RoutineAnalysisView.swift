@@ -83,22 +83,22 @@ struct RoutineAnalysisView: View {
                     LayeringGuidanceView(steps: currentSteps, period: currentRoutine?.period ?? period)
                     if currentSteps.contains(where: { $0.product?.provenance == "Fictional demo catalog" }) {
                         Text("This routine contains fictional catalog products. Findings for those products are illustrative.")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                     if (try? ProtectedAPIConfiguration.baseURL()) == nil {
                         Text("Personal analysis is awaiting a secure backend connection. Your routine remains on this device.")
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                     Text(allergySummary)
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .accessibilityIdentifier("analysis-allergen-summary")
                     if needsSignIn || auth.userId == nil || auth.isAnonymous {
                         Button(action: { showSignIn = true }) {
                             Text("Sign in")
-                                .font(.system(size: 15, weight: .semibold))
+                                .scaledFont(size: 15, weight: .semibold)
                                 .foregroundStyle(AppTheme.Semantic.inkBrand)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
@@ -113,7 +113,7 @@ struct RoutineAnalysisView: View {
                             HStack(spacing: 8) {
                                 if busy { ProgressView().tint(.white) }
                                 Text(busy ? "Analyzing…" : (result == nil ? "Analyze routine" : "Analyze again"))
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .scaledFont(size: 15, weight: .semibold)
                             }
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity)
@@ -129,7 +129,7 @@ struct RoutineAnalysisView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 AnalysisProgressBar()
                                 Text("Checking your routine against our rules and researching trusted sources for anything the rules don't cover. The first time can take up to a minute.")
-                                    .font(.system(size: 12))
+                                    .scaledFont(size: 12)
                                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -139,7 +139,7 @@ struct RoutineAnalysisView: View {
 
                     if let message {
                         Text(message)
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,7 +177,7 @@ struct RoutineAnalysisView: View {
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     } else if !busy && message == nil {
                         Text("No compatibility assessment has been generated for this routine.")
-                            .font(.system(size: 13))
+                            .scaledFont(size: 13)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                 }
@@ -230,7 +230,7 @@ struct RoutineAnalysisView: View {
             }
             if let saveNote { Text(saveNote) }
         }
-        .font(.system(size: 12))
+        .scaledFont(size: 12)
         .foregroundStyle(AppTheme.Semantic.inkSecondary)
         .accessibilityIdentifier("personal-analysis-status")
     }
@@ -245,7 +245,7 @@ struct RoutineAnalysisView: View {
         HStack {
             Button(action: onDismiss) {
                 Label("Back", systemImage: "chevron.left")
-                    .font(.system(size: 15, weight: .medium))
+                    .scaledFont(size: 15, weight: .medium)
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
             }
             .buttonStyle(.plain)
@@ -253,7 +253,7 @@ struct RoutineAnalysisView: View {
             .accessibilityLabel("Back")
             Spacer()
             Text("Routine analysis")
-                .font(.system(size: 17, weight: .bold))
+                .scaledFont(size: 17, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Spacer()
             Color.clear.frame(width: 50, height: 18)
@@ -268,10 +268,10 @@ struct RoutineAnalysisView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(currentRoutine?.name ?? routineName)
-                .font(.system(size: 23, weight: .bold))
+                .scaledFont(size: 23, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Text("Analyze the ingredients in this routine. Your analysis is saved and updates when you change the routine. Ingredient allergens come from your skin profile. The first analysis can take 30 seconds to a minute because we research trusted sources. Repeats are faster.")
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -280,16 +280,16 @@ struct RoutineAnalysisView: View {
     private var routineCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Your routine")
-                .font(.system(size: 15, weight: .semibold))
+                .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             if currentSteps.isEmpty {
                 Text("Add products to your routine to prepare for analysis.")
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             } else {
                 ForEach(currentSteps) { step in
                     Text("\(step.stepNumber). \(step.title)")
-                        .font(.system(size: 14))
+                        .scaledFont(size: 14)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
             }
@@ -484,10 +484,10 @@ private struct IngredientExplanationsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("What's in these products?")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Text("Choose a product to see what's in it. Each list is looked up once and saved, so opening it again is instant.")
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(products, id: \.self) { productID in
@@ -496,7 +496,7 @@ private struct IngredientExplanationsSection: View {
                 } else {
                     HStack(spacing: 10) {
                         Text(names[productID] ?? productID)
-                            .font(.system(size: 15, weight: .bold))
+                            .scaledFont(size: 15, weight: .bold)
                             .foregroundStyle(AppTheme.Semantic.inkPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
@@ -504,7 +504,7 @@ private struct IngredientExplanationsSection: View {
                             HStack(spacing: 6) {
                                 if loadingIDs.contains(productID) { ProgressView().controlSize(.small).tint(.white) }
                                 Text(loadingIDs.contains(productID) ? "Loading…" : "See ingredients")
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .scaledFont(size: 13, weight: .semibold)
                             }
                             .foregroundStyle(.white)
                             .padding(.horizontal, 14)
@@ -525,7 +525,7 @@ private struct IngredientExplanationsSection: View {
             if products.count > 1, products.contains(where: { explained[$0] == nil }) {
                 Button(action: { load(nil) }) {
                     Text("Explain all products")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(AppTheme.Semantic.inkBrand)
                 }
                 .buttonStyle(.plain)
@@ -534,12 +534,12 @@ private struct IngredientExplanationsSection: View {
             }
             if let disclaimer, !explained.isEmpty {
                 Text(disclaimer)
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
             if let message {
                 Text(message)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
         }
@@ -554,18 +554,18 @@ private struct IngredientExplanationsSection: View {
     private func productBlock(_ productID: String, _ product: IngredientExplanationProduct?) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(names[productID] ?? productID)
-                .font(.system(size: 17, weight: .bold))
+                .scaledFont(size: 17, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             if let product, !product.groups.isEmpty {
                 Text(product.overview)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 ForEach(product.groups) { group in
                     let focused = group.ingredients.filter(\.isFocus)
                     if !focused.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(group.title)
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(size: 12, weight: .semibold)
                             .foregroundStyle(AppTheme.Semantic.inkBrand)
                         ForEach(focused) { ingredient in
                             HStack(alignment: .top, spacing: 10) {
@@ -573,7 +573,7 @@ private struct IngredientExplanationsSection: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(ingredient.name)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .scaledFont(size: 14, weight: .semibold)
                                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
                                     if ingredient.isFlagged {
                                         Text("Flagged above")
@@ -585,18 +585,18 @@ private struct IngredientExplanationsSection: View {
                                     }
                                 }
                                 Text(ingredient.summary)
-                                    .font(.system(size: 13))
+                                    .scaledFont(size: 13)
                                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !ingredient.detail.isEmpty {
                                     Text(ingredient.detail)
-                                        .font(.system(size: 13))
+                                        .scaledFont(size: 13)
                                         .foregroundStyle(AppTheme.Semantic.inkBrand)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 IngredientConcernsView(concerns: ingredient.concerns)
                                 Text(ingredient.sourceNote)
-                                    .font(.system(size: 10))
+                                    .scaledFont(size: 10)
                                     .italic()
                                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             }
@@ -610,7 +610,7 @@ private struct IngredientExplanationsSection: View {
                 let others = product.groups.flatMap(\.ingredients).filter { !$0.isFocus }.map(\.name)
                 if !others.isEmpty {
                     Text("Also in this product: " + others.joined(separator: ", ") + ".")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("ingredient-others-\(productID)")
@@ -618,10 +618,10 @@ private struct IngredientExplanationsSection: View {
                 if let identified = product.identifiedIngredients, !identified.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Identified by AI")
-                            .font(.system(size: 12, weight: .semibold))
+                            .scaledFont(size: 12, weight: .semibold)
                             .foregroundStyle(AppTheme.Semantic.inkBrand)
                         Text("These names were not directly matched to our ingredient catalog, so AI identified them. They are not verified catalog matches.")
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         ForEach(identified) { item in
@@ -629,22 +629,22 @@ private struct IngredientExplanationsSection: View {
                                 IngredientThumb(groupID: "other")
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.name)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .scaledFont(size: 14, weight: .semibold)
                                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
                                     if item.originalText.lowercased() != item.name.lowercased() {
                                         Text("On the label: \(item.originalText)")
-                                            .font(.system(size: 11))
+                                            .scaledFont(size: 11)
                                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                     }
                                     if let summary = item.summary, !summary.isEmpty {
                                         Text(summary)
-                                            .font(.system(size: 13))
+                                            .scaledFont(size: 13)
                                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                     IngredientConcernsView(concerns: item.concerns)
                                     Text("Resolved by AI, not directly mapped to our catalog. \(item.confidenceLabel).")
-                                        .font(.system(size: 10))
+                                        .scaledFont(size: 10)
                                         .italic()
                                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                 }
@@ -656,12 +656,12 @@ private struct IngredientExplanationsSection: View {
                 }
                 if let unmatched = product.unmatchedTexts, !unmatched.isEmpty {
                     Text("Not recognized: \(unmatched.joined(separator: ", ")).")
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
             } else {
                 Text("No ingredient list was available for this product.")
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
         }
@@ -714,13 +714,13 @@ private struct IngredientSourceLine: View {
             if let text = source.url, let url = URL(string: text), url.scheme == "https" {
                 Link(destination: url) {
                     Text("Source: \(publisher)\(note)")
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .underline()
                         .foregroundStyle(AppTheme.Semantic.inkBrand)
                 }
             } else {
                 Text("Source: \(publisher)\(note)")
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
         }
@@ -745,12 +745,12 @@ private struct IngredientConcernsView: View {
                                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
                                 .background(Color.orange.opacity(0.18), in: Capsule())
                             Text(item.note)
-                                .font(.system(size: 12))
+                                .scaledFont(size: 12)
                                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             if let common = item.howCommon, !common.isEmpty {
                                 Text("How common: \(common)")
-                                    .font(.system(size: 12))
+                                    .scaledFont(size: 12)
                                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -759,20 +759,20 @@ private struct IngredientConcernsView: View {
                     }
                 } else if let message = concerns.message, !message.isEmpty {
                     Text(message)
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let assessment = concerns.assessment {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(assessment.publisher ?? "A reviewer") says: \u{201C}\(assessment.quote)\u{201D}")
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         IngredientSourceLine(source: assessment.source)
                         if let disclaimer = assessment.disclaimer, !disclaimer.isEmpty {
                             Text(disclaimer)
-                                .font(.system(size: 10))
+                                .scaledFont(size: 10)
                                 .italic()
                                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -799,11 +799,11 @@ private struct PersonalAnalysisResultView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Analysis result")
-                    .font(.system(size: 18, weight: .bold))
+                    .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 Spacer()
                 Text(result.checkStatusLabel)
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -812,13 +812,13 @@ private struct PersonalAnalysisResultView: View {
             }
 
             Text(WhatToChange.verdict(for: result))
-                .font(.system(size: 20, weight: .bold))
+                .scaledFont(size: 20, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("analysis-verdict")
             if let line = WhatToChange.skinLine(skinType: skinType, findings: result.findings) {
                 Text(line)
-                    .font(.system(size: 13))
+                    .scaledFont(size: 13)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("analysis-skin-line")
@@ -827,10 +827,10 @@ private struct PersonalAnalysisResultView: View {
             if !top.cards.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("What to change first")
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(size: 16, weight: .bold)
                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     Text("Red items first, then orange. Each one says why it matters and what you could try.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
                 ForEach(Array(top.cards.enumerated()), id: \.element.id) { index, card in
@@ -839,7 +839,7 @@ private struct PersonalAnalysisResultView: View {
                 }
                 if top.more > 0 {
                     Text("\(top.more) more \(top.more == 1 ? "item is" : "items are") in the full details below.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }
             }
@@ -850,7 +850,7 @@ private struct PersonalAnalysisResultView: View {
             }
 
             Text("Products: " + result.productIDs.map { names[$0] ?? $0 }.joined(separator: " · "))
-                .font(.system(size: 13, weight: .medium))
+                .scaledFont(size: 13, weight: .medium)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -861,7 +861,7 @@ private struct PersonalAnalysisResultView: View {
                     details.padding(.top, 10)
                 } label: {
                     Text("Full details and sources")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(AppTheme.Semantic.inkBrand)
                 }
                 .accessibilityIdentifier("analysis-full-details")
@@ -895,7 +895,7 @@ private struct PersonalAnalysisResultView: View {
             if !extras.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Evidence behind the cards above")
-                        .font(.system(size: 14, weight: .bold))
+                        .scaledFont(size: 14, weight: .bold)
                         .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     ForEach(extras) { card in
                         evidenceBlock(card)
@@ -906,7 +906,7 @@ private struct PersonalAnalysisResultView: View {
             let rest = allCards.filter { !shown.contains($0.id) }
             if !rest.isEmpty {
                 Text("Also worth knowing")
-                    .font(.system(size: 14, weight: .bold))
+                    .scaledFont(size: 14, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 ForEach(rest) { card in
                     changeCard(card, detailed: true)
@@ -925,7 +925,7 @@ private struct PersonalAnalysisResultView: View {
 
             aboutThisCheck
             Text("Rule version \(result.ruleVersion) · Ingredient catalog v\(result.activeCatalogVersion)")
-                .font(.system(size: 10, weight: .medium))
+                .scaledFont(size: 10, weight: .medium)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
         }
     }
@@ -947,7 +947,7 @@ private struct PersonalAnalysisResultView: View {
                 .padding(.top, 8)
             } label: {
                 Text("About this check")
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
             }
             .accessibilityIdentifier("about-this-check")
@@ -957,19 +957,19 @@ private struct PersonalAnalysisResultView: View {
     private func noteList(_ title: String, _ lines: [String], footer: String?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
-                .font(.system(size: 12, weight: .bold))
+                .scaledFont(size: 12, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("•")
                     Text(line).fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
             if let footer {
                 Text(footer)
-                    .font(.system(size: 12, weight: .medium))
+                    .scaledFont(size: 12, weight: .medium)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
         }
@@ -981,13 +981,13 @@ private struct PersonalAnalysisResultView: View {
             HStack(spacing: 6) {
                 Circle().fill(card.outcome.tint).frame(width: 8, height: 8)
                 Text(card.headline)
-                    .font(.system(size: 13, weight: .semibold))
+                    .scaledFont(size: 13, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(card.evidenceNotes.enumerated()), id: \.offset) { _, note in
                 Text(note)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -996,7 +996,7 @@ private struct PersonalAnalysisResultView: View {
                     HStack(spacing: 8) {
                         Link(destination: url) {
                             Text("View source")
-                                .font(.system(size: 13, weight: .bold))
+                                .scaledFont(size: 13, weight: .bold)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 7)
@@ -1005,7 +1005,7 @@ private struct PersonalAnalysisResultView: View {
                         }
                         .accessibilityLabel("View source: \(credit.name)")
                         Text(credit.name)
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     }
                 }
@@ -1025,7 +1025,7 @@ private struct PersonalAnalysisResultView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(card.headline)
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -1038,42 +1038,42 @@ private struct PersonalAnalysisResultView: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text("What you could try")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
                 Text(card.action)
-                    .font(.system(size: 14, weight: .medium))
+                    .scaledFont(size: 14, weight: .medium)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !card.why.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Why it matters")
-                        .font(.system(size: 11, weight: .semibold))
+                        .scaledFont(size: 11, weight: .semibold)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                     Text(card.why)
-                        .font(.system(size: 13))
+                        .scaledFont(size: 13)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Source")
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 if card.sources.isEmpty {
                     Text(card.origin == "AI-researched" ? "AI-researched; no source link" : "Aesthelity approved rule")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 } else {
                     ForEach(Array(card.sources.enumerated()), id: \.offset) { _, credit in
                         Text(credit.label + (card.origin == "AI-researched" ? " · AI-researched" : ""))
-                            .font(.system(size: 12))
+                            .scaledFont(size: 12)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         if detailed, let url = credit.url {
                             Link(destination: url) {
                                 Text("View source")
-                                    .font(.system(size: 13, weight: .bold))
+                                    .scaledFont(size: 13, weight: .bold)
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 7)
@@ -1089,7 +1089,7 @@ private struct PersonalAnalysisResultView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(card.evidenceNotes.enumerated()), id: \.offset) { _, note in
                         Text(note)
-                            .font(.system(size: 11))
+                            .scaledFont(size: 11)
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1098,7 +1098,7 @@ private struct PersonalAnalysisResultView: View {
             let productNames = card.productIDs.map { names[$0] ?? "Product" }.joined(separator: " · ")
             if !productNames.isEmpty {
                 Text("In: \(productNames)")
-                    .font(.system(size: 11))
+                    .scaledFont(size: 11)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
             }
         }
@@ -1123,7 +1123,7 @@ private struct PersonalAnalysisResultView: View {
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 Spacer()
                 if let finding {
@@ -1133,17 +1133,17 @@ private struct PersonalAnalysisResultView: View {
             Text(finding?.ruleStatus == .known(.aiAssisted)
                  ? "AI-researched from trusted sources"
                  : category.replacingOccurrences(of: "-", with: " ").capitalized)
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
             Text(explanation)
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let finding {
                 if let products, !products.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(finding.affectedProductTitle).font(.system(size: 11, weight: .semibold))
-                        Text(products).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                        Text(finding.affectedProductTitle).scaledFont(size: 11, weight: .semibold)
+                        Text(products).scaledFont(size: 12).fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 }

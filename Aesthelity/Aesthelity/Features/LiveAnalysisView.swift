@@ -19,7 +19,7 @@ struct LiveAnalysisView: View {
                         HStack(spacing: 8) {
                             if request.isLoading { ProgressView().tint(.white) }
                             Text(request.isLoading ? "Analyzing…" : "Analyze with backend")
-                                .font(.system(size: 15, weight: .semibold))
+                                .scaledFont(size: 15, weight: .semibold)
                         }
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -40,7 +40,7 @@ struct LiveAnalysisView: View {
                     }
                     referenceExamples
                     Text("Demo scenario only. Results use the fictional shared catalog and do not analyze a saved personal routine or profile.")
-                        .font(.system(size: 12))
+                        .scaledFont(size: 12)
                         .foregroundStyle(AppTheme.Semantic.inkSecondary)
                         .padding(.top, 4)
                 }
@@ -56,7 +56,7 @@ struct LiveAnalysisView: View {
         HStack {
             Button(action: close) {
                 Label("Back", systemImage: "chevron.left")
-                    .font(.system(size: 15, weight: .medium))
+                    .scaledFont(size: 15, weight: .medium)
                     .foregroundStyle(AppTheme.Semantic.inkBrand)
             }
             .buttonStyle(.plain)
@@ -64,7 +64,7 @@ struct LiveAnalysisView: View {
             .accessibilityLabel("Back")
             Spacer()
             Text("Demo / Dev Mode")
-                .font(.system(size: 17, weight: .bold))
+                .scaledFont(size: 17, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Spacer()
             Color.clear.frame(width: 50, height: 18)
@@ -79,14 +79,14 @@ struct LiveAnalysisView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Live analysis demo")
-                .font(.system(size: 23, weight: .bold))
+                .scaledFont(size: 23, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Text("Products load from Firestore through the backend. The app normalizes their ingredient lists, then sends them to the Python rules engine.")
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Backend connection: local demo server")
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
         }
     }
@@ -94,7 +94,7 @@ struct LiveAnalysisView: View {
     private var scenarioPicker: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Demo routine")
-                .font(.system(size: 15, weight: .semibold))
+                .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Picker("Demo routine", selection: Binding(
                 get: { selectedScenario },
@@ -114,7 +114,7 @@ struct LiveAnalysisView: View {
             .background(AppTheme.Semantic.surfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             Text(selectedScenario.explanation)
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
         }
     }
@@ -125,11 +125,11 @@ struct LiveAnalysisView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("API result")
-                    .font(.system(size: 18, weight: .bold))
+                    .scaledFont(size: 18, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 Spacer()
                 Text(response.checkStatusLabel)
-                    .font(.system(size: 11, weight: .semibold))
+                    .scaledFont(size: 11, weight: .semibold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -140,7 +140,7 @@ struct LiveAnalysisView: View {
             AnalysisCoverageCard(response: response, productNames: live.productNames)
 
             Text("Products: " + response.productIDs.map { live.productNames[$0] ?? $0 }.joined(separator: " · "))
-                .font(.system(size: 13, weight: .medium))
+                .scaledFont(size: 13, weight: .medium)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -165,14 +165,14 @@ struct LiveAnalysisView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Text("Rule version \(response.ruleVersion) · Ingredient catalog v\(response.activeCatalogVersion)")
-                    .font(.system(size: 11, weight: .medium))
+                    .scaledFont(size: 11, weight: .medium)
                 if let summary = response.summary {
                     Text(summary)
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                 }
                 ForEach(Array((response.limitations + (response.coverage?.limitations ?? [])).enumerated()), id: \.offset) { _, limitation in
                     Text(limitation)
-                        .font(.system(size: 11))
+                        .scaledFont(size: 11)
                 }
             }
             .foregroundStyle(AppTheme.Semantic.inkSecondary)
@@ -194,7 +194,7 @@ struct LiveAnalysisView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title)
-                    .font(.system(size: 15, weight: .bold))
+                    .scaledFont(size: 15, weight: .bold)
                     .foregroundStyle(AppTheme.Semantic.inkPrimary)
                 Spacer()
                 if let finding {
@@ -202,10 +202,10 @@ struct LiveAnalysisView: View {
                 }
             }
             Text(category.replacingOccurrences(of: "-", with: " ").capitalized)
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
                 .foregroundStyle(AppTheme.Semantic.inkBrand)
             Text(explanation)
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let finding {
@@ -224,8 +224,8 @@ struct LiveAnalysisView: View {
 
     private func detailRow(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 11, weight: .semibold))
-            Text(value).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Text(title).scaledFont(size: 11, weight: .semibold)
+            Text(value).scaledFont(size: 12).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(AppTheme.Semantic.inkSecondary)
     }
@@ -233,13 +233,13 @@ struct LiveAnalysisView: View {
     private func errorCard(_ message: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Analysis unavailable", systemImage: "exclamationmark.triangle")
-                .font(.system(size: 15, weight: .semibold))
+                .scaledFont(size: 15, weight: .semibold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Text(message)
-                .font(.system(size: 13))
+                .scaledFont(size: 13)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
             Text("Start the backend API in the project terminal, then try again.")
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
         }
         .padding(14)
@@ -252,10 +252,10 @@ struct LiveAnalysisView: View {
         let samples = DemoAnalysis.bundledSamples
         return VStack(alignment: .leading, spacing: 12) {
             Text("Sample Findings")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(AppTheme.Semantic.inkPrimary)
             Text("Bundled reference examples from Sprint 1. These are scripted fixtures, not backend results.")
-                .font(.system(size: 12))
+                .scaledFont(size: 12)
                 .foregroundStyle(AppTheme.Semantic.inkSecondary)
             Picker("Sample scenario", selection: $selectedReferenceSampleID) {
                 ForEach(samples) { sample in
@@ -265,7 +265,7 @@ struct LiveAnalysisView: View {
             .pickerStyle(.segmented)
             if let sample = samples.first(where: { $0.id == selectedReferenceSampleID }) {
                 Text(sample.summary)
-                    .font(.system(size: 12))
+                    .scaledFont(size: 12)
                     .foregroundStyle(AppTheme.Semantic.inkSecondary)
                 sampleContent(sample.state)
             }

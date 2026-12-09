@@ -28,6 +28,7 @@ public enum StartupScreen: String, CaseIterable, Identifiable {
 public struct StartupFlowView: View {
     @State public var currentScreen: StartupScreen
     @EnvironmentObject private var profileStore: SkinProfileStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = SkinProfileDraft()
     @State private var loadedDraft = false
     @State private var attemptedSubmit = false
@@ -61,12 +62,12 @@ public struct StartupFlowView: View {
                     case .welcome:
                         OnboardingWelcomeView(
                             onGetStarted: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .concerns
                                 }
                             },
                             onSignIn: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .signInNormal
                                 }
                             },
@@ -84,14 +85,14 @@ public struct StartupFlowView: View {
                                     onCancel()
                                     return
                                 }
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             },
                             onContinue: submitProfile,
                             onSkip: skipProfile,
                             onSignIn: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .signInNormal
                                 }
                             }
@@ -104,7 +105,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -116,7 +117,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -128,7 +129,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -140,7 +141,7 @@ public struct StartupFlowView: View {
                             onSuccess: finishSignIn,
                             onContinueWithoutAccount: finishSignIn,
                             onSwitchToSetup: {
-                                withAnimation(.easeInOut(duration: 0.25)) {
+                                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                                     currentScreen = .welcome
                                 }
                             }
@@ -198,7 +199,7 @@ public struct StartupFlowView: View {
             onFinish()
         } else {
             // Prompt user to create account AFTER questionnaire during getting started!
-            withAnimation(.easeInOut(duration: 0.25)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.25), reduceMotion: reduceMotion)) {
                 currentScreen = .register
             }
         }
@@ -243,6 +244,7 @@ public enum AuthMode: Equatable {
 }
 
 public struct AuthSignInView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State public var mode: AuthMode
     @State public var isRegistering: Bool
     @State public var username: String = ""
@@ -335,10 +337,13 @@ public struct AuthSignInView: View {
                     Button(action: onSwitchToSetup) {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.left")
+                                .accessibilityHidden(true)
                             Text("Back")
                         }
-                        .font(.system(size: 15, weight: .medium))
+                        .scaledFont(size: 15, weight: .medium)
                         .foregroundStyle(Color(hex: "#1A1628"))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     
@@ -346,7 +351,7 @@ public struct AuthSignInView: View {
                     
                     Button(action: onContinueWithoutAccount) {
                         Text("Skip")
-                            .font(.system(size: 15, weight: .medium))
+                            .scaledFont(size: 15, weight: .medium)
                             .foregroundStyle(Color(hex: "#625478"))
                     }
                     .buttonStyle(.plain)
@@ -369,7 +374,7 @@ public struct AuthSignInView: View {
 
                 if let authStatusMessage {
                     Text(authStatusMessage)
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Color(hex: "#8A1538"))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("auth.statusMessage")
@@ -381,13 +386,13 @@ public struct AuthSignInView: View {
                 // Secondary Button (Back to sign in when failed)
                 if mode == .failed {
                     Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
+                        withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                             mode = .normal
                             authStatusMessage = nil
                         }
                     }) {
                         Text("Back to sign in")
-                            .font(.system(size: 16, weight: .semibold))
+                            .scaledFont(size: 16, weight: .semibold)
                             .foregroundStyle(Color(hex: "#1A1628"))
                             .frame(maxWidth: .infinity)
                             .frame(height: 52)
@@ -411,7 +416,7 @@ public struct AuthSignInView: View {
 
                 Button(action: onContinueWithoutAccount) {
                     Text("Continue without signing in")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Color(hex: "#625478"))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -461,7 +466,7 @@ public struct AuthSignInView: View {
             
             // Dynamic Title
             Text(mode == .invalid ? "Check your details" : (isRegistering ? "Create account" : "Sign in"))
-                .font(.system(size: 28, weight: .bold))
+                .scaledFont(size: 28, weight: .bold)
                 .foregroundStyle(Color(hex: "#1A1628"))
                 .multilineTextAlignment(.center)
             
@@ -476,7 +481,7 @@ public struct AuthSignInView: View {
                     Text(isRegistering ? "Enter your email and password to secure your skincare routines." : "Welcome back. Enter your details to continue.")
                 }
             }
-            .font(.system(size: 14, weight: .regular))
+            .scaledFont(size: 14, weight: .regular)
             .foregroundStyle(Color(hex: "#625478"))
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
@@ -507,12 +512,12 @@ public struct AuthSignInView: View {
             
             // Error Title
             Text("Couldn't sign in")
-                .font(.system(size: 18, weight: .bold))
+                .scaledFont(size: 18, weight: .bold)
                 .foregroundStyle(Color(hex: "#1A1628"))
             
             // Explanation
             Text("Check your connection, then try again. Your email is still here.")
-                .font(.system(size: 13, weight: .regular))
+                .scaledFont(size: 13, weight: .regular)
                 .foregroundStyle(Color(hex: "#625478"))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
@@ -530,12 +535,12 @@ public struct AuthSignInView: View {
                     }
                     
                     Text("Retry")
-                        .font(.system(size: 14, weight: .bold))
+                        .scaledFont(size: 14, weight: .bold)
                 }
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 10)
-                .background(Color(hex: "#7C83BC"))
+                .background(Color(hex: "#50578F"))
                 .clipShape(Capsule())
                 .shadow(color: Color(hex: "#7C83BC").opacity(0.3), radius: 4, x: 0, y: 2)
             }
@@ -557,7 +562,7 @@ public struct AuthSignInView: View {
         isRetrying = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             isRetrying = false
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 mode = .normal
             }
         }
@@ -571,7 +576,7 @@ public struct AuthSignInView: View {
             if isRegistering {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Username")
-                        .font(.system(size: 14, weight: .semibold))
+                        .scaledFont(size: 14, weight: .semibold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                     
                     HStack(spacing: 12) {
@@ -580,7 +585,7 @@ public struct AuthSignInView: View {
                             .foregroundStyle(Color(hex: "#625478"))
                         
                         TextField("Choose a username", text: $username)
-                            .font(.system(size: 15))
+                            .scaledFont(size: 15)
                             .foregroundStyle(Color(hex: "#1A1628"))
                             .autocapitalization(.none)
                             .disableAutocorrection(true)
@@ -590,9 +595,12 @@ public struct AuthSignInView: View {
                             Button(action: { username = "" }) {
                                 Image(systemName: "xmark.circle.fill")
                                     .font(.system(size: 16))
-                                    .foregroundStyle(Color(hex: "#A096AF"))
+                                    .foregroundStyle(Color(hex: "#7A6F8C"))
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Clear username")
                         }
                     }
                     .padding(.horizontal, 14)
@@ -606,7 +614,7 @@ public struct AuthSignInView: View {
                     .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
                     
                     Text("Choose a handle with at least 3 characters.")
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
             }
@@ -614,7 +622,7 @@ public struct AuthSignInView: View {
             // Email Field
             VStack(alignment: .leading, spacing: 6) {
                 Text("Email")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 HStack(spacing: 12) {
@@ -623,7 +631,7 @@ public struct AuthSignInView: View {
                         .foregroundStyle(Color(hex: "#625478"))
                     
                     TextField("Enter email", text: $email)
-                        .font(.system(size: 15))
+                        .scaledFont(size: 15)
                         .foregroundStyle(Color(hex: "#1A1628"))
                         .autocapitalization(.none)
                         .keyboardType(.emailAddress)
@@ -633,9 +641,12 @@ public struct AuthSignInView: View {
                         Button(action: { email = "" }) {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
-                                .foregroundStyle(Color(hex: "#A096AF"))
+                                .foregroundStyle(Color(hex: "#7A6F8C"))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear email")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -654,15 +665,15 @@ public struct AuthSignInView: View {
                 // Helper / Error Text
                 if mode == .invalid {
                     Text("Enter a valid email address.")
-                        .font(.system(size: 12, weight: .medium))
+                        .scaledFont(size: 12, weight: .medium)
                         .foregroundStyle(Color(hex: "#8A1538"))
                 } else if isRegistering {
                     Text("We'll use this email for account access and recovery.")
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Color(hex: "#625478"))
                 } else {
                     Text("Enter the email associated with your account.")
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
             }
@@ -670,7 +681,7 @@ public struct AuthSignInView: View {
             // Password Field
             VStack(alignment: .leading, spacing: 6) {
                 Text("Password")
-                    .font(.system(size: 14, weight: .semibold))
+                    .scaledFont(size: 14, weight: .semibold)
                     .foregroundStyle(Color(hex: "#1A1628"))
                 
                 HStack(spacing: 12) {
@@ -679,16 +690,19 @@ public struct AuthSignInView: View {
                         .foregroundStyle(Color(hex: "#625478"))
                     
                     SecureField("Enter password", text: $password)
-                        .font(.system(size: 15))
+                        .scaledFont(size: 15)
                         .foregroundStyle(Color(hex: "#1A1628"))
                     
                     if !password.isEmpty {
                         Button(action: { password = "" }) {
                             Image(systemName: "xmark.circle.fill")
                                 .font(.system(size: 16))
-                                .foregroundStyle(Color(hex: "#A096AF"))
+                                .foregroundStyle(Color(hex: "#7A6F8C"))
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Clear password")
                     }
                 }
                 .padding(.horizontal, 14)
@@ -707,24 +721,24 @@ public struct AuthSignInView: View {
                 // Helper / Error Text
                 if mode == .invalid {
                     Text("Password is required.")
-                        .font(.system(size: 12, weight: .medium))
+                        .scaledFont(size: 12, weight: .medium)
                         .foregroundStyle(Color(hex: "#8A1538"))
                 } else if isRegistering {
                     HStack(spacing: 14) {
                         HStack(spacing: 4) {
                             Image(systemName: password.count >= 8 ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 11))
-                                .foregroundStyle(password.count >= 8 ? Color.green : Color(hex: "#A096AF"))
+                                .foregroundStyle(password.count >= 8 ? Color(hex: "#2E5224") : Color(hex: "#7A6F8C"))
                             Text("8+ characters")
-                                .font(.system(size: 11))
+                                .scaledFont(size: 11)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         HStack(spacing: 4) {
                             Image(systemName: password.contains(where: { $0.isNumber }) ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 11))
-                                .foregroundStyle(password.contains(where: { $0.isNumber }) ? Color.green : Color(hex: "#A096AF"))
+                                .foregroundStyle(password.contains(where: { $0.isNumber }) ? Color(hex: "#2E5224") : Color(hex: "#7A6F8C"))
                             Text("1+ number")
-                                .font(.system(size: 11))
+                                .scaledFont(size: 11)
                                 .foregroundStyle(Color(hex: "#625478"))
                         }
                         Spacer()
@@ -732,7 +746,7 @@ public struct AuthSignInView: View {
                     .padding(.top, 2)
                 } else {
                     Text("At least 8 characters.")
-                        .font(.system(size: 12, weight: .regular))
+                        .scaledFont(size: 12, weight: .regular)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
             }
@@ -750,12 +764,12 @@ public struct AuthSignInView: View {
                         .scaleEffect(0.85)
                 }
                 Text(mode == .invalid ? "Try again" : (isRegistering ? "Create account" : "Sign in"))
-                    .font(.system(size: 16, weight: .semibold))
+                    .scaledFont(size: 16, weight: .semibold)
             }
-            .foregroundStyle(mode == .invalid ? Color(hex: "#1A1628") : Color.white)
+            .foregroundStyle(Color.white)
             .frame(maxWidth: .infinity)
             .frame(height: 52)
-            .background(Color(hex: "#7C83BC"))
+            .background(Color(hex: "#50578F"))
             .clipShape(Capsule())
             .shadow(color: Color(hex: "#7C83BC").opacity(0.35), radius: 6, x: 0, y: 3)
         }
@@ -768,7 +782,7 @@ public struct AuthSignInView: View {
         // Leaving invalid mode must keep the user's typed email/password so they can correct it.
         if mode == .invalid {
             authStatusMessage = nil
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                 mode = .normal
             }
         }
@@ -795,12 +809,12 @@ public struct AuthSignInView: View {
                     onSuccess()
                 case .invalidForm(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .invalid
                     }
                 case .failed(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .normal
                     }
                 }
@@ -817,12 +831,12 @@ public struct AuthSignInView: View {
                     onContinueWithoutAccount()
                 case .invalidForm(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .invalid
                     }
                 case .failed(let message):
                     authStatusMessage = message
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                         mode = .normal
                     }
                 }
@@ -854,7 +868,7 @@ public struct AuthSignInView: View {
                 onSuccess()
             } catch {
                 authStatusMessage = error.localizedDescription
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     mode = .normal
                 }
             }
@@ -870,7 +884,7 @@ public struct AuthSignInView: View {
                 .frame(height: 1)
             
             Text("or continue with")
-                .font(.system(size: 13, weight: .medium))
+                .scaledFont(size: 13, weight: .medium)
                 .foregroundStyle(Color(hex: "#625478"))
             
             Rectangle()
@@ -884,7 +898,7 @@ public struct AuthSignInView: View {
     private var socialButtonsSection: some View {
         VStack(spacing: 12) {
             Text("Continue with Google, Apple sign-in are not available yet.")
-                .font(.system(size: 12, weight: .medium))
+                .scaledFont(size: 12, weight: .medium)
                 .foregroundStyle(Color(hex: "#625478"))
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -895,7 +909,7 @@ public struct AuthSignInView: View {
                         .frame(width: 20, height: 20)
                     
                     Text("Continue with Google")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                 }
                 .frame(maxWidth: .infinity)
@@ -919,7 +933,7 @@ public struct AuthSignInView: View {
                         .foregroundStyle(Color(hex: "#1A1628"))
                     
                     Text("Continue with Apple (coming soon)")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                 }
                 .frame(maxWidth: .infinity)
@@ -941,7 +955,7 @@ public struct AuthSignInView: View {
     private var googleLogo: some View {
         ZStack {
             Text("G")
-                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .scaledFont(size: 18, weight: .bold, design: .rounded)
                 .foregroundStyle(
                     LinearGradient(
                         colors: [.red, .yellow, .green, .blue],
@@ -959,14 +973,14 @@ public struct AuthSignInView: View {
             if !isRegistering {
                 Button(action: { showForgotPasswordAlert = true }) {
                     Text("Forgot password?")
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Color(hex: "#625478"))
                 }
                 .buttonStyle(.plain)
             }
             
             Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(reduceMotionAnimation(.easeInOut(duration: 0.2), reduceMotion: reduceMotion)) {
                     isRegistering.toggle()
                     authStatusMessage = nil
                     if mode == .invalid || mode == .failed {
@@ -981,7 +995,7 @@ public struct AuthSignInView: View {
                         .foregroundStyle(Color(hex: "#1A1628"))
                         .fontWeight(.semibold)
                 }
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("auth.toggleRegister")
@@ -994,7 +1008,7 @@ public struct AuthSignInView: View {
                         .foregroundStyle(Color(hex: "#1A1628"))
                         .fontWeight(.semibold)
                 }
-                .font(.system(size: 14))
+                .scaledFont(size: 14)
             }
             .buttonStyle(.plain)
         }
@@ -1032,16 +1046,16 @@ public struct OnboardingWelcomeView: View {
                 
                 VStack(spacing: 6) {
                     Text("Aesthelity")
-                        .font(.system(size: 36, weight: .bold, design: .serif))
+                        .scaledFont(size: 36, weight: .bold, design: .serif)
                         .foregroundStyle(Color(hex: "#1A1628"))
                     
                     Text("Your routine, clearly explained")
-                        .font(.system(size: 17, weight: .semibold))
+                        .scaledFont(size: 17, weight: .semibold)
                         .foregroundStyle(Color(hex: "#6F4E37"))
                 }
                 
                 Text("Understand ingredient interactions, discover safe layering combinations, and optimize your routine with evidence-based skincare guidance.")
-                    .font(.system(size: 14, weight: .regular))
+                    .scaledFont(size: 14, weight: .regular)
                     .foregroundStyle(Color(hex: "#625478"))
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
@@ -1056,11 +1070,11 @@ public struct OnboardingWelcomeView: View {
                 // Primary: Get Started
                 Button(action: onGetStarted) {
                     Text("Get Started")
-                        .font(.system(size: 16, weight: .bold))
+                        .scaledFont(size: 16, weight: .bold)
                         .foregroundStyle(Color.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
-                        .background(Color(hex: "#7C83BC"))
+                        .background(Color(hex: "#50578F"))
                         .clipShape(Capsule())
                         .shadow(color: Color(hex: "#7C83BC").opacity(0.35), radius: 8, x: 0, y: 4)
                 }
@@ -1071,7 +1085,7 @@ public struct OnboardingWelcomeView: View {
                 // Secondary: I already have an account
                 Button(action: onSignIn) {
                     Text("I already have an account")
-                        .font(.system(size: 15, weight: .semibold))
+                        .scaledFont(size: 15, weight: .semibold)
                         .foregroundStyle(Color(hex: "#1A1628"))
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
@@ -1088,7 +1102,7 @@ public struct OnboardingWelcomeView: View {
                 // Tertiary: Skip to app
                 Button(action: onSkip) {
                     Text("Explore without an account")
-                        .font(.system(size: 13, weight: .medium))
+                        .scaledFont(size: 13, weight: .medium)
                         .foregroundStyle(Color(hex: "#625478"))
                         .padding(.top, 6)
                 }
@@ -1175,7 +1189,7 @@ struct OnboardingConcernsView: View {
             .background(.white.opacity(0.9))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             if let error = errors.first(where: { $0.entryIndex == index }) {
-                Text(error.message).font(.caption).foregroundStyle(.red)
+                Text(error.message).font(.caption).foregroundStyle(Color(hex: "#B3302C"))
                     .accessibilityIdentifier("ingredient-error-\(index)")
             }
             if let ingredient = previewIngredient(index) {
