@@ -264,10 +264,16 @@ struct CatalogProductImageTests {
     }
 
     @Test func onlyPlainHttpsPhotoLinksAreLoaded() {
-        #expect(CatalogProductThumbnail.photoURL(for: product(imageUrl: "https://img.example.com/p.jpg"))?.host == "img.example.com")
+        #expect(CatalogPresentation.photoURL("https://img.example.com/p.jpg")?.host == "img.example.com")
         for bad in [nil, "", "  ", "http://img.example.com/p.jpg", "ftp://x/p.jpg", "not a url", "https://"] {
-            #expect(CatalogProductThumbnail.photoURL(for: product(imageUrl: bad)) == nil)
+            #expect(CatalogPresentation.photoURL(bad) == nil)
         }
+    }
+
+    @Test func photoLinkReachesTheDetailPageButNotTheCard() {
+        let item = ProductDetailItem(demoProduct: product(imageUrl: "https://img.example.com/p.jpg"))
+        #expect(item.imageUrl == "https://img.example.com/p.jpg")
+        #expect(ProductDetailItem(demoProduct: product(imageUrl: nil)).imageUrl == nil)
     }
 
     @Test func catalogJSONDecodesWithAndWithoutAnImageLink() throws {

@@ -39,6 +39,8 @@ public struct ProductDetailItem: Identifiable, Equatable {
     public var spf: Int?
     public var routineSnapshot: RoutineProductSnapshot? = nil
     public var savedLibraryID: String? = nil
+    /// Optional photo link from the catalog (shown on the detail page only).
+    public var imageUrl: String? = nil
     var libraryID: String { savedLibraryID ?? catalogId ?? id.uuidString }
     public var catalogId: String?
     
@@ -175,5 +177,6 @@ public struct ProductDetailItem: Identifiable, Equatable {
             catalogId: demoProduct.id
         )
         routineSnapshot = RoutineProductSnapshot(demoProduct)
+        imageUrl = demoProduct.imageUrl
     }
 }

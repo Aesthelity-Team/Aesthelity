@@ -64,9 +64,9 @@ public struct ProductArchHeroView: View {
                         .shadow(color: Color.black.opacity(0.08), radius: 3, x: 0, y: 2)
                         .offset(y: 8)
                     
-                    // Serum Dropper Bottle
-                    cosmeticBottleView
-                        .offset(y: -4)
+                    // Product photo when the catalog has one; the drawn bottle otherwise
+                    // (also while the photo loads or if it fails).
+                    productVisual
                 }
             }
             .offset(y: 8)
@@ -80,6 +80,25 @@ public struct ProductArchHeroView: View {
         .shadow(color: Color.black.opacity(0.10), radius: 12, x: 0, y: 6)
     }
     
+    @ViewBuilder
+    private var productVisual: some View {
+        if let url = CatalogPresentation.photoURL(product.imageUrl) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image {
+                    image.resizable().scaledToFit()
+                        .frame(width: 130, height: 150)
+                        .offset(y: -14)
+                        .accessibilityLabel("Photo of \(product.title)")
+                        .accessibilityIdentifier("product-detail-photo")
+                } else {
+                    cosmeticBottleView.offset(y: -4)
+                }
+            }
+        } else {
+            cosmeticBottleView.offset(y: -4)
+        }
+    }
+
     // Procedural Cosmetic Bottle View
     private var cosmeticBottleView: some View {
         VStack(spacing: 0) {

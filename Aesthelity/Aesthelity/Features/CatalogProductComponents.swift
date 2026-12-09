@@ -43,6 +43,15 @@ enum CatalogPresentation {
         }
     }
 
+    /// Product photos are only shown on the detail page, and only for plain https links.
+    /// Anything else (nil, blank, http, malformed) keeps the built-in illustration.
+    static func photoURL(_ link: String?) -> URL? {
+        guard let raw = link?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: raw), url.scheme?.lowercased() == "https",
+              url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     static func toastMessage(for period: RoutinePeriod) -> String {
         "Added to \(period == .am ? "AM" : "PM") routine"
     }
@@ -106,44 +115,6 @@ struct CatalogCategoryThumbnail: View {
     }
 }
 
-// MARK: - Product thumbnail (photo when we have one, category icon otherwise)
-
-struct CatalogProductThumbnail: View {
-    let product: DemoProduct
-
-    /// Only plain https links are loaded; anything else keeps the category icon.
-    static func photoURL(for product: DemoProduct) -> URL? {
-        guard let raw = product.imageUrl?.trimmingCharacters(in: .whitespacesAndNewlines),
-              let url = URL(string: raw), url.scheme?.lowercased() == "https",
-              url.host?.isEmpty == false else { return nil }
-        return url
-    }
-
-    var body: some View {
-        if let url = Self.photoURL(for: product) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFit()
-                        .padding(3)
-                        .frame(width: 48, height: 48)
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color(hex: "#DFD8F5"), lineWidth: 1))
-                        .accessibilityHidden(true)
-                default:
-                    // Loading and failure both show the icon, so the card never has a hole.
-                    CatalogCategoryThumbnail(category: product.category)
-                }
-            }
-            .frame(width: 48, height: 48)
-        } else {
-            CatalogCategoryThumbnail(category: product.category)
-        }
-    }
-}
-
 // MARK: - Ingredient status badge (darker text for contrast on white)
 
 struct CatalogIngredientStatusBadge: View {
@@ -183,7 +154,7 @@ struct CatalogProductCard: View {
         ZStack(alignment: .bottomTrailing) {
             Button(action: onSelect) {
                 HStack(spacing: 14) {
-                    CatalogProductThumbnail(product: product)
+                    CatalogCategoryThumbnail(category: product.category)
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
