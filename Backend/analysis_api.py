@@ -179,7 +179,10 @@ def _barcode_key(value: Any) -> str | None:
         return None
     checksum = sum(int(digit) * (1 if i % 2 == 0 else 3)
                    for i, digit in enumerate(reversed(value)))
-    return value.zfill(14) if checksum % 10 == 0 else None
+    if checksum % 10 != 0:
+        return None
+    # Treat EAN-13's leading-zero form as the same UPC-A code printed on pack.
+    return value[1:] if len(value) == 13 and value.startswith("0") else value
 
 
 def _barcode_index(products: Mapping[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -1290,21 +1293,23 @@ class APIHandler(BaseHTTPRequestHandler):
         if key is None:
             self._send(400, _error_body("INVALID_BARCODE", "Enter a valid retail barcode."))
             return
-        index = self.server.product_barcodes
-        if index is None:
-            self._send(503, _error_body("BARCODE_LOOKUP_UNAVAILABLE", "Barcode lookup is unavailable."))
+        # Product document IDs are the scanned barcode digits without padding. This is
+        # a single-document lookup and does not require loading a QA snapshot or
+        # scanning the products collection.
+        try:
+            document = self.server.db.collection("products").document(key).get()
+            if not document.exists:
+                self._send(200, {"contractVersion": 1, "barcodeKey": key, "status": "missing"})
+                return
+            product = _camel_product(document.id, document.to_dict() or {})
+        except Exception as error:
+            print(f"Firestore barcode lookup failed: {type(error).__name__}: {error}")
+            self._send(500, _error_body("INTERNAL_ERROR", "The barcode product could not be loaded."))
             return
 
-        matches = index.get(key, [])
-        result = {"contractVersion": 1, "barcodeKey": key, "snapshotVersion": self.server.product_snapshot[0]}
-        if not matches:
-            result["status"] = "missing"
-        elif len(matches) > 1:
-            result["status"] = "ambiguous"
-        else:
-            product = matches[0]
-            result["status"] = "matched" if product["ingredientListStatus"] == "complete" else "partial"
-            result["product"] = product
+        result = {"contractVersion": 1, "barcodeKey": key}
+        result["status"] = "matched" if product["ingredientListStatus"] == "complete" else "partial"
+        result["product"] = product
         self._send(200, result)
 
     def _list_products(self) -> None:
@@ -1325,15 +1330,6 @@ class APIHandler(BaseHTTPRequestHandler):
     def _get_product(self, product_id: str) -> None:
         if not product_id or "/" in product_id:
             self._send(404, _error_body("PRODUCT_NOT_FOUND", "The product was not found."))
-            return
-        snapshot = getattr(self.server, "product_snapshot", None)
-        if snapshot is not None:
-            version, products = snapshot
-            product = products.get(product_id)
-            if product is None:
-                self._send(404, _error_body("PRODUCT_NOT_FOUND", "The product was not found."))
-            else:
-                self._send(200, {"contractVersion": 1, "snapshotVersion": version, "product": product})
             return
         try:
             document = self.server.db.collection("products").document(product_id).get()

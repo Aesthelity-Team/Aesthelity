@@ -28,12 +28,10 @@ unchanged. Run the verifier's tests offline before using it with live data.
 
 ## Barcode lookup
 
-The authenticated barcode GET uses an in-memory index of the configured
-snapshot. Store explicit barcode metadata in the optional `barcode` field
-as a digit string. When that field is absent, an `obf-` ID supplies the code
-only if its full suffix passes retail barcode validation. The app and server
-keep leading zeros and compare the same 14-digit key. Duplicate keys are
-ambiguous. An absent snapshot makes lookup unavailable.
+Barcode scans fetch `/api/v1/products/obf-<barcode>` directly. The app
+converts iOS's leading-zero 13-digit EAN representation to the 12-digit UPC-A
+value printed on the package. The backend reads the Firestore document named
+`obf-<barcode>` and returns the entire document.
 
 ## Physical iPhone barcode QA
 

@@ -78,6 +78,11 @@ private struct PrivateDeleteResponse: Decodable {
     let id: String
 }
 
+private struct ProductLookupResponse: Decodable {
+    let contractVersion: Int
+    let product: DemoProduct
+}
+
 /// Every operation is bound to the Firebase user object that started it.
 /// Sign-out/re-sign-in, including to the same UID, invalidates its completion.
 @MainActor
@@ -128,9 +133,23 @@ struct AccountDataAPI {
     func barcodeMatch(key: String) async throws -> BarcodeMatch {
         try checkSession()
         guard RetailBarcode.key(for: key) == key else { throw APIClientError.invalidResponse }
-        let response = try await client.get(["api", "v1", "barcodes", key], as: BarcodeLookupResponse.self)
+        let productID = "obf-\(key)"
+        let response: ProductLookupResponse
+        do {
+            response = try await client.get(
+                ["api", "v1", "products", productID],
+                as: ProductLookupResponse.self
+            )
+        } catch APIClientError.notFound {
+            try checkSession()
+            return .missing
+        }
         try checkSession()
-        return try response.match(for: key)
+        guard response.contractVersion == 1,
+              response.product.id == productID,
+              !response.product.isFictional,
+              !response.product.name.isEmpty else { throw APIClientError.invalidResponse }
+        return .product(response.product)
     }
 
     func createLibraryProduct(_ product: ProductDetailItem) async throws {

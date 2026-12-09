@@ -11,7 +11,10 @@ enum RetailBarcode {
             total + Int(digit.element - 48) * (digit.offset.isMultiple(of: 2) ? 1 : 3)
         }
         guard sum.isMultiple(of: 10) else { return nil }
-        return String(repeating: "0", count: 14 - digits.count) + text
+        // iOS can report a UPC-A symbol as its equivalent 13-digit EAN-13
+        // value with a leading zero. Keep the 12 digits printed on the pack.
+        if digits.count == 13, text.first == "0" { return String(text.dropFirst()) }
+        return text
     }
 }
 
