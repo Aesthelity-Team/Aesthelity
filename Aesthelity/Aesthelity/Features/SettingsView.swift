@@ -239,8 +239,10 @@ public struct SettingsView: View {
                         .padding(.bottom, showsTabBar ? 24 : 36)
                 }
                 .padding(.horizontal, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                // Exactly the screen width, so no row can make the page pan sideways.
+                .containerRelativeFrame(.horizontal, alignment: .leading)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             
             // Bottom Tab Bar (if displayed standalone)
@@ -1127,7 +1129,9 @@ struct NotificationSettingsSheet: View {
                 NotificationSettingsSection(preferences: $preferences)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 16)
+                    .containerRelativeFrame(.horizontal)
             }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
         .background(Constants.semanticSurfaceBase)
         .onChange(of: preferences) { _, newValue in
