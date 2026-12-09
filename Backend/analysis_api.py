@@ -61,7 +61,7 @@ from Backend.agent.matching import (
     recognized_mode_enabled,
     summary_note,
 )
-from Backend.agent.research import FirestoreStore, Researcher, research_note
+from Backend.agent.research import FirestoreStore, KnowledgeCache, Researcher, research_note
 from Backend.agent.resolve_unmatched import (
     AnthropicResolveProvider,
     ai_resolve_enabled,
@@ -338,11 +338,21 @@ def _profiles(server: Any) -> Profiles | None:
     return profiles
 
 
+def _knowledge_cache(server: Any) -> KnowledgeCache:
+    """One process-wide analysis-knowledge cache, shared by every request this server handles."""
+
+    if getattr(server, "knowledge_cache", None) is None:
+        server.knowledge_cache = KnowledgeCache()
+    return server.knowledge_cache
+
+
 def _agent_team(server: Any) -> AgentTeam:
     return AgentTeam(
         guesser=_best_guess_provider(server),
         researcher=_researcher(server),
         store=_knowledge_store(server),
+        cache=_knowledge_cache(server),
+        background=getattr(server, "background_research", _research_in_background),
     )
 
 
@@ -622,7 +632,11 @@ def _research_in_background(work: Any) -> None:
 
 
 def _preserve_matching_gaps(result, required_gaps, original_coverage):
-    """Optional research cannot override verified identity/list/knowledge gaps."""
+    """Optional research cannot override verified identity/list gaps.
+
+    Knowledge gaps are deliberately not preserved here: they are recomputed from the final data by
+    refresh_check_coverage, so a gap that enrichment actually filled does not stay attached, and one that is
+    still open is reported again from the evidence itself."""
     if not required_gaps:
         return result
     present = {finding.get("findingID") for finding in result.get("findings", [])}
@@ -634,7 +648,7 @@ def _preserve_matching_gaps(result, required_gaps, original_coverage):
     for key in ("unknownIngredientCount",):
         coverage[key] = original_coverage.get(key, 0)
     result.pop("displayLabel", None)
-    result["summary"] = "The assessment has unresolved identity, ingredient list, or analysis knowledge gaps. Review coverage details."
+    result["summary"] = "The assessment has unresolved identity or ingredient list gaps. Review coverage details."
     return result
 
 
@@ -698,6 +712,26 @@ def _public_analysis_body(
             })
     coverage = dict(result.get("coverage") or {})
     coverage["status"] = completeness
+    limited = coverage.get("limitedIngredients") or []
+    if limited and not any(item.get("ruleID") == "coverage.analysis-knowledge-limited" for item in findings):
+        # ONE finding for every identified ingredient whose checks lack information (older app versions render
+        # each finding as a card). Identity is not in question; the per-ingredient detail is in coverage.
+        count = len(limited)
+        findings.append({
+            "findingID": str(uuid4()),
+            "ruleID": "coverage.analysis-knowledge-limited",
+            "ruleStatus": "system-coverage",
+            "outcome": "unknown",
+            "categoryID": "coverage-gap",
+            "productIDs": sorted({pid for item in limited for pid in item.get("productIDs", [])}),
+            "ingredientIDs": [item["ingredientID"] for item in limited],
+            "explanation": (f"Analysis information is limited for {count} identified ingredient{'s' if count != 1 else ''}, "
+                            "so some checks could not be completed for "
+                            f"{'them' if count != 1 else 'it'}. Their identities are not in question."),
+            "reason": "Some checks lack information for identified ingredients.",
+            "reasonCode": "analysis-knowledge-limited",
+            "limitations": ["A check without information is not a safety conclusion."],
+        })
     if outcome == "unknown":
         summary = "The assessment is incomplete. Review the coverage details. This is not a safety result."
     elif outcome == "noFindings" and coverage.get("noApplicableRules"):
@@ -983,7 +1017,7 @@ class APIHandler(BaseHTTPRequestHandler):
             if result.get("analysisProviderStatus") not in (None, "ok", "normalization_unavailable"):
                 print(f"AI analysis step did not complete: {result.get('analysisProviderStatus')}")
             required_gaps = [dict(finding) for finding in result.get("findings", [])
-                             if finding.get("ruleID") in {"coverage.unresolved-input", "coverage.analysis-knowledge-limited"}]
+                             if finding.get("ruleID") == "coverage.unresolved-input"]
             original_coverage = dict(result.get("coverage", {}))
             result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
             result = _agent_team(self.server).run(

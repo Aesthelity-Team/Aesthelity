@@ -13,8 +13,10 @@ underneath it:
   (two or more candidate IDs), or stays unknown.
 
 Loaded reference-tier matches have confirmed identities. Analysis knowledge
-availability is separate: reference-only rows carry analysisKnowledge=limited
-and analysisEligible=False, without losing their canonical ingredientID.
+availability is separate and is not decided here: rows carry
+analysisKnowledge=not-assessed until the analysis looks up actual records
+(analysis_engine/coverage.py). Reference-only rows keep analysisEligible=False
+and their canonical ingredientID.
 """
 
 from __future__ import annotations

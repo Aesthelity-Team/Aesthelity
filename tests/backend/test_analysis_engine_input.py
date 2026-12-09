@@ -61,7 +61,8 @@ class RowMappingTests(unittest.TestCase):
         row = self.product["ingredients"][1]
         self.assertEqual(row["canonicalName"], "4-ISOBUTYLRESORCINOL")
         self.assertIsNone(row["proposedName"])
-        self.assertEqual(row["analysisKnowledge"], "limited")
+        # Knowledge is looked up during analysis, never assumed from reference-tier membership.
+        self.assertEqual(row["analysisKnowledge"], "not-assessed")
         self.assertEqual(row["tier"], "reference")
         self.assertIn("reference-catalog", row["reason"])
 
@@ -249,15 +250,23 @@ class AnalysisEngineIntegrationTests(unittest.TestCase):
         self.assertEqual(rows[0]["mapping"], "confirmed")
         self.assertFalse(rows[0]["analysisEligible"])
         product = analysis_product("reference", rows, APPROVED, reference=reference, list_status="complete")
+        other = analysis_product("water", resolve(["Water"]), APPROVED, reference=reference, list_status="complete")
         provider = FakeProvider({"assessment": "no_findings", "findings": []})
         result = ENGINE.analyze_normalized_routine(
-            analysis_normalization([product]),
+            analysis_normalization([product, other]),
             {"period": "am", "recordedAllergies": {"status": "known", "ingredientIDs": []}},
             canonical_records(APPROVED, reference), [], provider)
         self.assertEqual(result["normalization"]["products"][0]["ingredients"][0]["status"], "matched")
         self.assertEqual(result["coverage"]["unknownIngredientCount"], 0)
         self.assertEqual(result["coverage"]["analysisKnowledgeGapCount"], 1)
+        limited = result["coverage"]["limitedIngredients"][0]
+        self.assertEqual((limited["ingredientID"], limited["checks"], limited["reason"]),
+                         ("4-isobutylresorcinol", ["interactions"], "no-knowledge-record"))
+        self.assertEqual(result["coverage"]["checks"]["identity"]["status"], "assessed")
+        self.assertEqual(result["coverage"]["checks"]["interactions"]["status"], "partial")
         self.assertEqual(result["completeness"], "incomplete")
+        self.assertEqual(result["coverage"]["assessmentLevel"], "limited")
+        self.assertFalse(any(f["ruleID"] == "coverage.analysis-knowledge-limited" for f in result["findings"]))
         self.assertTrue(all(f["outcome"] == "unknown" for f in result["findings"]))
         self.assertEqual(provider.contexts, [])
 

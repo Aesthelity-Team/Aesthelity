@@ -165,7 +165,8 @@ def _validate_inputs(
             continue
         ingredient_id, name = record.get("id"), record.get("canonicalName")
         if isinstance(ingredient_id, str) and _ID.fullmatch(ingredient_id) and isinstance(name, str) and name.strip():
-            normalized_record = {"id": ingredient_id, "canonicalName": name, "classes": record.get("classes", []), "analysisKnowledge": record.get("analysisKnowledge", "available")}
+            normalized_record = {"id": ingredient_id, "canonicalName": name, "classes": record.get("classes", []), "analysisKnowledge": record.get("analysisKnowledge", "available"),
+                                 "tier": "reference" if record.get("tier") == "reference" else "approved"}
             canonical_by_name.setdefault(_canonical_key(name), []).append(normalized_record)
             canonical_by_id[ingredient_id] = normalized_record
 
@@ -230,6 +231,8 @@ def _validate_inputs(
                     "canonicalName": matches[0]["canonicalName"],
                     "classes": matches[0]["classes"] if isinstance(matches[0]["classes"], list) else [],
                     "analysisKnowledge": matches[0]["analysisKnowledge"],
+                    # Approved-catalog classes are reviewed analysis knowledge; reference-tier rows have none yet.
+                    "tier": matches[0]["tier"],
                 }
                 resolved_rows.append(resolved_row)
             preserved = {
@@ -677,7 +680,14 @@ def analyze_normalized_routine(
         result["summary"] = "No evidence-backed findings were returned from the approved references. This is not a safety guarantee."
     else:
         result["summary"] = "The assessment is incomplete or includes findings. Review the evidence and coverage details."
+    referenced_ids: set[str] = set()
+    for reference in references:
+        criteria = reference.get("matchCriteria") or {}
+        referenced_ids.update(criteria.get("anyIngredientIDs", []) or [])
+        referenced_ids.update(criteria.get("allIngredientIDs", []) or [])
     result["_coverageInputs"] = {"products": products, "applicableReferences": [ref for ref in relevant_refs if _reference_matches_routine(ref, context)],
+                                 # Reviewed rules that name an ingredient are actual knowledge about it, applicable here or not.
+                                 "referencedIngredientIDs": sorted(referenced_ids),
                                  "recordedAllergies": dict(allergy_state),
                                  "allergyIDsKnown": all(identity in {r["id"] for r in canonical_records} for identity in allergy_state.get("ingredientIDs", [])),
                                  "skinProfile": routine_context.get("skinProfile") or {}}

@@ -165,21 +165,21 @@ class IngredientLifecycleTests(unittest.TestCase):
         self.assertEqual(lookup.call_count, 0)
         self.assertEqual(coverage_for_rows(rows), "complete")
 
-    def test_optional_research_cannot_remove_server_identity_list_or_knowledge_gaps(self):
+    def test_optional_research_cannot_remove_server_identity_or_list_gaps(self):
         required = [{"findingID": "identity", "ruleID": "coverage.unresolved-input"},
-                    {"findingID": "list", "ruleID": "coverage.unresolved-input"},
-                    {"findingID": "knowledge", "ruleID": "coverage.analysis-knowledge-limited"}]
+                    {"findingID": "list", "ruleID": "coverage.unresolved-input"}]
         enriched = {"completeness": "complete", "displayLabel": "No recorded conflicts",
                     "coverage": {"status": "complete", "unknownIngredientCount": 0},
-                    "findings": [{"findingID": "supported", "outcome": "caution"}, required[2]]}
-        result = _preserve_matching_gaps(enriched, required,
-                                        {"unknownIngredientCount": 1, "analysisKnowledgeGapCount": 1})
+                    "findings": [{"findingID": "supported", "outcome": "caution"}]}
+        result = _preserve_matching_gaps(enriched, required, {"unknownIngredientCount": 1})
         self.assertEqual(result["completeness"], "incomplete")
         self.assertEqual(result["coverage"]["unknownIngredientCount"], 1)
-        self.assertEqual(result["coverage"]["analysisKnowledgeGapCount"], 1)
-        self.assertEqual({f["findingID"] for f in result["findings"]}, {"supported", "identity", "list", "knowledge"})
-        self.assertEqual(len(result["findings"]), 4)
+        self.assertEqual({f["findingID"] for f in result["findings"]}, {"supported", "identity", "list"})
+        self.assertEqual(len(result["findings"]), 3)
         self.assertNotIn("displayLabel", result)
+        # Knowledge gaps are not frozen here; refresh_check_coverage recomputes them from the final data
+        # (see test_knowledge_coverage for stale-gap reconciliation).
+        self.assertNotIn("analysisKnowledgeGapCount", result["coverage"])
 
     def test_exclusions_do_not_hide_unknowns_or_make_empty_products_complete(self):
         packaging = ["Questions or comments?", "Made in USA.", "Distributed by Example Inc.",

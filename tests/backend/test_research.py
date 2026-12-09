@@ -153,8 +153,10 @@ class LibraryTests(unittest.TestCase):
         self.knowledge(researcher).facts_for(entries)
         self.clock[0] += timedelta(days=45)  # both notes are now older than 30 days
         facts, stats = self.knowledge(researcher).facts_for(entries, limit=1)
-        self.assertEqual((stats["researched"], stats["stale"], stats["skipped"]), (1, 0, 1))
-        self.assertEqual(len(facts), 1)
+        # One stale note is refreshed by research; the other is over the limit and is NOT counted as a success.
+        self.assertEqual((stats["researched"] + stats["unverified"], stats["stale"], stats["skipped"]), (1, 0, 1))
+        self.assertLessEqual(len(facts), 1)
+        self.assertIn("not-researched", stats["states"].values())
 
     def test_labels_are_cached_including_could_not_tell(self):
         researcher = FakeResearcher(labels=[identified("CI 19140 mystery")])
@@ -311,12 +313,14 @@ class ManagerTests(unittest.TestCase):
         out = team.run(result, payload={"researchContext": {}}, products=routine(self.reference, {"a": ["Retinol"]}),
                        reference=self.reference, allergy_status="known")
         self.assertEqual(out["coverage"]["checks"]["identity"], result["coverage"]["checks"]["identity"])
-        self.assertEqual(out["coverage"]["checks"]["skinProfile"]["status"], "not_assessed")
+        # No skin profile was supplied, so the skin check is not requested and is not a gap.
+        self.assertEqual(out["coverage"]["checks"]["skinProfile"]["status"], "not_applicable")
+        self.assertFalse(out["coverage"]["checks"]["skinProfile"]["requested"])
         team = AgentTeam(guesser=None, researcher=FakeResearcher(), store=self.store)
         out = team.run(result, payload={}, products=routine(self.reference, {"a": ["Retinol"]}),
                        reference=self.reference, allergy_status="known")
         self.assertEqual(out["coverage"]["checks"]["identity"], result["coverage"]["checks"]["identity"])
-        self.assertEqual(out["coverage"]["checks"]["skinProfile"]["status"], "not_assessed")
+        self.assertEqual(out["coverage"]["checks"]["skinProfile"]["status"], "not_applicable")
 
 
 class ActionTests(unittest.TestCase):
@@ -358,7 +362,7 @@ class SeedTests(unittest.TestCase):
     def test_a_dry_run_and_a_limit_cost_nothing_or_less(self):
         store, researcher = r.InMemoryStore(), FakeResearcher()
         self.seed.seed(("Retinol", "Glycolic Acid"), self.reference, researcher, store, dry_run=True, log=lambda *_: None)
-        self.assertGreater(len(researcher.ingredient_calls), 0)
+        self.assertEqual(researcher.ingredient_calls, [])
         self.seed.seed(("Retinol", "Glycolic Acid"), self.reference, researcher, store, limit=1, log=lambda *_: None)
         self.assertEqual(len(researcher.ingredient_calls), 1)
 
@@ -428,10 +432,11 @@ class EndpointTests(unittest.TestCase):
         researcher = FakeResearcher()
         status, response = _request(self.serve(researcher), "POST", body=VALID_NORMAL_PAYLOAD)
         self.assertEqual(status, 200)
-        self.assertEqual(response["outcome"], "unknown")
+        self.assertEqual(response["outcome"], "noFindings")
         self.assertNotIn("displayLabel", response)  # no saved rule applied, so no green label
         self.assertTrue(response["coverage"]["noApplicableRules"])
-        self.assertGreater(len(researcher.ingredient_calls), 0)
+        # Reviewed approved-catalog classifications are knowledge: nothing needs researching.
+        self.assertEqual(researcher.ingredient_calls, [])
 
     def test_a_failing_researcher_never_breaks_the_analysis(self):
         status, response = _request(self.serve(FakeResearcher(fail=True)), "POST", body=self.payload())

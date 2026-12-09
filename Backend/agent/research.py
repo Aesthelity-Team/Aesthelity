@@ -609,6 +609,15 @@ class FirestoreStore:
     def get_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
         return batch_get(self.db, COLLECTION, keys)
 
+    def fetch_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """One bounded batch read for analysis knowledge. Raises on failure so the caller does not cache an outage
+        as "missing", and never falls back to one read per document."""
+        if not keys:
+            return {}
+        refs = [self.db.collection(COLLECTION).document(key) for key in keys]
+        return {snapshot.id: snapshot.to_dict() or {} for snapshot in self.db.get_all(refs, timeout=5, retry=None)
+                if snapshot.exists}
+
     def get_identities(self, keys: list[str]) -> dict[str, dict[str, Any]]:
         """One bounded cache read for verification; never retry per document."""
         if not keys:
@@ -697,67 +706,247 @@ def _priority(entry: Mapping[str, Any]) -> tuple[int, str]:
     return (0 if entry["classes"] & ACTIVE_CLASSES else 1, entry["name"])
 
 
-class Knowledge:
-    """Library lookups plus research for what is missing or old."""
+def empty_retry_age() -> timedelta:
+    """How long a research run that verified nothing is remembered in this process before it may be retried.
+    Kept in memory only: an empty result adds no reusable knowledge, so it is never written."""
+    return timedelta(hours=_int_env("AESTHELITY_RESEARCH_EMPTY_RETRY_HOURS", 6, 1, 24 * 30))
 
-    def __init__(self, store: Any, researcher: Any, *, now: Callable[[], datetime] = _now):
+
+class KnowledgeCache:
+    """Process-wide, versioned read-through cache for `ref-<ingredientID>` knowledge documents.
+
+    Key: (research playbook version, library key). Scope: one backend process, shared by all requests.
+    - A found document is kept `found_ttl` seconds (AESTHELITY_KNOWLEDGE_CACHE_SECONDS, default 600). Whether it is
+      still fresh enough to use is decided on every use by its own `researchedAt`, so this TTL only bounds how long
+      another instance's newer write can go unseen.
+    - A missing document is kept `missing_ttl` seconds (default 120), so one absent document is not fetched again on
+      every request, but a document written elsewhere shows up soon.
+    - A research run that verified nothing is remembered for `empty_retry_age()` and never persisted.
+    - A failed read is never cached: an outage is not proof that no knowledge exists.
+    - A failed research provider is skipped for `provider_backoff` seconds (default 60), then tried again.
+    - A process restart empties everything; the next request rereads only what it needs.
+    Concurrent requests that need the same uncached research share one in-flight run, and only that run writes.
+    """
+
+    def __init__(self, *, found_ttl: float | None = None, missing_ttl: float = 120.0, provider_backoff: float = 60.0,
+                 clock: Callable[[], float] | None = None):
+        import threading
+        import time
+
+        self.found_ttl = float(_int_env("AESTHELITY_KNOWLEDGE_CACHE_SECONDS", 600, 0, 86_400)) if found_ttl is None else found_ttl
+        self.missing_ttl, self.provider_backoff = missing_ttl, provider_backoff
+        self.clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._entries: dict[tuple[str, str], tuple[float, str, Any]] = {}
+        self._inflight: dict[tuple[str, str], Any] = {}
+        self._provider_down_until = 0.0
+        self.counters = {"documentReads": 0, "readBatches": 0, "writes": 0, "researchCalls": 0, "coalesced": 0}
+
+    def _get(self, version: str, key: str) -> tuple[str, Any] | None:
+        entry = self._entries.get((version, key))
+        if entry is None:
+            return None
+        if entry[0] <= self.clock():
+            self._entries.pop((version, key), None)
+            return None
+        return entry[1], copy.deepcopy(entry[2])
+
+    def lookup(self, store: Any, version: str, keys: list[str]) -> tuple[dict[str, tuple[str, Any]], bool]:
+        """{key: (kind, doc)} for kind in found/missing/empty, and whether every needed read succeeded.
+        Only cache misses are read, once, in one bounded batch."""
+        out: dict[str, tuple[str, Any]] = {}
+        misses = []
+        with self._lock:
+            for key in dict.fromkeys(keys):
+                hit = self._get(version, key)
+                if hit is None:
+                    misses.append(key)
+                else:
+                    out[key] = hit
+        if not misses or store is None:
+            return out, True
+        try:
+            fetch = getattr(store, "fetch_many", None) or store.get_many
+            docs = fetch(misses)
+        except Exception:
+            return out, False
+        now = self.clock()
+        with self._lock:
+            self.counters["documentReads"] += len(misses)  # Firestore bills each requested document, found or not
+            self.counters["readBatches"] += 1
+            for key in misses:
+                doc = docs.get(key)
+                if doc is None:
+                    self._entries[(version, key)] = (now + self.missing_ttl, "missing", None)
+                    out[key] = ("missing", None)
+                else:
+                    self._entries[(version, key)] = (now + self.found_ttl, "found", copy.deepcopy(doc))
+                    out[key] = ("found", doc)
+        return out, True
+
+    def remember_empty(self, version: str, key: str, age: timedelta) -> None:
+        with self._lock:
+            self._entries[(version, key)] = (self.clock() + age.total_seconds(), "empty", None)
+
+    def put(self, store: Any, version: str, key: str, doc: dict[str, Any]) -> None:
+        if store is not None:
+            store.put(key, doc)
+            with self._lock:
+                self.counters["writes"] += 1
+        with self._lock:
+            self._entries[(version, key)] = (self.clock() + self.found_ttl, "found", copy.deepcopy(doc))
+
+    def provider_down(self) -> bool:
+        return self.clock() < self._provider_down_until
+
+    def mark_provider_down(self) -> None:
+        with self._lock:
+            self._provider_down_until = self.clock() + self.provider_backoff
+
+    def run_once(self, version: str, key: str, work: Callable[[], Any], *, timeout: float) -> tuple[Any, bool]:
+        """(result, leader). The first caller runs `work`; concurrent callers for the same key wait for that result
+        instead of starting their own. Only the leader may write what it produced."""
+        from concurrent.futures import Future
+
+        with self._lock:
+            future = self._inflight.get((version, key))
+            leader = future is None
+            if leader:
+                future = Future()
+                self._inflight[(version, key)] = future
+                self.counters["researchCalls"] += 1
+            else:
+                self.counters["coalesced"] += 1
+        if not leader:
+            try:
+                return future.result(timeout=timeout), False
+            except Exception:
+                return None, False
+        try:
+            result = work()
+            future.set_result(result)
+            return result, True
+        except BaseException as error:
+            future.set_exception(error)
+            raise
+        finally:
+            with self._lock:
+                self._inflight.pop((version, key), None)
+
+
+class Knowledge:
+    """Library lookups plus research for what is missing or old.
+
+    Lookup order for each unique ingredient: this request's results, the process cache, then one batched read of
+    the remaining cache misses, then (only where still missing, allowed and within budget) research by canonical
+    identity. Identity is never re-resolved here.
+    """
+
+    def __init__(self, store: Any, researcher: Any, *, now: Callable[[], datetime] = _now,
+                 cache: KnowledgeCache | None = None):
         self.store, self.researcher, self.now = store, researcher, now
+        self.cache = cache if cache is not None else KnowledgeCache()
 
     def facts_for(self, routine, *, limit=None, required_kinds=None):
         """Bounded reuse/research of verified subject-specific claims only.
 
-        Expired, unrelated, unchecked and empty evidence cannot close coverage.
-        The cache stores positive claims only, not successful-unknown placeholders.
+        Expired, unrelated, unchecked and empty evidence cannot close coverage. Only validated, changed claims are
+        written, once per ingredient. `stats["states"]` gives each looked-up key's knowledge state:
+        available, limited (looked up/researched, nothing usable for the needed checks), not-researched, or
+        unavailable (a provider or the library read failed).
         """
         version = playbook.load("research").version
         required_kinds = required_kinds or {}
         eligible = sorted((entry for entry in routine.values() if entry["resolved"] and
                            (entry["notable"] or entry.get("neededChecks"))), key=_priority)
         wanted = eligible[:24]  # bounded keyed cache reads, never a collection scan
+        states: dict[str, str] = {entry["key"]: "not-researched" for entry in eligible[24:]}
         stats = {"reused": 0, "researched": 0, "failed": 0, "skipped": len(eligible) - len(wanted),
-                 "stale": 0, "unverified": 0}
-        try:
-            docs = self.store.get_many([entry["key"] for entry in wanted]) if self.store is not None else {}
-        except Exception:
-            docs = {}
+                 "stale": 0, "unverified": 0, "states": states}
+        docs, read_ok = self.cache.lookup(self.store, version, [entry["key"] for entry in wanted])
+        now = self.now()
         facts, todo = {}, []
         for entry in wanted:
-            doc = docs.get(entry["key"])
-            current = verified_claims(doc.get("facts", []), entry["name"]) if _fresh(doc, version, self.now()) else []
+            key = entry["key"]
+            kind, doc = docs.get(key, ("missing", None))
+            needed = required_kinds.get(key, set())
+            if kind == "empty":  # researched recently in this process; nothing verified
+                states[key] = "limited"
+                continue
+            current = verified_claims(doc.get("facts", []), entry["name"]) if kind == "found" and _fresh(doc, version, now) else []
             if current:
-                facts[entry["key"]] = current
-            if current and required_kinds.get(entry["key"], set()).issubset({fact["kind"] for fact in current}):
-                stats["reused"] += 1
-            else:
-                todo.append(entry)
-        limit = max_ingredients_per_analysis() if limit is None else max(0, limit)
-        stats["skipped"] += max(0, len(todo) - limit)
-        todo = todo[:limit]
-        def work(entry):
-            try:
-                return entry, self.researcher.research_ingredient(entry["name"], entry["aliases"])
-            except Exception:
-                return entry, None
-        if todo and self.researcher is not None:
-            with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
-                outcomes = list(pool.map(work, todo))
-        else:
-            outcomes = [(entry, None) for entry in todo]
-        for entry, raw in outcomes:
-            if raw is None:
+                facts[key] = current
+            if kind == "found" and _fresh(doc, version, now):
+                # Research is per ingredient, not per check: a fresh run is not repeated just because it lacks a
+                # claim kind. That kind stays limited until the document ages out.
+                if current and needed.issubset({fact["kind"] for fact in current}):
+                    stats["reused"] += 1
+                    states[key] = "available"
+                else:
+                    states[key] = "limited" if current or needed else "available"
+                    if current:
+                        stats["reused"] += 1
+                continue
+            if not read_ok and key not in docs:
+                states[key] = "unavailable"  # never research blind while the library cannot be read
                 stats["failed"] += 1
                 continue
+            todo.append(entry)
+        limit = max_ingredients_per_analysis() if limit is None else max(0, limit)
+        stats["skipped"] += max(0, len(todo) - limit)
+        for entry in todo[limit:]:
+            states[entry["key"]] = "not-researched"
+        todo = todo[:limit]
+        if not todo:
+            return facts, stats
+        if self.researcher is None:
+            for entry in todo:
+                states[entry["key"]] = "not-researched"
+            return facts, stats
+
+        def research(entry):
+            if self.cache.provider_down():
+                raise ResearchError("unavailable", "provider backoff")
+            return self.researcher.research_ingredient(entry["name"], entry["aliases"])
+
+        def work(entry):
+            try:
+                raw, leader = self.cache.run_once(version, entry["key"], lambda: research(entry),
+                                                  timeout=RESEARCH_CALL_SECONDS)
+                return entry, raw, leader
+            except Exception:
+                self.cache.mark_provider_down()  # do not keep calling a failing provider in this or the next request
+                return entry, None, True
+
+        with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
+            outcomes = list(pool.map(work, todo))
+        for entry, raw, leader in outcomes:
+            key = entry["key"]
+            if raw is None:
+                stats["failed"] += 1
+                states[key] = "unavailable"
+                continue
             checked = verified_claims(raw, entry["name"])
+            needed = required_kinds.get(key, set())
             if not checked:
                 stats["unverified"] += 1
+                states[key] = "limited"
+                if leader:
+                    self.cache.remember_empty(version, key, empty_retry_age())
                 continue
             stats["researched"] += 1
-            merged = { (fact["kind"], fact["text"]): fact for fact in [*facts.get(entry["key"], []), *checked] }
-            facts[entry["key"]] = list(merged.values())
-            if self.store is not None:
-                self.store.put(entry["key"], {"key": entry["key"], "name": entry["name"], "aliases": entry["aliases"],
-                    "ingredientID": entry.get("ingredientID"), "version": version, "claimPolicy": CLAIM_POLICY,
-                    "researchedAt": self.now().isoformat(timespec="seconds"), "facts": facts[entry["key"]]})
+            facts[key] = checked
+            states[key] = "available" if needed.issubset({fact["kind"] for fact in checked}) else "limited"
+            if not leader:
+                continue  # the run that produced this result already wrote it
+            # Write only validated, reusable claims. The prior document is the one already read above (no extra
+            # read-before-write); since it was stale or missing, the refreshed researchedAt must be stored even when
+            # the claims are unchanged, or every later request would research again.
+            self.cache.put(self.store, version, key, {
+                "key": key, "name": entry["name"], "aliases": entry["aliases"],
+                "ingredientID": entry.get("ingredientID"), "version": version, "claimPolicy": CLAIM_POLICY,
+                "provenance": "ai-research-source-verified",  # never marked as internally reviewed
+                "researchedAt": self.now().isoformat(timespec="seconds"), "facts": checked})
         return facts, stats
 
     def identify(self, labels: list[str]) -> tuple[list[dict[str, Any]], bool]:

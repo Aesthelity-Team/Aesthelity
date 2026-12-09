@@ -20,7 +20,7 @@ from Backend.agent.matching import (
 )
 from analysis_engine.coverage import refresh_check_coverage
 from Backend.agent.research import (
-    Knowledge, apply_research, routine_ingredients, select_notes, unidentified_labels,
+    Knowledge, KnowledgeCache, apply_research, routine_ingredients, select_notes, unidentified_labels,
 )
 
 
@@ -31,8 +31,14 @@ def _strings(values: Any, limit: int) -> list[str]:
 
 
 class AgentTeam:
-    def __init__(self, *, guesser: Any = None, researcher: Any = None, store: Any = None):
+    def __init__(self, *, guesser: Any = None, researcher: Any = None, store: Any = None,
+                 cache: KnowledgeCache | None = None, background: Any = None):
+        """`cache` is the process-wide knowledge cache (a fresh one per team when omitted, so one request still
+        looks up each ingredient once). `background(work)` runs research that was deferred to keep a request
+        within its deadline; without it, deferred research simply waits for a later request."""
         self.guesser, self.researcher, self.store = guesser, researcher, store
+        self.cache = cache if cache is not None else KnowledgeCache()
+        self.background = background
 
     def run(
         self,
@@ -76,13 +82,23 @@ class AgentTeam:
                     needed.add("skin-fit")
                 entry["neededChecks"] = bool(needed)
                 required[entry["key"]] = needed
-            knowledge = Knowledge(self.store, self.researcher if allow_research else None)
+            knowledge = Knowledge(self.store, self.researcher if allow_research else None, cache=self.cache)
             facts, stats = knowledge.facts_for(routine, required_kinds=required)
+            states = stats.get("states", {})
+            deferred = {key: routine[key] for key, state in states.items()
+                        if state == "not-researched" and required.get(key)}
+            if deferred and not allow_research and self.researcher is not None and self.background is not None:
+                later = Knowledge(self.store, self.researcher, cache=self.cache)
+                self.background(lambda: later.facts_for(deferred, required_kinds=required))
+                result.setdefault("coverage", {}).setdefault("limitations", []).append(
+                    "Analysis information for some ingredients is still being gathered. Analyze again later to include it.")
             # Identity resolution is owned by the catalog-backed verifier, not research prose.
             research = {"notes": select_notes(routine, facts, skin, reference), "identified": [], "stats": stats}
             out = apply_research(result, research, reference, allergy_status=allergy_status, resolve_gaps=False)
             out["_verifiedResearchFacts"] = {entry["ingredientID"]: facts.get(entry["key"], [])
                                              for entry in routine.values() if entry.get("ingredientID")}
+            out["_knowledgeStates"] = {entry["ingredientID"]: states[entry["key"]]
+                                       for entry in routine.values() if entry.get("ingredientID") and entry["key"] in states}
             return refresh_check_coverage(out)
         except Exception as error:
             print(f"AI research skipped: {type(error).__name__}")
