@@ -7,6 +7,7 @@ struct SavedPersonalAnalysis: Codable {
     let response: AnalysisResponsePayload
     let productNames: [String: String]
     let savedAt: Date
+    var confidenceInputKey: Data? = nil
 }
 
 struct ResearchSkin: Codable, Equatable {

@@ -1152,6 +1152,16 @@ def apply_research(
     stats = research.get("stats") or {}
     coverage["researchReusedCount"] = stats.get("reused", 0)
     coverage["researchNewCount"] = stats.get("researched", 0)
+    if stats.get("unverified", 0) > 0:
+        coverage["researchUnverifiedCount"] = stats["unverified"]
+    if stats.get("skipped", 0) > 0:
+        coverage["researchSkippedCount"] = stats["skipped"]
+        # Budget reached: the analysis is still complete and usable; these ingredients stay open knowledge gaps
+        # (they are not counted as "no concern") and are picked up by a later explicit analysis.
+        coverage.setdefault("limitations", []).append(
+            f"Supporting information was gathered for part of the routine; {stats['skipped']} "
+            "ingredient(s) were not looked up this time."
+        )
     if resolved_rows:
         coverage["researchIdentified"] = resolved_rows
         coverage["unknownIngredientCount"] = max(0, int(coverage.get("unknownIngredientCount", 0)) - len(resolved_rows))

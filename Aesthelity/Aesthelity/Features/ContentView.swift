@@ -170,6 +170,7 @@ struct ContentView: View {
     @State var selectedPeriod: RoutinePeriod = .am
     @State var selectedTab: Int = 0
     @State var showAnalysisSheet: Bool = false
+    @State private var analysisActivities: [UUID: RoutineAnalysisActivity] = [:]
     @State var showClashDemo: Bool = false
     @State var showJournalSheet: Bool = false
     @State var showCalendarSheet: Bool = false
@@ -697,17 +698,12 @@ struct ContentView: View {
                 }
             }
             
-            // View Analysis Link
-            Button(action: {
-                showAnalysisSheet = true
-            }) {
-                Text(">> View analysis")
-                    .font(.system(size: 11, weight: .medium))
-                    .underline()
-                    .foregroundStyle(Constants.analysisLink)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain)
+            RoutineConfidenceFooter(
+                routine: usesInjectedSteps ? nil : selectedPeriodRoutine,
+                steps: currentSteps, period: selectedPeriod, store: routineStore.analyses,
+                refresh: showAnalysisSheet, open: { showAnalysisSheet = true },
+                activity: selectedPeriodRoutine.flatMap { analysisActivities[$0.id] }
+            )
         }
         .padding(.top, 24)
         .padding(.bottom, 15)
@@ -1181,7 +1177,11 @@ struct ContentView: View {
             routineID: usesInjectedSteps ? nil : selectedPeriodRoutine?.id,
             period: selectedPeriod,
             routines: routineStore,
-            onDismiss: { showAnalysisSheet = false }
+            onDismiss: { showAnalysisSheet = false },
+            onAnalysisActivity: { activity in
+                guard let id = selectedPeriodRoutine?.id else { return }
+                analysisActivities[id] = activity
+            }
         )
     }
     

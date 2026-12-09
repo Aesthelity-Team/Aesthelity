@@ -8,6 +8,7 @@ struct RoutineAnalysisView: View {
     var period: RoutinePeriod = .am
     @ObservedObject var routines: RoutineStore = .shared
     let onDismiss: () -> Void
+    var onAnalysisActivity: (RoutineAnalysisActivity?) -> Void = { _ in }
     @EnvironmentObject private var products: ManualProductStore
     @ObservedObject private var auth = FirebaseAuthService.shared
     @EnvironmentObject private var profileStore: SkinProfileStore
@@ -20,6 +21,7 @@ struct RoutineAnalysisView: View {
     @State private var message: String?
     @State private var needsSignIn = false
     @State private var saveNote: String?
+    @State private var savedAnalysisNeedsUpdating = false
     @State private var clashAlert: IngredientClashAlert?
     /// Ingredient lists the person asked for, by product. Nothing is requested until a button is tapped.
     @State private var explained: [String: IngredientExplanationProduct] = [:]
@@ -146,6 +148,13 @@ struct RoutineAnalysisView: View {
                             .accessibilityIdentifier("personal-analysis-message")
                     }
                     if let result {
+                        if let confidence = RoutineConfidence.evaluate(result) {
+                            RoutineConfidenceBreakdown(confidence: confidence)
+                        } else {
+                            Text("Analysis confidence needs updating. Analyze again to include the information needed for a rating.")
+                                .font(.subheadline)
+                                .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                        }
                         PersonalAnalysisResultView(
                             result: result.response,
                             names: result.productNames,
@@ -162,7 +171,11 @@ struct RoutineAnalysisView: View {
                             load: { productID in loadExplanations(for: result, productID: productID) }
                         )
                         analysisStatusLine(result)
-                    } else {
+                    } else if savedAnalysisNeedsUpdating && !busy {
+                        Text("Needs updating. This routine or its analysis inputs have changed. Analyze again for current confidence.")
+                            .font(.subheadline)
+                            .foregroundStyle(AppTheme.Semantic.inkSecondary)
+                    } else if !busy && message == nil {
                         Text("No compatibility assessment has been generated for this routine.")
                             .font(.system(size: 13))
                             .foregroundStyle(AppTheme.Semantic.inkSecondary)
@@ -303,7 +316,7 @@ struct RoutineAnalysisView: View {
         let selectedPeriod = currentRoutine?.period ?? period
         let selectedAllergies = allergyPayload
         let selectedProfile = profileStore.profile
-        if action == .analyze { result = nil }
+        if action == .analyze { result = nil; onAnalysisActivity(.analyzing) }
         task = Task { @MainActor in
             defer { if operation == id { busy = false } }
             do {
@@ -314,10 +327,8 @@ struct RoutineAnalysisView: View {
                     research: ResearchContext.make(profile: selectedProfile, names: names))
                 // Only show a saved result for exactly this routine as it is now; otherwise show nothing.
                 func matches(_ saved: SavedPersonalAnalysis, _ routineID: UUID) -> Bool {
-                    saved.schemaVersion == 1 && saved.routineID == routineID
-                        && saved.request == payload && saved.productNames == names
-                        && (try? AccountDataAPI.validate(saved.response, for: payload,
-                                                         catalogVersion: normalizer.catalogVersion)) != nil
+                    saved.matches(routineID: routineID, request: payload, names: names,
+                                  catalogVersion: normalizer.catalogVersion, steps: selectedSteps)
                 }
                 let value: SavedPersonalAnalysis
                 var note: String?
@@ -349,7 +360,9 @@ struct RoutineAnalysisView: View {
                         }
                     }
                     value = SavedPersonalAnalysis(schemaVersion: 1, routineID: routineID ?? UUID(), request: savedRequest,
-                                                  response: response, productNames: names, savedAt: Date())
+                                                  response: response, productNames: names, savedAt: Date(),
+                                                  confidenceInputKey: PersonalAnalysisInput.confidenceKey(
+                                                    allowedInputKey == key ? selectedSteps : refreshed))
                     // Kept on this phone, replacing the last one. It goes to the account only with
                     // Save to account. A failed save never hides the result.
                     if routineID != nil {
@@ -362,10 +375,12 @@ struct RoutineAnalysisView: View {
                     }
                 case .autoLoad:
                     guard let routineID else { return }
-                    if let local = routines.analyses.load(routineID: routineID), matches(local, routineID) {
+                    let local = routines.analyses.load(routineID: routineID)
+                    if let local, matches(local, routineID) {
                         value = local
                         note = "Saved on this phone."
                     } else {
+                        savedAnalysisNeedsUpdating = local != nil
                         // An analysis saved to the account earlier (for example, before a sign-out).
                         let api = try AccountDataAPI.configured()
                         let loaded = try await api.load("analyses", id: routineID.uuidString, as: SavedPersonalAnalysis.self)
@@ -378,16 +393,20 @@ struct RoutineAnalysisView: View {
                 }
                 guard operation == id, allowedInputKey == inputKey else { return }
                 result = value
+                if action == .analyze { onAnalysisActivity(nil) }
+                savedAnalysisNeedsUpdating = false
                 saveNote = note
                 // Only a fresh analysis raises the pop-up; reopening a saved one stays quiet.
                 if action == .analyze, IngredientClashAlert.isEnabled(RoutineReminderPolicy.currentPreferences()) {
                     clashAlert = IngredientClashAlert(response: value.response, productNames: value.productNames)
                 }
             } catch is CancellationError {
+                if operation == id, action == .analyze { onAnalysisActivity(nil) }
             } catch {
                 // Loading a saved result stays silent. Only a requested analysis reports problems.
                 guard operation == id, action == .analyze else { return }
                 message = error.localizedDescription
+                onAnalysisActivity(.failed)
                 needsSignIn = (error as? APIClientError) == .signInRequired
             }
         }
@@ -431,6 +450,8 @@ struct RoutineAnalysisView: View {
     }
 
     private func invalidate() {
+        if busy { onAnalysisActivity(nil) }
+        if result != nil { savedAnalysisNeedsUpdating = true }
         verificationRefreshKey = nil
         task?.cancel()
         explanationTask?.cancel()

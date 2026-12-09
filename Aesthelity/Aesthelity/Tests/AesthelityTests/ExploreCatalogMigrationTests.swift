@@ -5,7 +5,7 @@ import Testing
 /// Explore owns the catalog presentation now. These tests use injected fixtures only:
 /// no network, no shared-store loads, no writes.
 @MainActor
-struct ExploreCatalogMigrationTests {
+struct ExploreCatalogPresentationTests {
     private func product(_ id: String, name: String, brand: String = "Example",
                          category: DemoProductCategory = .cleanser, subtype: String = "gel",
                          verified: Bool = false) -> DemoProduct {

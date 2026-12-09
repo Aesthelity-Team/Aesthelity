@@ -139,6 +139,22 @@ class LibraryTests(unittest.TestCase):
         self.knowledge(researcher).facts_for(entries)
         self.assertEqual([name.lower() for name, _ in researcher.ingredient_calls], ["retinol"])
 
+    def test_budget_exhaustion_is_reported_and_leaves_a_usable_analysis(self):
+        out = r.apply_research(
+            {"findings": [], "coverage": {}},
+            {"identified": [], "notes": [], "stats": {"reused": 1, "researched": 2, "skipped": 3, "unverified": 1}},
+            None, allergy_status=None,
+        )
+        cov = out["coverage"]
+        self.assertEqual((cov["researchSkippedCount"], cov["researchUnverifiedCount"]), (3, 1))
+        self.assertTrue(any("3 ingredient(s) were not looked up" in t for t in cov.get("limitations", [])))
+
+    def test_no_skip_means_no_budget_limitation(self):
+        out = r.apply_research({"findings": [], "coverage": {}},
+                               {"identified": [], "notes": [], "stats": {"skipped": 0}}, None, allergy_status=None)
+        self.assertFalse(any("not looked up" in t for t in out["coverage"].get("limitations", [])))
+        self.assertNotIn("researchSkippedCount", out["coverage"])
+
     def test_previous_playbook_notes_require_fresh_claim_verification(self):
         researcher = FakeResearcher({"retinol": [fact()]})
         entries = self.ingredients({"a": ["Retinol"]})

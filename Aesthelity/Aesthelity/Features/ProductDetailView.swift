@@ -778,7 +778,7 @@ public struct ProductDetailView: View {
                 subtitle: "\(product.brand) · \(product.category.rawValue)",
                 period: period,
                 productId: product.id,
-                product: product.routineSnapshot
+                product: product.resolvedRoutineSnapshot
             )
             withAnimation {
                 routineToastMessage = "Added \(product.title) to \(routineName)!"

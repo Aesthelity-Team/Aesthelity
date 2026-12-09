@@ -90,13 +90,13 @@ final class IntegrationJourneyUITests: XCTestCase {
 
     @MainActor
     private func verifyAnalysisAndRetry(_ app: XCUIApplication, name: String, partial: Bool) {
-        let analysis = app.buttons[">> View analysis"]
+        let analysis = app.buttons["home.viewRoutineAnalysis"]
         reveal(analysis, in: app)
         analysis.tap()
         XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 5))
         let screen = app.scrollViews["routine-analysis-scroll"]
         XCTAssertTrue(screen.waitForExistence(timeout: 5))
-        let order = screen.staticTexts[partial ? "Layering order is uncertain" : "Suggested layering order"].firstMatch
+        let order = screen.staticTexts["Suggested layering order"].firstMatch
         reveal(order, in: app)
         XCTAssertTrue(order.exists)
         let firstProduct = partial ? "1. Gentle Gel Cleanser (Fictional)" : "1. Retinol Night Serum (Fictional)"
@@ -117,6 +117,7 @@ final class IntegrationJourneyUITests: XCTestCase {
         }
         capture("Analysis failure preserves \(name)", app: app)
         app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Analysis failed. Open analysis to retry."].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -166,4 +167,25 @@ final class IntegrationJourneyUITests: XCTestCase {
         verifyAnalysisAndRetry(app, name: "QA skipped journey", partial: true)
         verifyRelaunch(app, name: "QA skipped journey", skipped: true)
     }
+    @MainActor
+    func testConfidenceFooterOpensCorrectRoutineWithLargeText() {
+        let app = launchFresh()
+        finishProfile(app, skipped: true)
+        createRoutine(app, name: "Confidence navigation")
+        app.terminate()
+        app.launchArguments = ["--pf01-ui-testing", "--rt02-ui-testing",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let link = app.buttons["home.viewRoutineAnalysis"]
+        reveal(link, in: app)
+        XCTAssertTrue(link.label.contains("Confidence navigation"))
+        XCTAssertTrue(app.staticTexts["Not analyzed"].exists)
+        capture("Confidence footer at largest text", app: app)
+        link.tap()
+        XCTAssertTrue(app.staticTexts["Confidence navigation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.scrollViews["routine-analysis-scroll"].exists)
+        XCTAssertFalse(app.otherElements["analysis-confidence-rating"].exists)
+        capture("Correct routine analysis at largest text", app: app)
+    }
+
 }
