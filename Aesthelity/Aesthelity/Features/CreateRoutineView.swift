@@ -126,9 +126,23 @@ public final class CreateRoutineViewModel: ObservableObject {
 
 public struct CreateRoutineView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.routineEditorNavigation) private var navigation
+    @StateObject private var exitGuard = RoutineEditorExitGuard()
+    @State private var exploreAfterPickerDismiss = false
+    @State private var initialRecord: RoutineRecord
+
+    private var draftRecord: RoutineRecord { Self.record(viewModel, id: initialRecord.id) }
+    private var hasUnsavedChanges: Bool { draftRecord != initialRecord }
+    private static func record(_ model: CreateRoutineViewModel, id: UUID = UUID()) -> RoutineRecord {
+        RoutineRecord(id: id, name: model.routineName.trimmingCharacters(in: .whitespacesAndNewlines),
+            period: model.selectedPeriod, frequency: model.frequency, reminderTime: model.reminderTime,
+            activeDays: model.activeDays, steps: RoutineEditor.numbered(model.steps),
+            pushRemindersEnabled: model.pushRemindersEnabled, leadTime: model.leadTime,
+            quietHoursEnabled: model.quietHoursEnabled, monthDay: model.monthDay)
+    }
     
-    public let viewModel: CreateRoutineViewModel
-    @ObservedObject private var observedViewModel: CreateRoutineViewModel
+    public var viewModel: CreateRoutineViewModel { observedViewModel }
+    @StateObject private var observedViewModel: CreateRoutineViewModel
     
     public var routineName: String {
         get { viewModel.routineName }
@@ -261,8 +275,8 @@ public struct CreateRoutineView: View {
             selectedPeriod: initialPeriod,
             steps: initialSteps
         )
-        self.viewModel = model
-        self._observedViewModel = ObservedObject(wrappedValue: model)
+        self._initialRecord = State(wrappedValue: Self.record(model))
+        self._observedViewModel = StateObject(wrappedValue: model)
         self.onCancel = onCancel
         self.onSaveRoutine = onSaveRoutine
     }
@@ -272,8 +286,8 @@ public struct CreateRoutineView: View {
         onCancel: @escaping () -> Void = {},
         onSaveRoutine: @escaping (RoutineRecord) -> Bool = { _ in true }
     ) {
-        self.viewModel = viewModel
-        self._observedViewModel = ObservedObject(wrappedValue: viewModel)
+        self._initialRecord = State(wrappedValue: Self.record(viewModel))
+        self._observedViewModel = StateObject(wrappedValue: viewModel)
         self.onCancel = onCancel
         self.onSaveRoutine = onSaveRoutine
     }
@@ -330,11 +344,23 @@ public struct CreateRoutineView: View {
                 onSave: { showScheduleSheet = false }
             )
         }
-        .sheet(isPresented: $observedViewModel.showAddProductSheet) {
-            RoutineProductPicker(steps: steps) { step in
+        .sheet(isPresented: $observedViewModel.showAddProductSheet, onDismiss: {
+            if exploreAfterPickerDismiss {
+                exploreAfterPickerDismiss = false
+                exitGuard.request(hasChanges: hasUnsavedChanges) {
+                    onCancel()
+                    dismiss()
+                    navigation?.openExplore?()
+                }
+            }
+        }) {
+            RoutineProductPicker(steps: steps, onSelect: { step in
                 steps = RoutineEditor.adding(step, to: steps)
                 showAddProductSheet = false
-            }
+            }, onSeeMore: {
+                exploreAfterPickerDismiss = true
+                showAddProductSheet = false
+            })
         }
         .sheet(isPresented: $observedViewModel.showReorderSheet) {
             ReorderStepsView(
@@ -350,12 +376,14 @@ public struct CreateRoutineView: View {
         .sheet(isPresented: $observedViewModel.showCustomStepSheet) {
             customStepSheet
         }
+        .modifier(RoutineEditorExitProtection(exitGuard: exitGuard, hasChanges: hasUnsavedChanges,
+            save: saveRoutine, close: onCancel))
     }
     
     // MARK: - Header
     private var headerBar: some View {
         HStack {
-            Button(action: onCancel) {
+            Button(action: { exitGuard.request(hasChanges: hasUnsavedChanges, action: onCancel) }) {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
@@ -374,7 +402,7 @@ public struct CreateRoutineView: View {
             Spacer()
             
             Button("Cancel") {
-                onCancel()
+                exitGuard.request(hasChanges: hasUnsavedChanges, action: onCancel)
             }
             .font(.system(size: 15, weight: .medium))
             .foregroundStyle(Color(hex: "#625478"))
@@ -781,30 +809,22 @@ public struct CreateRoutineView: View {
     }
     
     // MARK: - Save Button
-    private var saveButton: some View {
-        LabeledButton("Save routine", variant: .primary) {
-            hasAttemptedSave = true
-            if !RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty {
-                withAnimation { showErrorBanner = true }
-            } else {
-                let newRecord = RoutineRecord(
-                    name: routineName.trimmingCharacters(in: .whitespacesAndNewlines),
-                    period: selectedPeriod,
-                    status: .active,
-                    frequency: frequency,
-                    reminderTime: reminderTime,
-                    activeDays: activeDays,
-                    steps: RoutineEditor.numbered(steps),
-                    pushRemindersEnabled: pushRemindersEnabled,
-                    leadTime: leadTime,
-                    quietHoursEnabled: quietHoursEnabled,
-                    monthDay: observedViewModel.monthDay
-                )
-                if !onSaveRoutine(newRecord) {
-                    withAnimation { showErrorBanner = true }
-                }
-            }
+    @discardableResult private func saveRoutine() -> Bool {
+        hasAttemptedSave = true
+        guard RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty else {
+            withAnimation { showErrorBanner = true }
+            return false
         }
+        guard onSaveRoutine(draftRecord) else {
+            withAnimation { showErrorBanner = true }
+            return false
+        }
+        dismiss()
+        return true
+    }
+
+    private var saveButton: some View {
+        LabeledButton("Save routine", variant: .primary) { _ = saveRoutine() }
         .accessibilityIdentifier("routine-save")
         .padding(.top, 8)
     }

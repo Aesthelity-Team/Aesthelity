@@ -3,6 +3,53 @@ import Testing
 @testable import Aesthelity
 
 struct LibraryIntegrationTests {
+    @MainActor @Test func unsavedExitRequiresExplicitChoiceAndSuccessfulSave() {
+        let guardrail = RoutineEditorExitGuard()
+        var exits = 0
+        var saves = 0
+        guardrail.request(hasChanges: true) { exits += 1 }
+        #expect(guardrail.showingPrompt && exits == 0)
+        guardrail.keepEditing()
+        #expect(!guardrail.showingPrompt && exits == 0)
+        guardrail.request(hasChanges: true) { exits += 1 }
+        guardrail.save { saves += 1; return false }
+        #expect(exits == 0 && saves == 1)
+        guardrail.request(hasChanges: true) { exits += 1 }
+        guardrail.save { saves += 1; return true }
+        #expect(exits == 1 && saves == 2)
+        guardrail.request(hasChanges: true) { exits += 1 }
+        guardrail.discard()
+        #expect(exits == 2 && saves == 2)
+        guardrail.request(hasChanges: false) { exits += 1 }
+        #expect(exits == 3 && !guardrail.showingPrompt)
+    }
+
+    @Test func routineDraftTracksSchedulePeriodNamesAndStepOrder() {
+        let steps = [RoutineStepItem(stepNumber: 1, title: "Cleanser", subtitle: "", state: .incomplete),
+                     RoutineStepItem(stepNumber: 2, title: "Cream", subtitle: "", state: .incomplete)]
+        let original = RoutineRecord(name: "Morning", steps: steps)
+        #expect(RoutineEditor.draft(original, name: original.name, period: original.period, steps: steps) == original)
+        #expect(RoutineEditor.draft(original, name: "Changed", period: original.period, steps: steps) != original)
+        #expect(RoutineEditor.draft(original, name: original.name, period: .pm, steps: steps) != original)
+        #expect(RoutineEditor.draft(original, name: original.name, period: original.period, steps: Array(steps.reversed())) != original)
+        var schedule = original
+        schedule.reminderTime = "8:30 AM"
+        #expect(RoutineEditor.draft(schedule, name: original.name, period: original.period, steps: steps) != original)
+    }
+
+    @Test func routinePickerUsesOnlyLibraryProductsAndDeduplicatesManualSaves() {
+        let manual = ManualProduct(name: "Fresh manual", rawIngredientList: "Water", ingredients: [])
+        let stale = ProductDetailItem(id: manual.id, title: "Old name", subtitle: "", ingredients: ["Water"])
+        let saved = ProductDetailItem(title: "Saved cleanser", subtitle: "", ingredients: ["Water", "Glycerin"], catalogId: "obf-123")
+        let records = [LibraryRecord(id: manual.id.uuidString, ownerUID: "alice", data: LibrarySnapshot(stale)),
+                       LibraryRecord(id: saved.libraryID, ownerUID: "alice", data: LibrarySnapshot(saved))]
+        #expect(RoutineLibraryProducts.snapshots(manual: [], saved: []).isEmpty)
+        let products = RoutineLibraryProducts.snapshots(manual: [manual], saved: records)
+        #expect(products.count == 2)
+        #expect(products.first { $0.reference == .manual(manual.id) }?.name == manual.name)
+        #expect(products.first { $0.reference == .catalog("obf-123") }?.ingredientNames == ["Water", "Glycerin"])
+    }
+
     @MainActor @Test func binaryStepCompletionPersistsAndAcceptsLegacyActiveState() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("routines.json")
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

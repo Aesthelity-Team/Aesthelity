@@ -7,10 +7,19 @@
 //
 
 import SwiftUI
+import UIKit
 
 public struct EditRoutineView: View {
     @Environment(\.dismiss) private var dismiss
     
+    @Environment(\.routineEditorNavigation) private var navigation
+    @StateObject private var exitGuard = RoutineEditorExitGuard()
+    @State private var exploreAfterPickerDismiss = false
+    @State private var originalRoutine: RoutineRecord
+
+    var draft: RoutineRecord { RoutineEditor.draft(routine, name: routineName, period: selectedPeriod, steps: steps) }
+    var hasUnsavedChanges: Bool { draft != originalRoutine }
+
     // Core Routine State
     @State public var routine: RoutineRecord
     @State public var routineName: String
@@ -44,6 +53,7 @@ public struct EditRoutineView: View {
         onSave: @escaping (RoutineRecord) -> Bool = { _ in true },
         onDelete: (() -> Bool)? = nil
     ) {
+        self._originalRoutine = State(wrappedValue: routine)
         self._routine = State(wrappedValue: routine)
         self._routineName = State(wrappedValue: routine.name)
         self._selectedPeriod = State(wrappedValue: routine.period)
@@ -184,18 +194,32 @@ public struct EditRoutineView: View {
                 onSave: { showScheduleSheet = false }
             )
         }
-        .sheet(isPresented: $showAddProductSheet) {
-            RoutineProductPicker(steps: steps) { step in
+        .sheet(isPresented: $showAddProductSheet, onDismiss: {
+            if exploreAfterPickerDismiss {
+                exploreAfterPickerDismiss = false
+                exitGuard.request(hasChanges: hasUnsavedChanges) {
+                    onBack()
+                    dismiss()
+                    navigation?.openExplore?()
+                }
+            }
+        }) {
+            RoutineProductPicker(steps: steps, onSelect: { step in
                 steps = RoutineEditor.adding(step, to: steps)
                 showAddProductSheet = false
-            }
+            }, onSeeMore: {
+                exploreAfterPickerDismiss = true
+                showAddProductSheet = false
+            })
         }
+        .modifier(RoutineEditorExitProtection(exitGuard: exitGuard, hasChanges: hasUnsavedChanges,
+            save: saveChanges, close: onBack))
     }
     
     // MARK: - Header Bar
     private var headerBar: some View {
         HStack {
-            Button(action: onBack) {
+            Button(action: { exitGuard.request(hasChanges: hasUnsavedChanges, action: onBack) }) {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
@@ -397,29 +421,24 @@ public struct EditRoutineView: View {
     }
 
     // MARK: - Save Button
-    private var saveButton: some View {
-        LabeledButton("Save changes", variant: .primary) {
-            hasAttemptedSave = true
-            guard RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty else { return }
-            var updated = routine
-            // Reminders may have been changed from the notification settings sheet while
-            // editing, so keep the saved reminder choices rather than the copy taken on open.
-            if let saved = RoutineStore.shared.routines.first(where: { $0.id == routine.id }) {
-                updated.pushRemindersEnabled = saved.pushRemindersEnabled
-                updated.leadTime = saved.leadTime
-                updated.quietHoursEnabled = saved.quietHoursEnabled
-            }
-            updated.name = routineName.trimmingCharacters(in: .whitespacesAndNewlines)
-            updated.period = selectedPeriod
-            updated.steps = RoutineEditor.numbered(steps)
-            if onSave(updated) {
-                dismiss()
-            } else {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showNetworkError = true
-                }
-            }
+    @discardableResult private func saveChanges() -> Bool {
+        hasAttemptedSave = true
+        guard RoutineEditor.validationErrors(name: routineName, steps: steps).isEmpty else { return false }
+        var updated = draft
+        // Keep reminder preferences changed from the separate notification settings screen.
+        if let saved = RoutineStore.shared.routines.first(where: { $0.id == routine.id }) {
+            updated = updated.restoringSnapshots(from: saved).routine
+            updated.pushRemindersEnabled = saved.pushRemindersEnabled
+            updated.leadTime = saved.leadTime
+            updated.quietHoursEnabled = saved.quietHoursEnabled
         }
+        if onSave(updated) { dismiss(); return true }
+        withAnimation { showNetworkError = true }
+        return false
+    }
+
+    private var saveButton: some View {
+        LabeledButton("Save changes", variant: .primary) { _ = saveChanges() }
         .accessibilityIdentifier("routine-save")
         .padding(.top, 8)
     }
@@ -451,5 +470,118 @@ struct NotificationSettingsLink: View {
         .sheet(isPresented: $showingSettings) {
             NotificationSettingsSheet()
         }
+    }
+}
+
+// Shared by embedded and sheet-based routine editors.
+final class RoutineEditorExitGuard: ObservableObject {
+    @Published var showingPrompt = false
+    private var pending: (() -> Void)?
+
+    func request(hasChanges: Bool, action: @escaping () -> Void) {
+        guard hasChanges else { action(); return }
+        pending = action
+        showingPrompt = true
+    }
+    func keepEditing() { pending = nil; showingPrompt = false }
+    func discard() {
+        let action = pending
+        keepEditing()
+        action?()
+    }
+    func save(using save: () -> Bool) { if save() { discard() } else { keepEditing() } }
+}
+
+final class RoutineEditorNavigation: ObservableObject {
+    typealias ExitRequest = (@escaping () -> Void) -> Void
+    var owner: UUID?
+    var exitRequest: ExitRequest?
+    var openExplore: (() -> Void)?
+    func request(_ action: @escaping () -> Void) {
+        if let exitRequest { exitRequest(action) } else { action() }
+    }
+}
+
+private struct RoutineEditorNavigationKey: EnvironmentKey {
+    static let defaultValue: RoutineEditorNavigation? = nil
+}
+extension EnvironmentValues {
+    var routineEditorNavigation: RoutineEditorNavigation? {
+        get { self[RoutineEditorNavigationKey.self] }
+        set { self[RoutineEditorNavigationKey.self] = newValue }
+    }
+}
+
+struct RoutineEditorExitProtection: ViewModifier {
+    @ObservedObject var exitGuard: RoutineEditorExitGuard
+    let hasChanges: Bool
+    let save: () -> Bool
+    let close: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.routineEditorNavigation) private var navigation
+    @State private var owner = UUID()
+    @State private var isActive = false
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Save your routine changes?", isPresented: $exitGuard.showingPrompt) {
+                Button("Save changes") { exitGuard.save(using: save) }
+                Button("Exit without saving", role: .destructive) { exitGuard.discard() }
+                Button("Keep editing", role: .cancel) { exitGuard.keepEditing() }
+            } message: {
+                Text("You have unsaved changes. Save them before leaving or exit without saving.")
+            }
+            .background(RoutineDismissObserver(hasChanges: hasChanges) {
+                exitGuard.request(hasChanges: hasChanges) { close(); dismiss() }
+            }.frame(width: 0, height: 0))
+            .onAppear { isActive = true; register() }
+            .onChange(of: hasChanges) { _, _ in register() }
+            .onDisappear {
+                isActive = false
+                if navigation?.owner == owner { navigation?.exitRequest = nil; navigation?.owner = nil }
+            }
+    }
+    private func register() {
+        guard isActive else { return }
+        navigation?.owner = owner
+        navigation?.exitRequest = { action in exitGuard.request(hasChanges: hasChanges, action: action) }
+    }
+}
+
+/// SwiftUI has no dismissal-attempt callback. Preserve its delegate callbacks while intercepting dirty swipes.
+private struct RoutineDismissObserver: UIViewControllerRepresentable {
+    let hasChanges: Bool
+    let attempted: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+    func updateUIViewController(_ controller: UIViewController, context: Context) {
+        context.coordinator.hasChanges = hasChanges
+        context.coordinator.attempted = attempted
+        DispatchQueue.main.async {
+            var ancestor: UIViewController? = controller.parent
+            while let current = ancestor {
+                if let presentation = current.presentationController {
+                    if presentation.delegate !== context.coordinator {
+                        context.coordinator.previous = presentation.delegate
+                        presentation.delegate = context.coordinator
+                    }
+                    break
+                }
+                ancestor = current.parent
+            }
+        }
+    }
+    final class Coordinator: NSObject, UIAdaptivePresentationControllerDelegate {
+        var hasChanges = false
+        var attempted: (() -> Void)?
+        weak var previous: UIAdaptivePresentationControllerDelegate?
+        func presentationControllerShouldDismiss(_ controller: UIPresentationController) -> Bool {
+            !hasChanges && (previous?.presentationControllerShouldDismiss?(controller) ?? true)
+        }
+        func presentationControllerDidAttemptToDismiss(_ controller: UIPresentationController) {
+            if hasChanges { attempted?() } else { previous?.presentationControllerDidAttemptToDismiss?(controller) }
+        }
+        func presentationControllerWillDismiss(_ controller: UIPresentationController) { previous?.presentationControllerWillDismiss?(controller) }
+        func presentationControllerDidDismiss(_ controller: UIPresentationController) { previous?.presentationControllerDidDismiss?(controller) }
     }
 }

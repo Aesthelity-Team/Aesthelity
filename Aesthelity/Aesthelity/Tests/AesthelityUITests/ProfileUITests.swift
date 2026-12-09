@@ -346,7 +346,7 @@ final class RoutineEditorUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["--pd02-ui-testing", "--pd02-reset-products", "--rt02-ui-testing", "--reset-routines"]
+        app.launchArguments = ["--pd02-ui-testing", "--pd02-reset-products", "--rt02-ui-testing", "--rt02-library-fixtures", "--reset-routines"]
         app.launch()
         XCTAssertTrue(app.buttons["tab.home"].waitForExistence(timeout: 10))
         return app
@@ -437,6 +437,8 @@ final class RoutineEditorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["routine-validation"].label.contains("at least one product"))
         reveal(app.buttons["Routines"], in: app, upwards: true)
         app.buttons["Routines"].tap()
+        XCTAssertTrue(app.alerts["Save your routine changes?"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Exit without saving"].tap()
         card.tap()
         XCTAssertTrue(app.staticTexts["routine-step-0"].waitForExistence(timeout: 5))
     }
@@ -474,6 +476,8 @@ final class RoutineEditorUITests: XCTestCase {
         reveal(warning, in: app)
         XCTAssertTrue(warning.exists)
         app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.alerts["Save your routine changes?"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Exit without saving"].tap()
         XCTAssertFalse(app.buttons["routine-card-Cancelled routine"].exists)
     }
 
