@@ -10,6 +10,8 @@ not modified; this module owns the #98 matching prompt and response validation.
 from __future__ import annotations
 
 import json
+import hashlib
+import copy
 import os
 import re
 import time
@@ -21,7 +23,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from Backend.agent.timeouts import AI_CALL_SECONDS
-from Backend.ingredient_catalog import name_key, resolve_ingredient_texts
+from Backend.ingredient_catalog import (name_key, resolve_ingredient_texts, correction_name_owners, supported_correction)
 from Backend.agent.prompts.ingredient_matching_v2 import (
     FIELDS,
     PROMPT,
@@ -41,7 +43,7 @@ PROVIDER_DEADLINE_SECONDS = AI_CALL_SECONDS
 _READ_CHUNK_BYTES = 8192
 MAX_RESPONSE_BYTES = 1_000_000
 OPENAI_HOST_MARKERS = ("api.openai.com",)
-MATCH_STATUSES = ("identified", "tentative", "unknown")
+MATCH_STATUSES = ("identified", "tentative", "unknown", "non-ingredient")
 COVERAGE_VALUES = ("complete", "partial", "unknown")
 
 # Re-exported so callers can use one module for the #98 AI step.
@@ -329,6 +331,36 @@ def _unknown_row(index: int, original_text: str, *, explanation: str, reason: st
     return row
 
 
+CORRECTION_POLICY_VERSION = "catalog-text-support-v2"
+MAX_AI_FALLBACK_ROWS = 24
+
+
+def verified_proposal(text, proposal, approved_catalog, reference):
+    """Verify intrinsic text support; context/model confidence cannot grant identity.
+
+    Stage-one exact names/aliases and one-edit corrections win. AI may propose
+    up to two edits in one word of at least ten letters, but the entire loaded
+    catalog must have exactly one identity at that distance. Numbers, all other
+    tokens and chemical qualifiers remain unchanged. Proposals themselves must
+    be exact catalog names/aliases, never fuzzy-grounded inventions.
+    """
+    original = resolve_ingredient_texts([text], approved_catalog, reference)[0]
+    if original.get("mapping") == "confirmed" or original.get("excluded"):
+        return original
+    if original.get("mapping") == "ambiguous" or not isinstance(proposal, str):
+        return None
+    hit = resolve_ingredient_texts([proposal], approved_catalog, reference)[0]
+    if hit.get("mapping") != "confirmed" or str(hit.get("matchedOn", "")).startswith("verified-spelling-correction"):
+        return None
+    identity = supported_correction(text, correction_name_owners(approved_catalog, reference), max_edits=2)
+    if identity is None or identity != hit["ingredientID"]:
+        return None
+    hit.update(originalText=text, matchedOn="ai-supported-correction", resolutionMethod="ai-supported-correction",
+               correction={"originalText": text, "canonicalName": hit["canonicalName"], "policy": CORRECTION_POLICY_VERSION},
+               reason=f"Corrected from {text}")
+    return hit
+
+
 def ground_ai_suggestions(
     texts: Sequence[str],
     suggestions: Sequence[Mapping[str, Any]],
@@ -361,11 +393,18 @@ def ground_ai_suggestions(
             hit["source"] = original.get("source")
             grounded.append(hit)
             continue
-        if not name_key(text) or ai_row["status"] == "unknown":
+        if not name_key(text) or ai_row["status"] in {"unknown", "non-ingredient"}:
             grounded.append(_unknown_row(index, text, explanation=explanation,
-                                         reason="empty_input" if not name_key(text) else explanation))
+                                         reason="empty_input" if not name_key(text) else (
+                                             "ai-packaging-classification-unverified" if ai_row["status"] == "non-ingredient" else explanation)))
             continue
         proposal = ai_row.get("normalizedName") or ai_row.get("bestGuess")
+        accepted = verified_proposal(text, proposal, approved_catalog, reference)
+        if accepted is not None:
+            grounded.append(_apply_catalog_hit({}, accepted, original_text=text, index=index,
+                                               explanation=accepted.get("reason") or explanation,
+                                               matched_on=accepted.get("matchedOn") or "name"))
+            continue
         reason = "ai-tentative: unsupported or ambiguous identity"
         if original.get("mapping") == "ambiguous":
             reason = "ai-identified-ambiguous: " + ", ".join(original.get("candidateIDs") or [])
@@ -681,6 +720,7 @@ class OpenRouterNormalizationProvider:
         model: str,
         fmt: str,
         deadline: float,
+        contexts: Sequence[Mapping[str, Any]] | None = None,
     ) -> Any:
         system = PROMPT
         if fmt != "json_schema":
@@ -690,7 +730,8 @@ class OpenRouterNormalizationProvider:
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(
-                    [{"index": i, "text": t} for i, t in enumerate(texts)], ensure_ascii=False
+                    [{"index": i, "text": t, **({"occurrences": contexts[i]["occurrences"]} if contexts is not None else {})}
+                     for i, t in enumerate(texts)], ensure_ascii=False
                 )},
             ],
             "temperature": 0,
@@ -727,6 +768,12 @@ class OpenRouterNormalizationProvider:
             raise ProviderError("provider_invalid_response") from None
 
     def resolve(self, texts: list[str]) -> Any:
+        return self._resolve_request(texts)
+
+    def resolve_batch(self, items) -> Any:
+        return self._resolve_request([item["text"] for item in items], contexts=items)
+
+    def _resolve_request(self, texts: list[str], contexts=None) -> Any:
         if not self.api_key or not self.model:
             raise ProviderError("provider_unconfigured")
         models = [self.model]
@@ -740,7 +787,8 @@ class OpenRouterNormalizationProvider:
                     raise ProviderError("provider_unavailable")
                 try:
                     output = validate_matching_output(
-                        self._complete(texts, model, fmt, deadline),
+                        (self._complete(texts, model, fmt, deadline, contexts=contexts) if contexts is not None
+                         else self._complete(texts, model, fmt, deadline)),
                         len(texts),
                     )
                     self.last_model = model
@@ -766,31 +814,98 @@ def match_ingredients(
     *,
     provider: Any,
     db: Any = None,
+    cache: Any = None,
 ) -> tuple[list[dict[str, Any]], str, str | None, str]:
-    """Run AI-primary matching for every submitted string, then ground names.
+    """Catalog first, then one bounded unresolved-only AI batch; keep verified rows."""
+    rows = catalog_issue_status_rows(resolve_ingredient_texts(list(texts), approved_catalog, reference, db=db))
+    return resolve_rows_with_fallback(rows, approved_catalog, reference, provider=provider, cache=cache)
 
-    Returns ``(rows, provider_status, model, run_status)``. ``run_status`` is
-    ``ok`` or ``failed``. On failure, rows are unknown with reason
-    ``ai-unavailable``, coverage is unknown, and the original texts are kept.
+
+def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, cache=None, occurrences=None):
+    """Resolve only eligible rows, restoring order, duplicates and associations.
+
+    Cache scope is text-only because acceptance requires intrinsic text support,
+    never contextual inference. Cache hits are re-grounded; raw provider answers,
+    unknowns and failures are never cached. Catalog/prompt/policy versions revoke
+    prior entries. One batch (at most 24 distinct texts) shares the provider's
+    existing 20-second deadline. No retries are added by this orchestration.
     """
-
+    out = [dict(row) for row in rows]
     model = getattr(provider, "last_model", None) or getattr(provider, "model", None)
-    if not texts:
-        return [], "ok", model, "ok"
-
+    material = {"approved": approved_catalog, "reference": getattr(reference, "version", None),
+                "policy": CORRECTION_POLICY_VERSION, "prompt": PROMPT_VERSION}
+    version = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
+    groups = {}
+    for index, row in enumerate(out):
+        if (row.get("mapping") not in {"unmatched", "uncertain"} or row.get("excluded") or
+                row.get("reviewRequired") or not name_key(row.get("originalText", ""))):
+            continue
+        key = " ".join(row["originalText"].casefold().split())
+        groups.setdefault(key, []).append(index)
+    selected = list(groups)[:MAX_AI_FALLBACK_ROWS]
+    keys = {key: "identity-" + hashlib.sha256((version + key).encode()).hexdigest() for key in selected}
+    cached = {}
+    if cache is not None and selected:
+        try:
+            cached = cache.get_many(list(keys.values()))
+        except Exception:
+            pass
+    pending, items = [], []
+    def apply(key, hit, *, cached_hit=False):
+        for index in groups[key]:
+            row = dict(hit)
+            row.update(index=rows[index]["index"], originalText=rows[index]["originalText"],
+                       resolverVersion=CORRECTION_POLICY_VERSION, resolutionCatalogVersion=version,
+                       resolutionMethod=hit.get("resolutionMethod") or hit.get("matchedOn") or "catalog")
+            if row.get("correction"):
+                row["correction"] = {**row["correction"], "originalText": row["originalText"]}
+            if cached_hit:
+                row["resolutionCacheHit"] = True
+            out[index] = catalog_issue_status_rows([row])[0]
+    for key in selected:
+        doc = cached.get(keys[key])
+        first = groups[key][0]
+        text = rows[first]["originalText"]
+        hit = verified_proposal(text, doc.get("canonicalName"), approved_catalog, reference) if isinstance(doc, Mapping) and doc.get("version") == version else None
+        if hit is not None and hit.get("mapping") == "confirmed":
+            apply(key, hit, cached_hit=True)
+            continue
+        pending.append(key)
+        owners = [occurrences[index] if occurrences is not None else {"productID": "review", "rowIndex": rows[index]["index"]}
+                  for index in groups[key]]
+        items.append({"index": len(items), "text": text, "occurrences": owners})
+    if not items:
+        status = "fallback_budget_exceeded" if len(groups) > MAX_AI_FALLBACK_ROWS else "ok"
+        return out, status, model, ("ok" if status == "ok" else "degraded")
     try:
-        raw = provider.resolve(list(texts))
-        suggestions = validate_matching_output(
-            raw if not isinstance(raw, list) else {"ingredients": raw},
-            len(texts),
-        )
-        rows = ground_ai_suggestions(texts, suggestions, approved_catalog, reference, db=db)
-        return rows, "ok", getattr(provider, "last_model", None) or model, "ok"
-    except ProviderError as error:
-        code = str(error)
-        return empty_ai_failure_rows(texts, failure_code="ai-unavailable"), code, model, "failed"
-    except Exception:
-        return empty_ai_failure_rows(texts, failure_code="ai-unavailable"), "provider_unavailable", model, "failed"
+        if provider is None:
+            raise ProviderError("provider_unconfigured")
+        raw = provider.resolve_batch(items) if callable(getattr(provider, "resolve_batch", None)) else provider.resolve([item["text"] for item in items])
+        suggestions = validate_matching_output(raw if not isinstance(raw, list) else {"ingredients": raw}, len(items))
+        grounded = ground_ai_suggestions([item["text"] for item in items], suggestions, approved_catalog, reference, db=None)
+        for key, hit in zip(pending, grounded):
+            apply(key, hit)
+            if hit.get("mapping") == "confirmed" and cache is not None:
+                try:
+                    cache.put(keys[key], {"version": version, "scope": "intrinsic-text-only", "canonicalName": hit["canonicalName"],
+                                          "ingredientID": hit["ingredientID"], "policy": CORRECTION_POLICY_VERSION})
+                except Exception:
+                    pass
+        status = "fallback_budget_exceeded" if len(groups) > MAX_AI_FALLBACK_ROWS else "ok"
+    except Exception as error:
+        status = str(error) if isinstance(error, ProviderError) else "provider_unavailable"
+        for key in pending:
+            for index in groups[key]:
+                out[index].update(reason="ai-unavailable", explanation="AI backup unavailable; retry verification.")
+    for key in pending:
+        for index in groups[key]:
+            out[index]["fallbackAttempted"] = True
+            out[index]["fallbackStatus"] = status
+    for key in list(groups)[MAX_AI_FALLBACK_ROWS:]:
+        for index in groups[key]:
+            out[index].update(reason="fallback-budget-exceeded", explanation="Verification batch limit reached; retry unresolved rows.")
+    run_status = "ok" if status == "ok" else ("degraded" if any(row.get("mapping") == "confirmed" for row in out) else "failed")
+    return out, status, getattr(provider, "last_model", None) or model, run_status
 
 
 def apply_ai_normalization(

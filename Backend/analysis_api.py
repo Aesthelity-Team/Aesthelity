@@ -89,6 +89,7 @@ from Backend.agent.ai_normalization import (  # noqa: E402
     catalog_issue_status_rows,
     coverage_for_rows,
     match_ingredients,
+    resolve_rows_with_fallback,
 )
 from Backend.agent.anthropic_provider import (  # noqa: E402
     analysis_provider_from_environment,
@@ -465,22 +466,29 @@ def _normalization_for_products(
     ai_notes: list[dict[str, Any]] | None = None,
     ai_profiles: Any = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    built: list[tuple[dict[str, Any], list[dict[str, Any]], bool]] = []
-    versions_match: list[bool] = []
+    built = []
+    flat, occurrences = [], []
+    # Resolve distinct originals once, with one existing bounded DB fallback budget.
+    unique_texts = list(dict.fromkeys(row["original_text"] for product in products for row in product["ingredients"]))
+    deterministic = resolve_ingredient_texts(unique_texts, catalog, reference, db=db)
+    by_text = dict(zip(unique_texts, deterministic))
     for product in products:
         texts = [row["original_text"] for row in product["ingredients"]]
-        resolved = resolve_ingredient_texts(texts, catalog, reference, db=db)
-        rows = [
-            _row_for_stored_mapping(incoming, resolved_row)
-            for incoming, resolved_row in zip(product["ingredients"], resolved, strict=True)
-        ]
-        # The active server catalogs revalidate every row, so an old client
-        # catalog version is provenance, not a veto on independently verified IDs.
-        matches = True
-        versions_match.append(matches)
-        built.append((product, rows, matches))
-    # Review, Save and analysis use the same server resolver. An independent
-    # AI resolver must not promote an unsupported trade/family name here.
+        rows = []
+        for index, incoming in enumerate(product["ingredients"]):
+            row = _row_for_stored_mapping(incoming, by_text[incoming["original_text"]])
+            row.update(index=index, originalText=incoming["original_text"])
+            rows.append(row)
+            flat.append(row)
+            occurrences.append({"productID": product["productID"], "rowIndex": index,
+                                "nearbyText": texts[max(0, index - 1):index] + texts[index + 1:index + 2]})
+        built.append((product, rows, True))
+    verified, fallback_status, fallback_model, _run = resolve_rows_with_fallback(
+        flat, catalog, reference, provider=ai_resolver, cache=ai_store, occurrences=occurrences)
+    offset = 0
+    for product, rows, _ in built:
+        rows[:] = verified[offset:offset + len(rows)]
+        offset += len(rows)
     converted: list[dict[str, Any]] = []
     formulations: list[dict[str, Any]] = []
     for product, rows, matches in built:
@@ -495,11 +503,15 @@ def _normalization_for_products(
         ))
     envelope = analysis_normalization(
         converted,
-        catalog_version=catalog_version if versions_match and all(versions_match) else None,
+        catalog_version=catalog_version,
         reference_catalog_version=getattr(reference, "version", None),
         provider_status="ok",
     )
-    return analysis_routine_normalization([envelope]), formulations
+    normalization = analysis_routine_normalization([envelope])
+    normalization["verificationProviderStatus"] = fallback_status
+    normalization["verificationAttempted"] = any(row.get("fallbackAttempted") for row in verified)
+    normalization["verificationModel"] = fallback_model
+    return normalization, formulations
 
 
 LIST_CACHE_VERSION = "list-v2"
@@ -922,6 +934,8 @@ class APIHandler(BaseHTTPRequestHandler):
             ai_notes: list[dict[str, Any]] = []
             normalization, formulations = _normalization_for_products(
                 products, catalog, reference, catalog_version, self.server.db,
+                ai_resolver=getattr(self.server, "ai_provider", None) or normalization_provider_from_environment(),
+                ai_store=_knowledge_store(self.server),
             )
             records = canonical_records(catalog, reference)
             _contract, references = load_approved_analysis_records(self.server.db, 1)
@@ -943,10 +957,18 @@ class APIHandler(BaseHTTPRequestHandler):
                              if finding.get("ruleID") in {"coverage.unresolved-input", "coverage.analysis-knowledge-limited"}]
             original_coverage = dict(result.get("coverage", {}))
             result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
-            result = _agent_team(self.server).run(
-                result, payload=payload, products=products, reference=reference,
-                allergy_status=allergies["status"],
-            )
+            if not normalization.get("verificationAttempted"):
+                result = _agent_team(self.server).run(
+                    result, payload=payload, products=products, reference=reference,
+                    allergy_status=allergies["status"],
+                )
+            else:
+                # Verification (20s) + evidence analysis (20s) fit the app's
+                # 150s request and Cloud Run's 160s limit. Do not add a 120s
+                # research chain in the same request; a cached retry can research.
+                result.setdefault("coverage", {}).setdefault("limitations", []).append(
+                    "Additional research was deferred after ingredient verification to keep this request within its deadline.")
+            result["verificationProviderStatus"] = normalization["verificationProviderStatus"]
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             # Last, so nothing above can hide it: a recorded allergen is always flagged.
             result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
@@ -1165,10 +1187,10 @@ class APIHandler(BaseHTTPRequestHandler):
         if ai_flag is True:
             provider = getattr(self.server, "ai_provider", None) or normalization_provider_from_environment()
             rows, provider_status, model, run_status = match_ingredients(
-                texts, catalog, reference, provider=provider, db=self.server.db
+                texts, catalog, reference, provider=provider, db=self.server.db, cache=_knowledge_store(self.server)
             )
             prompt_version = AI_PROMPT_VERSION
-            if run_status == "failed":
+            if run_status != "ok":
                 failure_code = provider_status
                 provider_status = provider_status or "ai-unavailable"
         else:
@@ -1269,7 +1291,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 [product],
                 catalog_version=catalog["version"],
                 reference_catalog_version=body["referenceCatalogVersion"],
-                provider_status=provider_status or "ok",
+                provider_status="ok",
                 model=model,
                 prompt_version=prompt_version,
             )

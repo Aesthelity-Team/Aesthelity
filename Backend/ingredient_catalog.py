@@ -636,7 +636,33 @@ def _one_edit(left: str, right: str) -> bool:
     return short[i:] == long[i + 1:]
 
 
-def supported_correction(text: str, owners: Mapping[str, set[str]]) -> str | None:
+def correction_name_owners(approved_catalog, reference):
+    owners: dict[str, set[str]] = defaultdict(set)
+    for item in approved_catalog.get("ingredients", []):
+        for name in [item["name"], *item.get("aliases", [])]:
+            owners[name_key(name)].add(item["id"])
+    if reference is not None:
+        for key, identity in reference.owner.items():
+            owners[key].add(identity)
+        for key, ids in reference.ambiguous.items():
+            owners[key].update(ids)
+    for term in approved_catalog.get("ambiguousTerms", []):
+        for name in term.get("terms", []):
+            owners[name_key(name)].update(term["candidateIDs"])
+    return owners
+
+
+def _edit_distance(left: str, right: str) -> int:
+    previous = list(range(len(right) + 1))
+    for i, a in enumerate(left, 1):
+        current = [i]
+        for j, b in enumerate(right, 1):
+            current.append(min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (a != b)))
+        previous = current
+    return previous[-1]
+
+
+def supported_correction(text: str, owners: Mapping[str, set[str]], *, max_edits: int = 1) -> str | None:
     """Conservative one-edit correction, unique across all loaded names/aliases.
 
     Short words, numbers, token boundaries and qualifiers cannot change. All
@@ -650,15 +676,15 @@ def supported_correction(text: str, owners: Mapping[str, set[str]]) -> str | Non
     candidates: set[str] = set()
     for name, ids in owners.items():
         parts = name.split()
-        if len(parts) != len(tokens) or abs(len(name) - len(key)) > 1:
+        if len(parts) != len(tokens) or abs(len(name) - len(key)) > max_edits:
             continue
         changes = [(a, b) for a, b in zip(tokens, parts) if a != b]
         if len(changes) != 1:
             continue
         a, b = changes[0]
-        if min(len(a), len(b)) < 6 or not a.isalpha() or not b.isalpha():
+        if min(len(a), len(b)) < (10 if max_edits == 2 else 6) or not a.isalpha() or not b.isalpha():
             continue
-        if _one_edit(a, b):
+        if (_one_edit(a, b) if max_edits == 1 else _edit_distance(a, b) <= max_edits):
             candidates.update(ids)
             if len(candidates) > 1:
                 return None
@@ -696,14 +722,7 @@ def resolve_ingredient_texts(
         for name in term.get("terms", [])
     }
 
-    correction_owners = {key: set(ids) for key, ids in approved_owner.items()}
-    if reference is not None:
-        for key, ingredient_id in reference.owner.items():
-            correction_owners.setdefault(key, set()).add(ingredient_id)
-        for key, ids in reference.ambiguous.items():
-            correction_owners.setdefault(key, set()).update(ids)
-    for key, ids in approved_ambiguous.items():
-        correction_owners.setdefault(key, set()).update(ids)
+    correction_owners = correction_name_owners(approved_catalog, reference)
 
     budget = [max_firestore_lookups]
 

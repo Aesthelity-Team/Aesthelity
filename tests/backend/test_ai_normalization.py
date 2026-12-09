@@ -21,6 +21,8 @@ from Backend.agent.ai_normalization import (
     coverage_for_rows,
     ground_ai_suggestions,
     match_ingredients,
+    resolve_rows_with_fallback,
+    verified_proposal,
     validate_matching_output,
 )
 from Backend.ingredient_catalog import ReferenceIndex, build_catalog, parse_cosing_csv, resolve_ingredient_texts
@@ -260,37 +262,26 @@ class MatchIngredientsTests(unittest.TestCase):
     def setUp(self):
         self.reference = reference_index()
 
-    def test_sends_every_nonempty_label_to_ai(self):
-        provider = FakeProvider({"ingredients": [
-            ai_row(0, "identified", "Water"),
-            ai_row(1, "identified", "Niacinamide"),
-            ai_row(2, "unknown", explanation="gibberish"),
-            ai_row(3, "unknown", explanation="empty"),
-        ]})
-        rows, status, model, run = match_ingredients(
-            ["Aqua", "niacinimide", "blurred txt", "   "],
-            APPROVED,
-            self.reference,
-            provider=provider,
-        )
-        self.assertEqual(status, "ok")
-        self.assertEqual(run, "ok")
-        self.assertEqual(model, "fake-model")
-        self.assertEqual(provider.calls, [["Aqua", "niacinimide", "blurred txt", "   "]])
+    def test_sends_only_unresolved_ingredient_like_labels_to_ai(self):
+        provider = FakeProvider({"ingredients": [ai_row(0, "unknown", explanation="unreadable")]})
+        texts = ["Aqua", "niacinimide", "blurred txt", "   "]
+        rows, status, model, run = match_ingredients(texts, APPROVED, self.reference, provider=provider)
+        self.assertEqual((status, run), ("ok", "ok"))
+        self.assertEqual(provider.calls, [["blurred txt"]])
         self.assertEqual([row["status"] for row in rows], ["identified", "identified", "unknown", "unknown"])
         self.assertEqual(coverage_for_rows(rows), "partial")
 
-    def test_failure_preserves_list_as_unknown_not_success(self):
+    def test_failure_preserves_verified_matches_and_unresolved_rows(self):
         provider = FakeProvider(error=ProviderError("provider_unavailable"))
         texts = ["Vit C", "Aqua", "Mystery"]
         rows, status, model, run = match_ingredients(texts, APPROVED, self.reference, provider=provider)
-        self.assertEqual(run, "failed")
-        self.assertEqual(status, "provider_unavailable")
-        self.assertEqual(model, "fake-model")
+        self.assertEqual((status, run), ("provider_unavailable", "degraded"))
+        self.assertEqual(provider.calls, [["Mystery"]])
         self.assertEqual([row["originalText"] for row in rows], texts)
-        self.assertEqual([row["status"] for row in rows], ["unknown", "unknown", "unknown"])
-        self.assertEqual([row["reason"] for row in rows], ["ai-unavailable"] * 3)
-        self.assertEqual(coverage_for_rows(rows), "unknown")
+        self.assertEqual([row["status"] for row in rows], ["tentative", "identified", "unknown"])
+        self.assertEqual(rows[1]["ingredientID"], "water")
+        self.assertEqual(rows[2]["reason"], "ai-unavailable")
+        self.assertEqual(coverage_for_rows(rows), "partial")
 
     def test_adapter_and_engine_accept_ai_identified_approved_row(self):
         provider = FakeProvider({"ingredients": [ai_row(0, "identified", "Ascorbic Acid")]})
@@ -303,7 +294,7 @@ class MatchIngredientsTests(unittest.TestCase):
         self.assertEqual(product["ingredients"][0]["canonicalName"], "Ascorbic Acid")
         envelope = analysis_normalization(
             [product], catalog_version=APPROVED["version"], provider_status=status,
-            model=model, prompt_version="ingredient-matching-v3",
+            model=model, prompt_version="ingredient-matching-v4",
         )
         self.assertEqual(envelope["providerStatus"], "ok")
         products, _, has_unresolved, unresolved = ENGINE._validate_inputs(
@@ -577,7 +568,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["coverage"], "complete")
         self.assertEqual(body["providerStatus"], "ok")
-        self.assertEqual(body["promptVersion"], "ingredient-matching-v3")
+        self.assertEqual(body["promptVersion"], "ingredient-matching-v4")
         self.assertEqual([row["status"] for row in body["ingredients"]], ["identified", "identified"])
         self.assertEqual([row["mapping"] for row in body["ingredients"]], ["confirmed", "confirmed"])
         row = body["analysisInput"]["products"][0]["ingredients"][0]
@@ -621,21 +612,21 @@ class EndpointTests(unittest.TestCase):
         )
         self.assertEqual(captured["status"], 200)
         self.assertTrue(captured["body"]["persisted"])
-        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual(len(provider.calls), 0)
 
-    def test_ai_failure_returns_full_unknown_list_not_bare_error(self):
+    def test_ai_failure_keeps_deterministic_matches_in_response(self):
         provider = FakeProvider(error=ProviderError("provider_rate_limited"))
-        texts = ["Vit C", "Aqua"]
+        texts = ["Mystery", "Aqua"]
         captured = self.post({"contractVersion": 1, "ingredients": texts}, provider=provider)
         self.assertEqual(captured["status"], 200)
         body = captured["body"]
-        self.assertEqual(body["status"], "failed")
+        self.assertEqual(body["status"], "degraded")
         self.assertEqual(body["failureCode"], "provider_rate_limited")
-        self.assertEqual(body["coverage"], "unknown")
+        self.assertEqual(body["coverage"], "partial")
         self.assertEqual(body["providerStatus"], "provider_rate_limited")
         self.assertEqual([row["originalText"] for row in body["ingredients"]], texts)
-        self.assertEqual([row["status"] for row in body["ingredients"]], ["unknown", "unknown"])
-        self.assertEqual([row["reason"] for row in body["ingredients"]], ["ai-unavailable", "ai-unavailable"])
+        self.assertEqual([row["status"] for row in body["ingredients"]], ["unknown", "identified"])
+        self.assertEqual(body["ingredients"][1]["ingredientID"], "water")
 
     def test_bad_ai_flag(self):
         self.assertEqual(self.post({"contractVersion": 1, "ingredients": ["Aqua"], "ai": "yes"})["status"], 400)
@@ -685,7 +676,7 @@ class LiveAINormalizationTests(unittest.TestCase):
         product = analysis_product("messy-label", updated, APPROVED, list_status="complete")
         envelope = analysis_normalization(
             [product], catalog_version=APPROVED["version"], provider_status=status,
-            model=model, prompt_version="ingredient-matching-v3",
+            model=model, prompt_version="ingredient-matching-v4",
         )
         engine = ENGINE
         products, _, has_unresolved, unresolved = engine._validate_inputs(
@@ -701,3 +692,89 @@ class LiveAINormalizationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackupResolutionTests(unittest.TestCase):
+    class BatchProvider:
+        model = "fake-backup"
+        last_model = model
+        def __init__(self, error=None, invalid=False):
+            self.calls, self.error, self.invalid = [], error, invalid
+        def resolve_batch(self, items):
+            self.calls.append(copy.deepcopy(items))
+            if self.error:
+                raise self.error
+            if self.invalid:
+                return {"ingredients": [ai_row(9, "unknown")]}
+            return {"ingredients": [ai_row(i, "identified", "Niacinamide") if item["text"] == "niacinamdie"
+                                     else ai_row(i, "identified", "Invented Compound 99") for i, item in enumerate(items)]}
+
+    def test_fallback_deduplicates_and_restores_every_product_row_then_reuses_validated_cache(self):
+        from Backend.analysis_api import _normalization_for_products
+        from Backend.agent.research import InMemoryStore
+        cache, provider = InMemoryStore(), self.BatchProvider()
+        def product(identity):
+            return {"productID": identity, "catalogVersion": 0, "listStatus": "partial", "ingredients": [
+                {"original_text": text, "mapping": "unmatched", "ingredient_id": None,
+                 "suggested_id": None, "candidate_ids": [], "formulation": None}
+                for text in ["water", "niacinamdie", "niacinamdie", "Unknown Botanical 9"]]}
+        products = [product("one"), product("two")]
+        first, _ = _normalization_for_products(products, APPROVED, reference_index(), APPROVED["version"], None,
+                                              ai_resolver=provider, ai_store=cache)
+        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual([item["text"] for item in provider.calls[0]], ["niacinamdie", "Unknown Botanical 9"])
+        self.assertEqual(len(provider.calls[0][0]["occurrences"]), 4)
+        for p in first["products"]:
+            self.assertEqual([r["index"] for r in p["ingredients"]], [0, 1, 2, 3])
+            self.assertEqual([r["status"] for r in p["ingredients"]], ["matched", "matched", "matched", "uncertain"])
+            self.assertEqual(p["ingredients"][1]["canonicalName"], "Niacinamide")
+            self.assertEqual(p["listStatus"], "partial")
+        self.assertEqual(len(cache.items), 1)  # invented proposal never enters cache
+        second, _ = _normalization_for_products([product("one")], APPROVED, reference_index(), APPROVED["version"], None,
+                                               ai_resolver=provider, ai_store=cache)
+        self.assertEqual([item["text"] for item in provider.calls[1]], ["Unknown Botanical 9"])
+        self.assertEqual(second["products"][0]["ingredients"][1]["status"], "matched")
+        changed = copy.deepcopy(APPROVED)
+        changed["version"] += 1
+        _normalization_for_products([product("one")], changed, reference_index(), changed["version"], None,
+                                    ai_resolver=provider, ai_store=cache)
+        self.assertIn("niacinamdie", [item["text"] for item in provider.calls[2]])
+
+    def test_provider_failures_and_invalid_batches_preserve_catalog_matches_and_allow_retry(self):
+        from Backend.agent.research import InMemoryStore
+        for error, invalid in [(ProviderError("provider_rate_limited"), False),
+                               (TimeoutError(), False), (None, True)]:
+            provider, cache = self.BatchProvider(error=error, invalid=invalid), InMemoryStore()
+            for _ in range(2):
+                rows = resolve_ingredient_texts(["Water", "niacinamdie", "Unknown Botanical 9"], APPROVED, reference_index())
+                result, status, _, run = resolve_rows_with_fallback(rows, APPROVED, reference_index(), provider=provider, cache=cache)
+                self.assertEqual(result[0]["ingredientID"], "water")
+                self.assertEqual([r["originalText"] for r in result], ["Water", "niacinamdie", "Unknown Botanical 9"])
+                self.assertEqual(coverage_for_rows(result), "partial")
+                self.assertEqual(run, "degraded")
+                self.assertNotEqual(status, "ok")
+                self.assertTrue(all(r["ingredientID"] is None for r in result[1:]))
+            self.assertEqual(len(provider.calls), 2)
+            self.assertEqual(cache.items, {})
+
+    def test_supported_proposals_preserve_chemical_distinctions_and_require_exact_catalog_membership(self):
+        self.assertEqual(verified_proposal("glycern", "Glycerin", APPROVED, reference_index())["ingredientID"], "glycerin")
+        for text, proposal in [("Vitamin C", "Ascorbic Acid"), ("PEG 9", "PEG 8"),
+                               ("Unknown Botanical 9", "Niacinamide"), ("niacinamdie", "Niacinamidee")]:
+            self.assertIsNone(verified_proposal(text, proposal, APPROVED, reference_index()))
+        provider = self.BatchProvider(error=AssertionError("AI should not be called"))
+        rows, status, _, run = match_ingredients(["Water", "glycern", "Vitamin C", "Questions or comments?"],
+                                                APPROVED, reference_index(), provider=provider)
+        self.assertEqual(provider.calls, [])
+        self.assertEqual((status, run), ("ok", "ok"))
+        self.assertTrue(rows[3]["excluded"])
+
+    def test_batch_limit_does_not_hide_remaining_rows(self):
+        provider = self.BatchProvider()
+        texts = ["Water"] + [f"Unknown Botanical {i}" for i in range(30)]
+        rows, status, _, run = match_ingredients(texts, APPROVED, reference_index(), provider=provider)
+        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual(len(provider.calls[0]), 24)
+        self.assertEqual([r["originalText"] for r in rows], texts)
+        self.assertEqual((status, run), ("fallback_budget_exceeded", "degraded"))
+        self.assertEqual(rows[-1]["reason"], "fallback-budget-exceeded")
