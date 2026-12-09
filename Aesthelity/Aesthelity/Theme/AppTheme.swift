@@ -357,17 +357,20 @@ public struct AppButtonStyle: ButtonStyle {
     public var isLoading: Bool
     public var minHeight: CGFloat
     public var cornerRadius: CGFloat
+    public var isCapsule: Bool
     
     public init(
         variant: AppButtonVariant = .primary,
         isLoading: Bool = false,
         minHeight: CGFloat = 44,
-        cornerRadius: CGFloat = AppTheme.Radius.buttonLabeled
+        cornerRadius: CGFloat = AppTheme.Radius.buttonLabeled,
+        isCapsule: Bool = false
     ) {
         self.variant = variant
         self.isLoading = isLoading
         self.minHeight = minHeight
         self.cornerRadius = cornerRadius
+        self.isCapsule = isCapsule
     }
     
     public func makeBody(configuration: Configuration) -> some View {
@@ -378,7 +381,7 @@ public struct AppButtonStyle: ButtonStyle {
         let bg = backgroundColor(isPressed: isPressed, isEnabled: effectiveEnabled)
         let border = borderColor(isPressed: isPressed, isEnabled: effectiveEnabled)
         let strokeW = borderWidth
-        let isPill = (variant == .brandPill)
+        let isPill = variant == .brandPill || isCapsule
         
         HStack(spacing: 8) {
             if isLoading {

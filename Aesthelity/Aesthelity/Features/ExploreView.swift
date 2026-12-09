@@ -38,6 +38,12 @@ public struct GuideCardView: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(hex: "#A3B18A"))
                     .frame(width: 48, height: 48)
+                    .overlay {
+                        Image(systemName: "doc.text")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(Constants.semanticInkAccent)
+                            .accessibilityHidden(true)
+                    }
                 
                 // Title & Read metadata
                 VStack(alignment: .leading, spacing: 4) {
@@ -75,7 +81,8 @@ public struct GuideCardView: View {
                 )
             )
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
+            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Constants.semanticLineHairline, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("explore-guide-\(guide.id.uuidString)")
@@ -120,7 +127,6 @@ public struct ExploreView: View {
     private let mutedInk = Color(red: 0.44, green: 0.31, blue: 0.22)
     private let accentInk = Color(red: 0.31, green: 0.34, blue: 0.56)
     private let lilacBorder = Color(red: 0.49, green: 0.51, blue: 0.74)
-    private let peachCardColor = Color(red: 1.00, green: 0.84, blue: 0.73)
     private let hairlineColor = Color(red: 0.85, green: 0.81, blue: 0.94)
     
     // Quick suggestion topics
@@ -263,7 +269,7 @@ public struct ExploreView: View {
                                 quickTopicsSection
                                 if !guides.isEmpty { featuredGuideCard }
                             }
-                            guideCardsList
+                            if guides.count > 1 { guideCardsList }
                         } else {
                             if (selectedScope == .all || selectedScope == .products)
                                 && (productCatalog.isLoading || productCatalog.message != nil) {
@@ -273,7 +279,7 @@ public struct ExploreView: View {
                         }
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 20)
+                    .padding(.top, 16)
                     .padding(.bottom, showsTabBar ? 24 : 36)
                     .frame(width: viewport.size.width, alignment: .leading)
                 }
@@ -297,7 +303,7 @@ public struct ExploreView: View {
             .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Constants.semanticSurfaceCanvas)
+        .background(Constants.semanticSurfaceBase)
         .task {
             // Returning from a product detail rebuilds this screen; only the first
             // appearance asks the shared store (which also applies its own cache).
@@ -375,13 +381,11 @@ public struct ExploreView: View {
     // MARK: - 1. Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Explore")
-                .font(.system(size: 32, weight: .bold))
-                .foregroundStyle(Color(red: 0.38, green: 0.27, blue: 0.20))
+            PrimaryTabTitle(title: "Explore")
             
             Text("Learn skincare science and routine basics.")
                 .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(Color(red: 0.44, green: 0.35, blue: 0.30))
+                .foregroundStyle(Constants.semanticInkSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -526,9 +530,10 @@ public struct ExploreView: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(peachCardColor)
+            .background(Color(red: 1.00, green: 0.84, blue: 0.73))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 3)
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Constants.semanticLineHairline, lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
         }
         .buttonStyle(.plain)
     }
@@ -541,7 +546,7 @@ public struct ExploreView: View {
                 .foregroundStyle(brandInk)
             
             VStack(spacing: 12) {
-                ForEach(guides) { guide in
+                ForEach(isSearching || selectedScope != .all ? guides : Array(guides.dropFirst())) { guide in
                     GuideCardView(guide: guide) {
                         openGuide(guide)
                     }

@@ -821,3 +821,16 @@ struct AnalysisProgressBar: View {
         .accessibilityIdentifier("analysis-progress")
     }
 }
+
+/// Shared Library-style title for the four primary tabs.
+struct PrimaryTabTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 32, weight: .bold))
+            .foregroundStyle(Color(hex: "#43281C"))
+            .frame(minHeight: 44, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}

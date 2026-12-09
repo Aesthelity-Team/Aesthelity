@@ -475,42 +475,27 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 16)
             .padding(.bottom, 32)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 20)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     
     // MARK: - 1. Header Section
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .center) {
-                Text("Home")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(Constants.semanticInkPrimary)
-                    .lineLimit(1)
-                
-                Spacer()
-                
-                Text("Aesthelity")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Constants.semanticInkBrand)
-                    .lineLimit(1)
-            }
-            
+        VStack(alignment: .leading, spacing: 6) {
+            PrimaryTabTitle(title: "Home")
             Text("Welcome, User")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Constants.semanticInkPrimary)
-                .padding(.top, 2)
-            
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(Constants.semanticInkSecondary)
             if !showClashDemo {
                 Text("Your personalized routine, one step at a time.")
-                    .font(.system(size: 13, weight: .regular))
+                    .font(.system(size: 15, weight: .regular))
                     .foregroundStyle(Constants.semanticInkSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-    
+
     // MARK: - Ingredient Clash Alert Banner
     private var ingredientClashAlertBanner: some View {
         Button(action: {
@@ -559,7 +544,7 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Text("›")
+                Image(systemName: "chevron.right")
                     .font(.system(size: 18, weight: .regular))
                     .foregroundStyle(Constants.semanticInkBrand)
             }
@@ -595,13 +580,16 @@ struct ContentView: View {
                 
                 Spacer()
                 
-                Text(hasRoutine ? "\(selectedRoutineDisplayName) ›" : "Add \(selectedPeriod.rawValue) ›")
+                Text(hasRoutine ? selectedRoutineDisplayName : "Add \(selectedPeriod.rawValue)")
                     .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Constants.semanticInkSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Constants.semanticInkSecondary)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(height: 100)
+            .padding(.vertical, 14)
+            .frame(minHeight: 44)
             .frame(maxWidth: .infinity)
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -721,7 +709,8 @@ struct ContentView: View {
             )
         )
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: Color.black.opacity(0.25), radius: 4, x: 0, y: 4)
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Constants.semanticLineHairline, lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.04), radius: 4, x: 0, y: 2)
     }
     
     // Routine Step Row Builder

@@ -111,7 +111,7 @@ public struct ProfileView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 16)
                 .padding(.bottom, 32)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Constants.semanticSurfaceBase)
@@ -122,9 +122,7 @@ public struct ProfileView: View {
     // MARK: - 1. Title Header
     private var titleHeader: some View {
         HStack(alignment: .center) {
-            Text("Profile")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Constants.semanticInkBrand)
+            PrimaryTabTitle(title: "Profile")
             
             Spacer()
             
@@ -211,6 +209,7 @@ public struct ProfileView: View {
                 }
                 SkinProfileSummaryView(profile: profileStore.profile)
                 Button("Edit skin profile") { onEditSkinProfile?() }
+                    .tint(Constants.semanticInkAccent)
                     .font(.subheadline.weight(.semibold))
                     .accessibilityIdentifier("edit-skin-profile")
             }
