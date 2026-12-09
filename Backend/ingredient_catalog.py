@@ -604,6 +604,27 @@ def firestore_alias_lookup(db: Any, key: str) -> list[str]:
     return sorted({snapshot.id for snapshot in query.stream()})
 
 
+# Anchored, explicit packaging patterns. Unknown ingredient-like strings never
+# become exclusions merely because catalog grounding failed.
+_PACKAGING = [
+    (r"questions? or comments?\s*\??", "contact-text"),
+    (r"made in [a-z][a-z .-]*", "country-of-manufacture"),
+    (r"distributed by\b.+", "distributor-text"),
+    (r"keep upright while pumping[.!]?", "package-instruction"),
+    (r"(?:barcode\s*:?\s*)?(?:\d{8}|\d{12}|\d{13}|\d{14})", "barcode"),
+    (r"lot(?: number| no\.?| code| #)?\s*[:#]?\s+[a-z0-9-]+", "lot-number"),
+    (r"formula (?:code|no\.?|number|#)\s*:?\s*[a-z0-9-]+", "formula-code"),
+    (r".+(?:is a registered trademark|are registered trademarks|all rights reserved).*[.!]?", "trademark-statement"),
+]
+
+
+def packaging_reason(text: str) -> str | None:
+    for pattern, reason in _PACKAGING:
+        if re.fullmatch(pattern, text.strip().casefold()):
+            return reason
+    return None
+
+
 def _one_edit(left: str, right: str) -> bool:
     """Exactly one insertion, deletion or substitution; no punctuation folding."""
     if abs(len(left) - len(right)) > 1 or left == right:
@@ -624,7 +645,7 @@ def supported_correction(text: str, owners: Mapping[str, set[str]]) -> str | Non
     """
     key = name_key(text)
     tokens = key.split()
-    if not tokens or len(text) > 150:
+    if not tokens or len(text) > 150 or re.search(r"[^a-zA-Z0-9\s-]", text):
         return None
     candidates: set[str] = set()
     for name, ids in owners.items():
@@ -699,7 +720,14 @@ def resolve_ingredient_texts(
         elif reference is not None:
             kind, ids, matched_on = reference.lookup(text)
             source = "reference-catalog" if kind != "unknown" else None
-        if kind == "unknown" and key and db is not None and budget[0] > 0:
+        # Ground local corrections and packaging before spending the bounded
+        # fallback budget. Fuzzy candidates never produce database queries.
+        if kind == "unknown" and key and packaging_reason(text) is None:
+            identity = supported_correction(text, correction_owners)
+            if identity:
+                kind, ids, matched_on = "resolved", [identity], "verified-spelling-correction"
+                source = "approved-catalog" if identity in approved_ids else "reference-catalog"
+        if kind == "unknown" and key and packaging_reason(text) is None and db is not None and budget[0] > 0:
             budget[0] -= 1
             try:
                 found = firestore_alias_lookup(db, key)
@@ -730,13 +758,13 @@ def resolve_ingredient_texts(
                 ):
                     kind, ids = "ambiguous", sorted({*ids, *inner_result[1]})
                 matched_on = f"{matched_on}-without-parenthetical"
-        corrected = False
-        if kind == "unknown":
-            identity = supported_correction(text, correction_owners)
-            if identity:
-                kind, ids, matched_on = "resolved", [identity], "verified-spelling-correction"
-                source = "approved-catalog" if identity in approved_ids else "reference-catalog"
-                corrected = True
+        exclusion = packaging_reason(text) if kind == "unknown" else None
+        if exclusion:
+            row = _row(index, text, kind, ids, matched_on, source, approved_ids, reference)
+            row.update(excluded=True, exclusionReason=exclusion, reason=f"Excluded packaging text: {exclusion}")
+            rows.append(row)
+            continue
+        corrected = bool(matched_on and matched_on.startswith("verified-spelling-correction"))
         row = _row(index, text, kind, ids, matched_on, source, approved_ids, reference)
         if corrected:
             row.update(correction={"originalText": text, "canonicalName": row["canonicalName"],

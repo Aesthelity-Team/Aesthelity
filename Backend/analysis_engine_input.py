@@ -9,7 +9,7 @@ expects the shared normalization contract instead:
   providerStatus, products
 * per product: productID, listStatus (complete | partial | unavailable) and
   ingredient rows with index, originalText, status (matched | uncertain |
-  unknown), canonicalName, proposedName and reason
+  unknown | excluded), canonicalName, proposedName and reason
 * canonical_records: [{id, canonicalName, classes}], looked up by exact
   canonical name, which must be unique
 
@@ -117,7 +117,9 @@ def analysis_row(row: Mapping[str, Any], index: int, approved_names: Mapping[str
         "proposedName": None,
         "reason": None,
     }
-    if mapping == "confirmed":
+    if row.get("excluded") is True:
+        out.update(status="excluded", reason=row.get("exclusionReason") or "packaging-text")
+    elif mapping == "confirmed":
         name = approved_names.get(row.get("ingredientID"))
         if name is None and reference is not None:
             record = reference.records.get(row.get("ingredientID"))
@@ -127,7 +129,7 @@ def analysis_row(row: Mapping[str, Any], index: int, approved_names: Mapping[str
         if name is None:
             out["reason"] = "not-in-loaded-catalog"
         else:
-            default = f"approved-catalog match on {row.get('matchedOn') or 'name'}"
+            default = f"{out.get('tier', 'approved')}-catalog match on {row.get('matchedOn') or 'name'}"
             out.update(status="matched", canonicalName=name, reason=row.get("reason") or default)
     elif mapping == "uncertain":
         # Tentative AI rows carry bestGuess; CosIng-only rows carry canonicalName / suggestedID.
@@ -158,6 +160,8 @@ def derive_list_status(rows: list[Any], list_status: str | None = None) -> str:
     honest coverage gap rather than a clean result.
     """
 
+    rows = [row for row in rows if not isinstance(row, Mapping) or
+            (row.get("excluded") is not True and row.get("status") != "excluded")]
     if list_status is not None:
         if list_status not in LIST_STATUSES:
             raise AnalysisInputAdapterError("listStatus must be complete, partial, or unavailable.")
@@ -185,7 +189,10 @@ def analysis_product(
         raise AnalysisInputAdapterError("productID must be a non-empty string.")
     if not isinstance(resolve_rows, list):
         raise AnalysisInputAdapterError("resolve rows must be an array.")
-    status = derive_list_status(resolve_rows, list_status)
+    effective = [row for row in resolve_rows if row.get("excluded") is not True]
+    status = derive_list_status(effective, list_status)
+    if not effective:
+        status = "unavailable"
     names = _approved_names(approved_catalog)
     return {
         "productID": product_id,

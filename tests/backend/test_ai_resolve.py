@@ -304,16 +304,15 @@ class EngineInputTests(unittest.TestCase):
                              "suggested_id": None, "candidate_ids": [], "formulation": None} for t in texts],
         }
 
-    def test_an_ai_resolved_approved_ingredient_reaches_the_rules_as_a_match(self):
+    def test_analysis_cannot_bypass_shared_identity_policy(self):
         notes: list = []
         normalization_body, _ = _normalization_for_products(
             [self.product(["Vitamin A Trade Name"])], self.catalog, self.reference, 1, None,
             ai_resolver=StubResolver(answer("retinol", confidence="high")), ai_notes=notes)
         row = normalization_body["products"][0]["ingredients"][0]
-        self.assertEqual(row["status"], "matched")
-        self.assertEqual(row["canonicalName"], "Retinol")
-        self.assertIn("ai-resolved", row["reason"])
-        self.assertEqual(notes[0]["kind"], "rules")
+        self.assertEqual(row["status"], "unknown")
+        self.assertIsNone(row["canonicalName"])
+        self.assertEqual(notes, [])
 
     def test_without_a_resolver_the_row_stays_unknown(self):
         normalization_body, _ = _normalization_for_products(

@@ -54,6 +54,14 @@ enum PersonalAnalysisInput {
                 // Manual-product input has no attestation of list completeness.
                 status = .partial
             }
+            // Retain reviewed manual identities and provenance. The server
+            // independently re-resolves originals and checks every claimed ID.
+            if let snapshot, case .manual = snapshot.reference,
+               snapshot.normalizedIngredients.map(\.originalText) == texts,
+               status != .unavailable {
+                return NormalizedProductIngredients(productID: step.id.uuidString, listStatus: status,
+                    ingredients: snapshot.normalizedIngredients, catalogVersion: normalizer.catalogVersion)
+            }
             return normalizer.normalizeStoredProduct(
                 id: step.id.uuidString, ingredientTexts: status == .unavailable ? [] : texts, listStatus: status
             )

@@ -77,7 +77,12 @@ struct ManualProductDraft: Equatable {
         }
         for (index, entry) in entries.enumerated() {
             let reason: ValidationError.Reason
-            if !(entry.name ?? "").unicodeScalars.contains(where: CharacterSet.letters.contains) {
+            let name = entry.name ?? ""
+            // A barcode row can be sent to Review for explicit classification.
+            // This permits transport; it does not identify or exclude it locally.
+            let isBarcodeText = [8, 12, 13, 14].contains(name.count)
+                && name.utf8.allSatisfy { $0 >= 48 && $0 <= 57 }
+            if !name.unicodeScalars.contains(where: CharacterSet.letters.contains) && !isBarcodeText {
                 reason = .missingLetters
             } else if (entry.name ?? "").count > Self.maximumIngredientLength {
                 reason = .tooLong

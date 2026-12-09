@@ -103,6 +103,22 @@ struct NormalizedIngredient: Equatable {
     let status: Status
     let warning: NormalizationWarning?
 
+    struct Correction: Codable, Equatable {
+        let originalText: String
+        let canonicalName: String?
+        let policy: String
+    }
+
+    // Optional fields keep older stored products readable. Identity is checked
+    // again by the server before analysis, regardless of this saved metadata.
+    var canonicalName: String? = nil
+    var tier: String? = nil
+    var source: String? = nil
+    var correction: Correction? = nil
+    var analysisKnowledge: String? = nil
+    var exclusionReason: String? = nil
+    var isExcluded: Bool { exclusionReason != nil }
+
     /// Only set for confident matches; uncertain and ambiguous results must not be analyzed as a known ingredient.
     var ingredientID: String? {
         if case .matched(let id) = status { return id }
@@ -128,12 +144,13 @@ struct NormalizedIngredient: Equatable {
         }
     }
 
-    var needsReview: Bool { ingredientID == nil }
+    var needsReview: Bool { !isExcluded && ingredientID == nil }
 }
 
 extension NormalizedIngredient: Codable {
     private enum CodingKeys: String, CodingKey {
         case originalText, mapping, ingredientID, suggestedID, candidateIDs, warning, status
+        case canonicalName, tier, source, correction, analysisKnowledge, exclusionReason
     }
 
     func encode(to encoder: Encoder) throws {
@@ -151,6 +168,12 @@ extension NormalizedIngredient: Codable {
             break
         }
         try container.encodeIfPresent(warning, forKey: .warning)
+        try container.encodeIfPresent(canonicalName, forKey: .canonicalName)
+        try container.encodeIfPresent(tier, forKey: .tier)
+        try container.encodeIfPresent(source, forKey: .source)
+        try container.encodeIfPresent(correction, forKey: .correction)
+        try container.encodeIfPresent(analysisKnowledge, forKey: .analysisKnowledge)
+        try container.encodeIfPresent(exclusionReason, forKey: .exclusionReason)
     }
 
     init(from decoder: Decoder) throws {
@@ -190,6 +213,16 @@ extension NormalizedIngredient: Codable {
             ))
         }
         self.init(originalText: originalText, status: status, warning: warning)
+        canonicalName = try container.decodeIfPresent(String.self, forKey: .canonicalName)
+        tier = try container.decodeIfPresent(String.self, forKey: .tier)
+        source = try container.decodeIfPresent(String.self, forKey: .source)
+        correction = try container.decodeIfPresent(Correction.self, forKey: .correction)
+        analysisKnowledge = try container.decodeIfPresent(String.self, forKey: .analysisKnowledge)
+        exclusionReason = try container.decodeIfPresent(String.self, forKey: .exclusionReason)
+        if exclusionReason != nil && mapping != .unmatched {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                debugDescription: "Excluded text cannot carry an ingredient identity."))
+        }
     }
 
     /// Shared rules for the explicit JSON fields and the legacy status object.
@@ -306,4 +339,10 @@ extension NormalizedIngredient: Codable {
 
 extension Array where Element == NormalizedIngredient {
     var warnings: [NormalizationWarning] { compactMap(\.warning) }
+
+    var identityCoverage: String {
+        let effective = filter { !$0.isExcluded }
+        let identified = effective.filter { $0.mapping == .confirmed }.count
+        return identified == 0 ? "unknown" : (identified == effective.count ? "complete" : "partial")
+    }
 }

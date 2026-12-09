@@ -287,13 +287,15 @@ struct AnalysisCoveragePayload: Codable {
     let unknownIngredientCount: Int
     let missingReferenceCount: Int
     let limitations: [String]
+    /// Identified reference ingredients with limited approved analysis knowledge.
+    var analysisKnowledgeGapCount: Int? = nil
     /// True when none of our saved interaction rules apply, so nothing was checked.
     var noApplicableRules: Bool? = nil
     /// What the recorded-allergy check covered. Counts only. Absent when no allergies are recorded.
     var allergyCheck: AllergyCheckPayload? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case status, unknownIngredientCount, missingReferenceCount, limitations, noApplicableRules, allergyCheck
+        case status, unknownIngredientCount, missingReferenceCount, limitations, noApplicableRules, allergyCheck, analysisKnowledgeGapCount
     }
 }
 

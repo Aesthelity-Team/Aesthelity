@@ -169,6 +169,7 @@ def coverage_for_rows(rows: Sequence[Mapping[str, Any]]) -> str:
     unknown:  empty list, or no confirmed rows
     """
 
+    rows = [row for row in rows if row.get("excluded") is not True]
     if not rows:
         return "unknown"
     confirmed = 0
@@ -279,9 +280,9 @@ def _apply_catalog_hit(
     if resolved.get("mapping") == "confirmed":
         out["status"] = "identified"
         out["normalizedName"] = resolved.get("canonicalName")
-        out["reason"] = f"ai-identified + approved match ({explanation})"
+        out["reason"] = resolved.get("reason") or "Verified catalog identity"
     else:
-        # Reference-tier CosIng hit: tentative for coverage/#99 (PD-03), not confirmed.
+        # A Firestore-only ID without a loaded canonical name stays tentative.
         out["status"] = "tentative"
         out["normalizedName"] = None
         out["bestGuess"] = resolved.get("canonicalName") or resolved.get("suggestedID")
@@ -348,6 +349,9 @@ def ground_ai_suggestions(
     grounded = []
     for index, (text, ai_row, original) in enumerate(zip(texts, suggestions, originals)):
         explanation = ai_row["explanation"]
+        if original.get("excluded") is True:
+            grounded.extend(catalog_issue_status_rows([original]))
+            continue
         if original.get("mapping") in {"confirmed", "uncertain"} and (
             original.get("ingredientID") or original.get("suggestedID")
         ):

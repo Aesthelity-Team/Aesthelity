@@ -182,14 +182,14 @@ def _validate_inputs(
         if list_status not in {"complete", "partial", "unavailable"}:
             raise AIAnalysisInputError("listStatus must be complete, partial, or unavailable.")
         rows = product.get("ingredients")
-        if not isinstance(rows, list) or (list_status == "unavailable" and rows):
+        if not isinstance(rows, list) or (list_status == "unavailable" and any(row.get("status") != "excluded" for row in rows)):
             raise AIAnalysisInputError("ingredients must be an array; unavailable lists must be empty.")
         ingredient_row_count += len(rows)
         if ingredient_row_count > 200:
             raise AIAnalysisInputError("normalization cannot exceed 200 ingredient rows.")
         resolved_rows = []
         preserved_rows = []
-        if list_status in {"complete", "partial"} and not rows:
+        if list_status in {"complete", "partial"} and not any(row.get("status") != "excluded" for row in rows):
             unresolved.append({"productID": product_id, "rowIndex": None, "reasonCode": "empty-ingredient-list", "originalText": None})
         for index, row in enumerate(rows):
             if not isinstance(row, Mapping):
@@ -198,6 +198,10 @@ def _validate_inputs(
             status = row.get("status")
             if not isinstance(original, str) or type(row.get("index")) is not int or row["index"] != index:
                 raise AIAnalysisInputError("each normalized row needs exact originalText and its sequential index.")
+            if status == "excluded":
+                preserved_rows.append({"index": index, "originalText": original, "status": "excluded",
+                                       "canonicalName": None, "proposedName": None, "reason": row.get("reason")})
+                continue
             if status not in {"matched", "uncertain", "unknown"}:
                 raise AIAnalysisInputError("normalized row status must be matched, uncertain, or unknown.")
             resolved_id = None

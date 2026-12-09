@@ -366,3 +366,81 @@ struct ManualProductSavingTests {
         #expect(result.error?.contains("cancelled") == true && !result.shouldDismiss)
     }
 }
+
+struct IngredientIdentityLifecycleTests {
+    @Test @MainActor func correctedReferenceAndExcludedRowsSurviveSaveAndReopen() async throws {
+        let texts = ["water", "glycern", "4-Isobutylresorcinol", "Questions or comments?"]
+        let product = ManualProduct(name: "Lifecycle", rawIngredientList: texts.joined(separator: ", "),
+                                    ingredients: texts.map { .init(originalText: $0, status: .unmatched, warning: nil) })
+        let json = """
+        {"contractVersion":1,"status":"ok","coverage":"complete",
+         "persisted":{"productPath":"productIngredients/\(product.id.uuidString)"},
+         "ingredients":[
+          {"index":0,"originalText":"water","mapping":"confirmed","ingredientID":"water","canonicalName":"Water"},
+          {"index":1,"originalText":"glycern","mapping":"confirmed","ingredientID":"glycerin","canonicalName":"Glycerin",
+           "source":"approved-catalog","tier":"approved","analysisKnowledge":"available",
+           "correction":{"originalText":"glycern","canonicalName":"Glycerin","policy":"unique-one-edit-v1"}},
+          {"index":2,"originalText":"4-Isobutylresorcinol","mapping":"confirmed","ingredientID":"4-isobutylresorcinol",
+           "canonicalName":"4-ISOBUTYLRESORCINOL","tier":"reference","source":"reference-catalog","analysisKnowledge":"limited"},
+          {"index":3,"originalText":"Questions or comments?","mapping":"unmatched","excluded":true,"exclusionReason":"contact-text"}
+         ]}
+        """
+        let response = try JSONDecoder().decode(IngredientResolveResponse.self, from: Data(json.utf8))
+        let reviewed = try response.validatedIngredients(for: texts)
+        #expect(reviewed.identityCoverage == "complete")
+        #expect(reviewed[1].ingredientID == "glycerin")
+        #expect(reviewed[1].originalText == "glycern")
+        #expect(reviewed[2].ingredientID == "4-isobutylresorcinol")
+        #expect(reviewed[2].analysisKnowledge == "limited")
+        #expect(reviewed[3].isExcluded && !reviewed[3].needsReview)
+        var reopened: ManualProduct?
+        let result = await ManualProductSaving.save(product, coverage: "unknown", persist: { response }, writeLocal: {
+            reopened = try JSONDecoder().decode(ManualProduct.self, from: JSONEncoder().encode($0))
+        })
+        let stored = try #require(reopened)
+        #expect(result.error == nil && result.coverage == "complete")
+        #expect(stored.ingredients == reviewed)
+        #expect(!stored.listAttestedComplete)
+        #expect(stored.ingredients[1].correction?.policy == "unique-one-edit-v1")
+        #expect(stored.ingredients[2].tier == "reference")
+        let input = ManualProductAnalysisInput(product: stored, listStatus: .partial, catalogVersion: 1)
+        #expect(input.ingredients[1].ingredientID == "glycerin")
+        #expect(input.ingredients.map(\.originalText) == texts)
+        #expect(input.listStatus == .partial)
+        let snapshot = try JSONDecoder().decode(RoutineProductSnapshot.self,
+            from: JSONEncoder().encode(RoutineProductSnapshot(stored)))
+        let normalizer = try IngredientNormalizer(catalog: .loadBundled())
+        let routine = PersonalAnalysisInput.make(steps: [snapshot.step], period: .am, normalizer: normalizer)
+        #expect(routine.products[0].ingredients == stored.ingredients)
+        #expect(routine.products[0].ingredients[1].ingredientID == "glycerin")
+        #expect(routine.products[0].ingredients[2].ingredientID == "4-isobutylresorcinol")
+        #expect(routine.products[0].listStatus == .partial)
+    }
+
+    @Test func barcodeTextCanReachReviewForClassification() {
+        var draft = ManualProductDraft()
+        draft.name = "Label"
+        draft.rawIngredientList = "water, 123456789012"
+        #expect(draft.validationErrors().isEmpty)
+        draft.rawIngredientList = "water, 1234"
+        #expect(!draft.validationErrors().isEmpty)
+    }
+
+    @Test func excludedOnlyCoverageIsUnknownAndMalformedResponsesAreRejected() throws {
+        let json = """
+        {"contractVersion":1,"status":"ok","coverage":"unknown","ingredients":[
+          {"index":0,"originalText":"Made in USA.","mapping":"unmatched","excluded":true,"exclusionReason":"country-of-manufacture"}]}
+        """
+        let decoder = JSONDecoder()
+        let response = try decoder.decode(IngredientResolveResponse.self, from: Data(json.utf8))
+        #expect(try response.validatedIngredients(for: ["Made in USA."]).identityCoverage == "unknown")
+        for invalid in [json.replacingOccurrences(of: "\"unknown\"", with: "\"complete\""),
+                        json.replacingOccurrences(of: "\"index\":0", with: "\"index\":1"),
+                        json.replacingOccurrences(of: "\"unmatched\"", with: "\"confirmed\",\"ingredientID\":\"water\""),
+                        json.replacingOccurrences(of: "\"unmatched\"", with: "\"unmatched\",\"ingredientID\":\"Bad ID\"")] {
+            let bad = try decoder.decode(IngredientResolveResponse.self, from: Data(invalid.utf8))
+            #expect(throws: BackendAnalysisAPIError.self) { try bad.validatedIngredients(for: ["Made in USA."]) }
+        }
+        #expect(throws: BackendAnalysisAPIError.self) { try response.validatedIngredients(for: ["different text"]) }
+    }
+}

@@ -56,19 +56,19 @@ AI-primary matching for catalog and manually entered products. The approved
 alias catalog and EU CosIng snapshot are **validators / grounding sources**,
 not a hand-maintained alias-rule list for the model. Prompt and schema live in
 `Backend/agent/prompts/ingredient_matching_v2.py` (`PROMPT_VERSION =
-ingredient-matching-v2`).
+ingredient-matching-v3`).
 
 ### Flow
 
 ```mermaid
 flowchart LR
   A[Label text] --> B[Parse / split]
-  B --> C[AI match v2 prompt]
+  B --> C[AI identity proposals]
   C --> D[Catalog / CosIng grounding]
   D --> E{Result}
-  E -->|approved hit| F[identified + confirmed]
-  E -->|CosIng-only| G[tentative + uncertain]
-  E -->|AI uncertain| H[tentative + bestGuess]
+  E -->|verified identity| F[identified + confirmed]
+  E -->|reference identity| G[confirmed + limited knowledge]
+  E -->|unsupported proposal| H[tentative + bestGuess]
   E -->|no identity| I[unknown]
   F --> J[coverage]
   G --> J
@@ -124,7 +124,7 @@ entered only some ingredients.
   "status": "ok",
   "coverage": "partial",
   "providerStatus": "ok",
-  "promptVersion": "ingredient-matching-v2",
+  "promptVersion": "ingredient-matching-v3",
   "model": "nvidia/nemotron-3.5-super-vl:free",
   "ingredients": [
     {
@@ -149,7 +149,7 @@ entered only some ingredients.
       "originalText": "isobutyl mystery",
       "status": "tentative",
       "mapping": "uncertain",
-      "suggestedID": "4-isobutylresorcinol",
+      "suggestedID": null,
       "bestGuess": "4-ISOBUTYLRESORCINOL"
     },
     {
@@ -162,7 +162,7 @@ entered only some ingredients.
   ],
   "persisted": {
     "productPath": "productIngredients/A1B2C3D4-E5F6-7890-ABCD-EF1234567890",
-    "masterIDs": ["4-isobutylresorcinol", "niacinamide", "unresolved-…", "water"],
+    "masterIDs": ["niacinamide", "unresolved-…", "unresolved-…", "water"],
     "writeCount": 5
   }
 }
@@ -219,21 +219,39 @@ zero writes.
 
 | Issue `status` | `#98` `mapping` | Meaning |
 | --- | --- | --- |
-| `identified` | `confirmed` | Grounded in the **approved** catalog (analysis-eligible) |
-| `tentative` | `uncertain` | CosIng-only, AI best guess, or ambiguous grounding |
-| `unknown` | `unmatched` | No usable identity |
+| `identified` | `confirmed` | Exact catalog identity or verified unique spelling correction |
+| `tentative` | `uncertain` | Unsupported best guess or ambiguous grounding |
+| `unknown` | `unmatched` | No usable identity, or explicit excluded packaging text |
 
-**Coverage** (aligned with #99: only approved hits count):
+Identity coverage ignores rows with `excluded: true`: complete means all remaining
+rows are confirmed, partial means some are, and unknown means none are (including
+an empty effective list). Excluded rows retain index, originalText and
+exclusionReason; they do not create ingredient masters. Unmatched ingredient-like
+text is never excluded merely for failing catalog lookup.
 
-| `coverage` | Rule |
-| --- | --- |
-| `complete` | Every row has `mapping == "confirmed"` |
-| `partial` | At least one `confirmed` and at least one non-confirmed (e.g. confirmed + CosIng-only) |
-| `unknown` | Empty list, or **zero** confirmed rows (CosIng-only alone → `unknown`) |
+Exact names and aliases take precedence over model confidence. Automatic spelling
+correction requires exactly one character edit in a word of at least six letters,
+unchanged other words/numbers, and a unique identity across loaded catalog names
+and aliases. Competing identities, families and unsupported proposals stay for
+review. Accepted rows retain `correction: {originalText, canonicalName, policy}`;
+misspellings are observed text, never automatically added as shared aliases.
 
-A row becomes `confirmed` only when the model returns `identified` **and** the
-name grounds to an approved catalog ID. AI-stated `tentative` never becomes
-`confirmed`, even if `bestGuess` exists in the catalog.
+Reference-only identities carry a canonical ingredientID and tier=reference, with
+analysisKnowledge=limited and analysisEligible=false (approved knowledge is
+unavailable). They remain matched in analysis; separate knowledge-gap findings
+and coverage.analysisKnowledgeGapCount prevent a fully assessed result. Reference
+classes/properties are not inferred. Full-label listStatus/attestation is separate
+from identity coverage and is persisted independently.
+
+Review is nonpersistent. Save re-resolves originals using the same policy. Later
+routine analysis validates claimed IDs against the shared resolver and loaded
+canonical records; it cannot replace unsupported text with a confident AI guess.
+On-device fallback remains conservative and may require online re-review.
+
+Existing products are not migrated: open Edit, tap Review ingredients, then Save
+to update unresolved rows. Previously captured routine snapshots need the product
+removed and added again to pick up the new review. Deploy/restart the backend and
+rebuild the app together for the additive metadata/excluded analysis-row contract.
 
 ### Firestore layout
 

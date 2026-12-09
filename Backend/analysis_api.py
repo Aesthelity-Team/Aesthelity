@@ -66,7 +66,6 @@ from Backend.agent.resolve_unmatched import (
     apply_ai_resolved,
     describe_unmatched,
     expand_split_rows,
-    resolve_unmatched_rows,
 )
 from Backend.agent.profiles import Profiles, attach_concerns, profiles_enabled
 from Backend.private_data import PrivateDataStore, PrivateDataError
@@ -364,6 +363,8 @@ def _recorded_allergies(allergies: Mapping[str, Any]) -> dict[str, Any]:
 
 def _mark_unresolved(rows: list[dict[str, Any]], reason: str) -> None:
     for row in rows:
+        if row.get("excluded") is True:
+            continue
         row["mapping"] = "unmatched"
         row["status"] = "unknown"
         row["ingredientID"] = None
@@ -415,6 +416,8 @@ def _row_for_stored_mapping(
 
     text = incoming["original_text"]
     mapping = incoming["mapping"]
+    if resolved.get("excluded") is True:
+        return dict(resolved)
     if mapping != "confirmed":
         return _unverified_analysis_row(
             text,
@@ -478,16 +481,9 @@ def _normalization_for_products(
         if not matches:
             _mark_unresolved(rows, "stale-or-missing-catalog-version")
         built.append((product, rows, matches))
-    if (ai_resolver is not None or ai_profiles is not None) and ai_notes is not None:
-        pairs = [
-            (product["productID"], row)
-            for product, rows, matches in built if matches
-            for row in rows
-        ]
-        ai_notes.extend(resolve_unmatched_rows(
-            pairs, catalog=catalog, reference=reference, provider=ai_resolver, store=ai_store,
-            profiles=ai_profiles,
-        ))
+    # Review, Save and analysis use the same server resolver. An independent
+    # AI resolver must not promote an unsupported trade/family name here.
+    # Older unresolved saved rows need explicit re-review before promotion.
     converted: list[dict[str, Any]] = []
     formulations: list[dict[str, Any]] = []
     for product, rows, matches in built:
@@ -588,6 +584,23 @@ def _research_in_background(work: Any) -> None:
             print(f"Background ingredient research stopped: {type(error).__name__}")
 
     threading.Thread(target=run, daemon=True).start()
+
+
+def _preserve_matching_gaps(result, required_gaps, original_coverage):
+    """Optional research cannot override verified identity/list/knowledge gaps."""
+    if not required_gaps:
+        return result
+    present = {finding.get("findingID") for finding in result.get("findings", [])}
+    result.setdefault("findings", []).extend(
+        finding for finding in required_gaps if finding.get("findingID") not in present)
+    result["completeness"] = "incomplete"
+    coverage = result.setdefault("coverage", {})
+    coverage["status"] = "incomplete"
+    for key in ("unknownIngredientCount", "analysisKnowledgeGapCount"):
+        coverage[key] = original_coverage.get(key, 0)
+    result.pop("displayLabel", None)
+    result["summary"] = "The assessment has unresolved identity, ingredient list, or analysis knowledge gaps. Review coverage details."
+    return result
 
 
 def _public_analysis_body(
@@ -910,13 +923,8 @@ class APIHandler(BaseHTTPRequestHandler):
             _reject_oversized_routine(products)
             reference = self._reference_index()
             ai_notes: list[dict[str, Any]] = []
-            ai_resolver = _resolve_provider(self.server) if ai_resolve_enabled() else None
-            if ai_resolve_enabled() and ai_resolver is None and _profiles(self.server) is None:
-                print("AI resolve skipped: no AI provider is set up (AESTHELITY_AI_PROVIDER, ANTHROPIC_API_KEY)")
             normalization, formulations = _normalization_for_products(
                 products, catalog, reference, catalog_version, self.server.db,
-                ai_resolver=ai_resolver, ai_store=_knowledge_store(self.server), ai_notes=ai_notes,
-                ai_profiles=_profiles(self.server) if ai_resolve_enabled() else None,
             )
             records = canonical_records(catalog, reference)
             _contract, references = load_approved_analysis_records(self.server.db, 1)
@@ -934,6 +942,9 @@ class APIHandler(BaseHTTPRequestHandler):
             )
             if result.get("analysisProviderStatus") not in (None, "ok", "normalization_unavailable"):
                 print(f"AI analysis step did not complete: {result.get('analysisProviderStatus')}")
+            required_gaps = [dict(finding) for finding in result.get("findings", [])
+                             if finding.get("ruleID") in {"coverage.unresolved-input", "coverage.analysis-knowledge-limited"}]
+            original_coverage = dict(result.get("coverage", {}))
             result = apply_ai_resolved(result, ai_notes, allergy_status=allergies["status"])
             result = _agent_team(self.server).run(
                 result, payload=payload, products=products, reference=reference,
@@ -942,6 +953,7 @@ class APIHandler(BaseHTTPRequestHandler):
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             # Last, so nothing above can hide it: a recorded allergen is always flagged.
             result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
+            result = _preserve_matching_gaps(result, required_gaps, original_coverage)
             if recognized_mode_enabled():
                 if result.get("completeness") != "complete":
                     for reason in explain_gray(result, allergy_status=allergies["status"]):
@@ -1204,6 +1216,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     provider_status=provider_status,
                     run_status=run_status,
                     failure_code=failure_code,
+                    list_status=list_status,
                 )
             except IngredientPersistenceError as error:
                 code = str(error)

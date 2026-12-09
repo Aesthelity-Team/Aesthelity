@@ -175,8 +175,8 @@ class ResolveTests(unittest.TestCase):
     def test_approved_and_reference_matches(self):
         aqua, niacinamide, cas = self.resolve(["Aqua", "Niacinamide", "56-81-5"])
         self.assertEqual((aqua["mapping"], aqua["ingredientID"], aqua["analysisEligible"]), ("confirmed", "water", True))
-        self.assertEqual(niacinamide["mapping"], "uncertain")
-        self.assertEqual(niacinamide["suggestedID"], "niacinamide")
+        self.assertEqual(niacinamide["mapping"], "confirmed")
+        self.assertEqual(niacinamide["ingredientID"], "niacinamide")
         self.assertFalse(niacinamide["analysisEligible"])
         self.assertEqual(niacinamide["sources"][0]["refNo"], "70001")
         self.assertEqual((cas["ingredientID"], cas["matchedOn"]), ("glycerin", "cas-number"))
@@ -202,7 +202,7 @@ class ResolveTests(unittest.TestCase):
 
     def test_parenthetical_common_names(self):
         shea, water = self.resolve(["Butyrospermum Parkii (Shea) Butter", "Water (Aqua)"])
-        self.assertEqual(shea["suggestedID"], "butyrospermum-parkii-butter")
+        self.assertEqual(shea["ingredientID"], "butyrospermum-parkii-butter")
         self.assertEqual(shea["matchedOn"], "name-without-parenthetical")
         self.assertEqual(water["ingredientID"], "water")
 
@@ -348,8 +348,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(captured["status"], 200)
         body = captured["body"]
         self.assertEqual(body["catalogSource"], "bundled-fallback")
-        self.assertEqual([row["mapping"] for row in body["ingredients"]], ["confirmed", "uncertain", "unmatched"])
-        self.assertEqual([row["status"] for row in body["ingredients"]], ["identified", "tentative", "unknown"])
+        self.assertEqual([row["mapping"] for row in body["ingredients"]], ["confirmed", "confirmed", "unmatched"])
+        self.assertEqual([row["status"] for row in body["ingredients"]], ["identified", "identified", "unknown"])
         self.assertEqual(body["coverage"], "partial")
         self.assertTrue(body["uncertaintyPreserved"])
 

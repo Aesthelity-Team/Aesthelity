@@ -63,6 +63,7 @@ class RowMappingTests(unittest.TestCase):
         self.assertIsNone(row["proposedName"])
         self.assertEqual(row["analysisKnowledge"], "limited")
         self.assertEqual(row["tier"], "reference")
+        self.assertIn("reference-catalog", row["reason"])
 
     def test_tentative_best_guess_maps_to_proposed_name(self):
         """#99 uncertain rows need proposedName from #98 bestGuess (AI tentative)."""

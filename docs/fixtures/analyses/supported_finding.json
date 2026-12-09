@@ -93,6 +93,7 @@
     "status": "complete",
     "unknownIngredientCount": 0,
     "missingReferenceCount": 0,
+    "analysisKnowledgeGapCount": 0,
     "limitations": [
       "Only currently approved reference records were considered."
     ]
