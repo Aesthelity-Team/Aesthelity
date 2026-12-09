@@ -940,7 +940,8 @@ public struct ScanView: View {
 
     // State Variables
     @State private var screenState: ScanScreenState
-    @State private var scanMode: ScanMode = .ingredients
+    @State private var barcodeEntry: BarcodeEntry?
+    @State private var showManualProduct = false
     @State private var isFlashlightOn: Bool = false
     @State private var showProductDetailSheet: Bool = false
     @State private var extractedOutput: LabelScanOutput?
@@ -978,8 +979,18 @@ public struct ScanView: View {
             ZStack {
                 switch screenState {
                 case .viewfinder:
-                    viewfinderContentView
+                    if let barcodeEntry {
+                        BarcodeScanView(entry: barcodeEntry, onScanIngredients: {
+                            self.barcodeEntry = nil
+                        }, onEnterProduct: {
+                            self.barcodeEntry = nil
+                            showManualProduct = true
+                        })
                         .transition(.opacity)
+                    } else {
+                        viewfinderContentView
+                            .transition(.opacity)
+                    }
                 case .extracting:
                     ScanExtractingView()
                         .transition(.opacity)
@@ -1059,7 +1070,6 @@ public struct ScanView: View {
                             returnToViewfinder()
                         },
                         onSecondaryAction: {
-                            scanMode = .ingredients
                             returnToViewfinder()
                         },
                         onDismiss: {
@@ -1080,24 +1090,22 @@ public struct ScanView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.97, green: 0.95, blue: 0.93))
         .onAppear {
-            cameraController.refreshPermissionStatus(startPreviewIfAuthorized: screenState == .viewfinder)
+            refreshIngredientPreview()
         }
         .onDisappear {
             cameraController.stopSession()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                cameraController.refreshPermissionStatus(startPreviewIfAuthorized: screenState == .viewfinder)
+                refreshIngredientPreview()
             } else if newPhase == .background {
                 cameraController.stopSession()
             }
         }
-        .onChange(of: screenState) { _, newState in
-            if newState == .viewfinder {
-                cameraController.refreshPermissionStatus(startPreviewIfAuthorized: true)
-            } else {
-                cameraController.stopSession()
-            }
+        .onChange(of: screenState) { _, _ in refreshIngredientPreview() }
+        .onChange(of: barcodeEntry) { _, _ in refreshIngredientPreview() }
+        .sheet(isPresented: $showManualProduct, onDismiss: refreshIngredientPreview) {
+            ManualProductEntryView(onSaved: productSavedFromScan)
         }
         .sheet(isPresented: $showIngredientReview) {
             if let output = extractedOutput ?? activeScanner.latestOutput,
@@ -1130,7 +1138,7 @@ public struct ScanView: View {
                 
                 VStack(spacing: 0) {
                     AestheticScannerViewfinder(
-                        scanMode: $scanMode,
+                        scanMode: .constant(.ingredients),
                         isFlashlightOn: $isFlashlightOn,
                         permissionStatus: cameraController.permissionStatus,
                         sessionState: cameraController.sessionState,
@@ -1197,46 +1205,42 @@ public struct ScanView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     
-    // MARK: - 2. Scan Mode Selector
     private var modeSelectorSection: some View {
-        HStack(spacing: 8) {
-            ForEach(ScanMode.allCases) { mode in
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        scanMode = mode
-                        inlineStatusBanner = nil
-                    }
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: mode.iconName)
-                            .font(.system(size: 13, weight: .medium))
-                        Text(mode.rawValue)
-                            .font(.system(size: 13, weight: .medium))
-                    }
-                    .foregroundStyle(scanMode == mode ? Color(red: 0.97, green: 0.95, blue: 0.93) : Color(red: 0.38, green: 0.33, blue: 0.47))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 38)
-                    .background(scanMode == mode ? Color(red: 0.44, green: 0.31, blue: 0.22) : Color.white)
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: scanMode == mode ? 0 : 1)
-                    )
-                    .shadow(color: scanMode == mode ? Color.black.opacity(0.08) : Color.clear, radius: 3, x: 0, y: 2)
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Scan Ingredients", systemImage: "text.viewfinder")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Button("Scan Barcode", systemImage: "barcode.viewfinder") {
+                    openBarcode(.camera)
                 }
-                .buttonStyle(.plain)
+                .accessibilityIdentifier("scan.barcodeCamera")
+                Button("Enter Barcode", systemImage: "number") {
+                    openBarcode(.manual)
+                }
+                .accessibilityIdentifier("scan.barcodeEntry")
             }
+            .buttonStyle(.bordered)
+            .disabled(cameraController.isCapturingPhoto)
         }
-        .padding(4)
-        .background(Color(red: 0.92, green: 0.90, blue: 0.88).opacity(0.5))
-        .clipShape(Capsule())
     }
-    
+
+    private func openBarcode(_ entry: BarcodeEntry) {
+        cameraController.stopSession()
+        isFlashlightOn = false
+        barcodeEntry = entry
+    }
+
+    private func refreshIngredientPreview() {
+        if screenState == .viewfinder && barcodeEntry == nil && !showManualProduct && scenePhase != .background {
+            cameraController.refreshPermissionStatus()
+        } else {
+            cameraController.stopSession()
+        }
+    }
+
     // MARK: - 4. Action Buttons Section
     private var primaryScanButtonTitle: String {
-        if scanMode == .barcode {
-            return "Scan Barcode"
-        }
         switch cameraController.permissionStatus {
         case .notDetermined:
             return "Enable Camera"
@@ -1263,7 +1267,6 @@ public struct ScanView: View {
         if cameraController.isCapturingPhoto {
             return true
         }
-        guard scanMode == .ingredients else { return false }
         switch cameraController.permissionStatus {
         case .restricted:
             return true
@@ -1309,12 +1312,6 @@ public struct ScanView: View {
             .contextMenu {
                 Button("Simulate: Unable to Read Label") {
                     presentUnreadableLabel(error: .noTextDetected)
-                }
-                Button("Simulate: Unable to Read Barcode") {
-                    withAnimation(.easeInOut(duration: 0.35)) {
-                        errorDetailMessage = nil
-                        screenState = .unableToReadBarcode
-                    }
                 }
             }
             
@@ -1414,14 +1411,6 @@ public struct ScanView: View {
     private func triggerScanAction() {
         inlineStatusBanner = nil
         errorDetailMessage = nil
-
-        if scanMode == .barcode {
-            errorDetailMessage = "Barcode lookup isn't included yet. Switch to Ingredients mode to photograph and extract an ingredient label."
-            withAnimation(.easeInOut(duration: 0.3)) {
-                screenState = .unableToReadBarcode
-            }
-            return
-        }
 
         Task {
             switch cameraController.permissionStatus {

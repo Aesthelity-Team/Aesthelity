@@ -103,6 +103,15 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         super.init()
     }
 
+    convenience init(onBarcode: @escaping @MainActor (String) -> Bool) {
+        let manager = AVFoundationCameraSessionManager(detectsBarcodes: true)
+        self.init(sessionManager: manager)
+        manager.onBarcode = { [weak self] code in
+            guard let self, self.isSessionRunning else { return }
+            if onBarcode(code) { self.stopSession() }
+        }
+    }
+
     /// Refreshes authorization status (e.g., after returning from iOS Settings) and updates session state.
     public func refreshPermissionStatus(startPreviewIfAuthorized: Bool = true) {
         let updated = authorizer.authorizationStatus()
@@ -124,6 +133,7 @@ public final class CameraCaptureController: NSObject, ObservableObject {
         switch current {
         case .notDetermined:
             let granted = await authorizer.requestAccess()
+            guard !Task.isCancelled else { return permissionStatus }
             let resolved: CameraPermissionStatus = granted ? .authorized : authorizer.authorizationStatus()
             permissionStatus = resolved == .notDetermined ? (granted ? .authorized : .denied) : resolved
             if permissionStatus == .authorized {
@@ -263,17 +273,34 @@ public final class CameraCaptureController: NSObject, ObservableObject {
 
 // MARK: - AVFoundation Session Manager
 
-public final class AVFoundationCameraSessionManager: NSObject, CameraSessionManaging, @unchecked Sendable {
+public final class AVFoundationCameraSessionManager: NSObject, CameraSessionManaging, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
     public let previewSession = AVCaptureSession()
 
     private let sessionQueue = DispatchQueue(label: "com.aesthelity.camera.session")
     private let photoOutput = AVCapturePhotoOutput()
+    private let detectsBarcodes: Bool
+    @MainActor var onBarcode: ((String) -> Void)?
     private var videoDevice: AVCaptureDevice?
     private var isSessionConfigured = false
     private var activePhotoDelegate: PhotoCaptureDelegate?
 
-    public override init() {
+    public override convenience init() {
+        self.init(detectsBarcodes: false)
+    }
+
+    init(detectsBarcodes: Bool) {
+        self.detectsBarcodes = detectsBarcodes
         super.init()
+    }
+
+    public func metadataOutput(
+        _ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard let barcode = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+              barcode.type == .ean13, let value = barcode.stringValue else { return }
+        // AVFoundation delivers this delegate on the main queue configured below.
+        MainActor.assumeIsolated { onBarcode?(value) }
     }
 
     public func startSession() async -> CameraSessionStartupOutcome {
@@ -302,15 +329,15 @@ public final class AVFoundationCameraSessionManager: NSObject, CameraSessionMana
     }
 
     public func stopSession() {
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            if let device = self.videoDevice, device.hasTorch, device.torchMode != .off {
-                try? device.lockForConfiguration()
-                device.torchMode = .off
-                device.unlockForConfiguration()
+        sessionQueue.async { [self] in
+            if let device = videoDevice, device.hasTorch, device.torchMode != .off {
+                if (try? device.lockForConfiguration()) != nil {
+                    device.torchMode = .off
+                    device.unlockForConfiguration()
+                }
             }
-            if self.previewSession.isRunning {
-                self.previewSession.stopRunning()
+            if previewSession.isRunning {
+                previewSession.stopRunning()
             }
         }
     }
@@ -392,24 +419,36 @@ public final class AVFoundationCameraSessionManager: NSObject, CameraSessionMana
         previewSession.beginConfiguration()
         defer { previewSession.commitConfiguration() }
 
-        if previewSession.canSetSessionPreset(.photo) {
-            previewSession.sessionPreset = .photo
+        let preset: AVCaptureSession.Preset = detectsBarcodes ? .high : .photo
+        if previewSession.canSetSessionPreset(preset) {
+            previewSession.sessionPreset = preset
         }
 
-        do {
-            let input = try AVCaptureDeviceInput(device: camera)
-            if previewSession.canAddInput(input) {
-                previewSession.addInput(input)
-            } else {
-                return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
-            }
-        } catch {
+        guard let input = try? AVCaptureDeviceInput(device: camera),
+              previewSession.canAddInput(input) else {
             return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
         }
+        previewSession.addInput(input)
 
-        if previewSession.canAddOutput(photoOutput) {
+        if detectsBarcodes {
+            let metadataOutput = AVCaptureMetadataOutput()
+            guard previewSession.canAddOutput(metadataOutput) else {
+                previewSession.removeInput(input)
+                return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
+            }
+            previewSession.addOutput(metadataOutput)
+            // AVFoundation reports UPC-A as EAN-13 with a leading zero.
+            guard metadataOutput.availableMetadataObjectTypes.contains(.ean13) else {
+                previewSession.removeOutput(metadataOutput)
+                previewSession.removeInput(input)
+                return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
+            }
+            metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
+            metadataOutput.metadataObjectTypes = [.ean13]
+        } else if previewSession.canAddOutput(photoOutput) {
             previewSession.addOutput(photoOutput)
         } else {
+            previewSession.removeInput(input)
             return ConfigurationOutcome(hardwareAvailable: false, hasTorch: false)
         }
 

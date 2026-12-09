@@ -17,15 +17,17 @@ ROW = {
     "provenance": {"kind": "manually_verified", "verification_method": "Test stub", "note": ""},
 }
 
+def load_snapshot_fixture(rows):
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "catalog.json"
+        path.write_text(json.dumps({"contractVersion": 1, "snapshotVersion": "test-v1", "products": rows}))
+        return _load_product_snapshot(path)
+
+
 class SnapshotTests(unittest.TestCase):
-    def load(self, rows):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "catalog.json"
-            path.write_text(json.dumps({"contractVersion": 1, "snapshotVersion": "test-v1", "products": rows}))
-            return _load_product_snapshot(path)
 
     def test_snapshot_list_details_and_unknown_ids_do_not_access_firestore(self):
-        snapshot = self.load([ROW])
+        snapshot = load_snapshot_fixture([ROW])
         db = Mock()
         db.collection.side_effect = AssertionError("snapshot unexpectedly queried Firestore")
         h = object.__new__(APIHandler)
@@ -44,14 +46,14 @@ class SnapshotTests(unittest.TestCase):
         db.collection.assert_not_called()
 
     def test_invalid_snapshot_rows_are_rejected(self):
-        partial, fictional, empty = (copy.deepcopy(ROW) for _ in range(3))
-        partial["ingredient_list_status"] = "partial"
+        unavailable_with_ingredients, fictional, empty = (copy.deepcopy(ROW) for _ in range(3))
+        unavailable_with_ingredients["ingredient_list_status"] = "unavailable"
         fictional["is_fictional"] = True
         empty["ingredients"] = []
-        for rows in ([], [ROW, ROW], [partial], [fictional], [empty]):
+        for rows in ([], [ROW, ROW], [unavailable_with_ingredients], [fictional], [empty]):
             with self.subTest(rows=rows):
                 with self.assertRaises(ValueError):
-                    self.load(rows)
+                    load_snapshot_fixture(rows)
 
 if __name__ == "__main__":
     unittest.main()

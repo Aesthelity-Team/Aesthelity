@@ -172,6 +172,27 @@ def _camel_product(document_id: str, raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _barcode_key(value: Any) -> str | None:
+    if not isinstance(value, str) or len(value) not in (12, 13, 14):
+        return None
+    if not value.isascii() or not value.isdecimal():
+        return None
+    checksum = sum(int(digit) * (1 if i % 2 == 0 else 3)
+                   for i, digit in enumerate(reversed(value)))
+    return value.zfill(14) if checksum % 10 == 0 else None
+
+
+def _barcode_index(products: Mapping[str, dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    index: dict[str, list[dict[str, Any]]] = {}
+    for product_id, product in products.items():
+        value = product.get("barcode")
+        if value is None and product_id.startswith("obf-"):
+            value = product_id.removeprefix("obf-")
+        if key := _barcode_key(value):
+            index.setdefault(key, []).append(product)
+    return index
+
+
 PRODUCT_CATEGORIES = frozenset({"cleanser", "serum", "treatment", "moisturizer", "sunscreen", "toner", "mist", "mask"})
 
 
@@ -196,12 +217,15 @@ def _load_product_snapshot(path: Path) -> tuple[str, dict[str, dict[str, Any]]]:
             raise ValueError("Invalid catalog snapshot product.")
         product_id = row.get("id")
         ingredients, provenance = row.get("ingredients"), row.get("provenance")
+        coverage = row.get("ingredient_list_status")
         if (not isinstance(product_id, str) or not product_id.strip() or product_id in by_id
                 or "/" in product_id or product_id in {".", ".."}
                 or any(not isinstance(row.get(k), str) or not row[k].strip() for k in fields)
                 or row["category"] not in PRODUCT_CATEGORIES
-                or row.get("is_fictional") is not False or row.get("ingredient_list_status") != "complete"
-                or not isinstance(ingredients, list) or not ingredients
+                or row.get("is_fictional") is not False
+                or coverage not in ("complete", "partial", "unavailable")
+                or not isinstance(ingredients, list)
+                or (coverage == "unavailable") != (not ingredients)
                 or any(not isinstance(s, str) or not s.strip() for s in ingredients)
                 or not isinstance(provenance, dict)
                 or any(not isinstance(provenance.get(k), str) for k in ("kind", "verification_method", "note"))
@@ -211,7 +235,10 @@ def _load_product_snapshot(path: Path) -> tuple[str, dict[str, dict[str, Any]]]:
         source = urlparse(row["source_url"])
         if source.scheme != "https" or not source.hostname or source.username or source.password:
             raise ValueError("Catalog snapshot requires a valid HTTPS source URL.")
-        by_id[product_id] = _camel_product(product_id, row)
+        product = _camel_product(product_id, row)
+        if row.get("barcode") is not None:
+            product["barcode"] = row["barcode"]
+        by_id[product_id] = product
     return version.strip(), dict(sorted(by_id.items()))
 
 
@@ -692,6 +719,8 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send(200, {**catalog, "catalogSource": catalog_source})
         elif route.path.startswith("/api/v1/ingredients/"):
             self._get_ingredient(unquote(route.path.rsplit("/", 1)[-1]))
+        elif route.path.startswith("/api/v1/barcodes/"):
+            self._get_barcode(unquote(route.path.removeprefix("/api/v1/barcodes/")))
         elif route.path == "/api/v1/products":
             self._list_products()
         elif route.path.startswith("/api/v1/products/"):
@@ -1243,6 +1272,41 @@ class APIHandler(BaseHTTPRequestHandler):
             "ingredient": {key: value for key, value in record.items() if key not in {"name", "aliasKeys"}},
         })
 
+    def _get_barcode(self, barcode: str) -> None:
+        # This route is snapshot-only and never uses the analysis demo bypass.
+        verifier = getattr(self.server, "token_verifier", None)
+        if verifier is None:
+            def verifier(token: str) -> Mapping[str, Any]:
+                from firebase_admin import auth
+                return auth.verify_id_token(token, app=self.server.firebase_app, check_revoked=True)
+
+        claims = verified_firebase_claims(self.headers.get("Authorization"), verifier)
+        firebase = claims.get("firebase") if claims else None
+        if not claims or (isinstance(firebase, Mapping) and firebase.get("sign_in_provider") == "anonymous"):
+            self._send(401, _error_body("UNAUTHENTICATED", "Sign in is required."))
+            return
+
+        key = _barcode_key(barcode)
+        if key is None:
+            self._send(400, _error_body("INVALID_BARCODE", "Enter a valid retail barcode."))
+            return
+        index = self.server.product_barcodes
+        if index is None:
+            self._send(503, _error_body("BARCODE_LOOKUP_UNAVAILABLE", "Barcode lookup is unavailable."))
+            return
+
+        matches = index.get(key, [])
+        result = {"contractVersion": 1, "barcodeKey": key, "snapshotVersion": self.server.product_snapshot[0]}
+        if not matches:
+            result["status"] = "missing"
+        elif len(matches) > 1:
+            result["status"] = "ambiguous"
+        else:
+            product = matches[0]
+            result["status"] = "matched" if product["ingredientListStatus"] == "complete" else "partial"
+            result["product"] = product
+        self._send(200, result)
+
     def _list_products(self) -> None:
         snapshot = getattr(self.server, "product_snapshot", None)
         if snapshot is not None:
@@ -1299,7 +1363,11 @@ class APIHandler(BaseHTTPRequestHandler):
 class AnalysisHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address: tuple[str, int], *, db: Any, app: Any, catalog: dict[str, Any], database_id: str, demo_mode: bool):
+    def __init__(
+        self, address: tuple[str, int], *, db: Any, app: Any, catalog: dict[str, Any],
+        database_id: str, demo_mode: bool,
+        product_snapshot: tuple[str, dict[str, dict[str, Any]]] | None = None,
+    ):
         super().__init__(address, APIHandler)
         self.db = db
         self.firebase_app = app
@@ -1307,7 +1375,8 @@ class AnalysisHTTPServer(ThreadingHTTPServer):
         self.database_id = database_id
         self.demo_mode = demo_mode
         self.reference_index = None
-        self.product_snapshot: tuple[str, dict[str, dict[str, Any]]] | None = None
+        self.product_snapshot = product_snapshot
+        self.product_barcodes = _barcode_index(product_snapshot[1]) if product_snapshot is not None else None
 
 
 def main() -> None:
@@ -1343,10 +1412,9 @@ def main() -> None:
     db = firestore.client(app=app, database_id=database_id)
     server = AnalysisHTTPServer(
         (host, port), db=db, app=app, catalog=catalog,
-        database_id=database_id, demo_mode=demo_mode,
+        database_id=database_id, demo_mode=demo_mode, product_snapshot=product_snapshot,
     )
     server.reference_index = reference_index
-    server.product_snapshot = product_snapshot
     if product_snapshot is not None:
         print(f"Product catalog: local snapshot {product_snapshot[0]} ({len(product_snapshot[1])} products)")
     print(f"API listening at http://{host}:{port}")
