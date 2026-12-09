@@ -172,6 +172,8 @@ struct ContentView: View {
     // State
     @State var selectedPeriod: RoutinePeriod = .am
     @State var selectedTab: Int = 0
+    @StateObject private var editorNavigation = RoutineEditorNavigation()
+    @State private var exploreProductsRequested = false
     @State var showAnalysisSheet: Bool = false
     @State private var analysisActivities: [UUID: RoutineAnalysisActivity] = [:]
     @State var showClashDemo: Bool = false
@@ -417,7 +419,30 @@ struct ContentView: View {
         }
         .onAppear {
             RoutineRepository.shared.load()
+            editorNavigation.openExplore = {
+                exploreProductsRequested = true
+                finishTabChange(3)
+            }
         }
+        .environment(\.routineEditorNavigation, editorNavigation)
+    }
+
+    private func requestTabChange(_ tab: Int) {
+        if showEditRoutineView || showCreateRoutineView {
+            editorNavigation.request { finishTabChange(tab) }
+        } else {
+            finishTabChange(tab)
+        }
+    }
+
+    private func finishTabChange(_ tab: Int) {
+        editorNavigation.exitRequest = nil
+        editorNavigation.owner = nil
+        selectedTab = tab
+        showIngredientClashDetail = false
+        showManageRoutinesView = false
+        showEditRoutineView = false
+        showCreateRoutineView = false
     }
     
     // MARK: - Tab Views (All Scrollable)
@@ -926,10 +951,7 @@ struct ContentView: View {
             HStack(alignment: .bottom, spacing: 0) {
                 // Tab 0: Home (Active)
                 Button(action: {
-                    selectedTab = 0
-                    showIngredientClashDetail = false
-                    showManageRoutinesView = false
-                    showEditRoutineView = false
+                    requestTabChange(0)
                 }) {
                     VStack(spacing: 4) {
                         Image(systemName: selectedTab == 0 ? "house.fill" : "house")
@@ -960,10 +982,7 @@ struct ContentView: View {
                 
                 // Tab 1: Library
                 Button(action: {
-                    selectedTab = 1
-                    showIngredientClashDetail = false
-                    showManageRoutinesView = false
-                    showEditRoutineView = false
+                    requestTabChange(1)
                 }) {
                     VStack(spacing: 4) {
                         Image(systemName: selectedTab == 1 ? "books.vertical.fill" : "books.vertical")
@@ -994,10 +1013,7 @@ struct ContentView: View {
                 
                 // Tab 2: Scan (Center Elevated Button)
                 Button(action: {
-                    selectedTab = 2
-                    showIngredientClashDetail = false
-                    showManageRoutinesView = false
-                    showEditRoutineView = false
+                    requestTabChange(2)
                 }) {
                     VStack(spacing: 4) {
                         ZStack {
@@ -1024,10 +1040,7 @@ struct ContentView: View {
                 
                 // Tab 3: Explore
                 Button(action: {
-                    selectedTab = 3
-                    showIngredientClashDetail = false
-                    showManageRoutinesView = false
-                    showEditRoutineView = false
+                    requestTabChange(3)
                 }) {
                     VStack(spacing: 4) {
                         Image(systemName: selectedTab == 3 ? "magnifyingglass" : "magnifyingglass")
@@ -1058,10 +1071,7 @@ struct ContentView: View {
                 
                 // Tab 4: Profile
                 Button(action: {
-                    selectedTab = 4
-                    showIngredientClashDetail = false
-                    showManageRoutinesView = false
-                    showEditRoutineView = false
+                    requestTabChange(4)
                 }) {
                     VStack(spacing: 4) {
                         Image(systemName: selectedTab == 4 ? "person.fill" : "person")
@@ -1129,7 +1139,7 @@ struct ContentView: View {
                 showCalendarSheet = true
             },
             onSelectTab: { tab in
-                selectedTab = tab
+                requestTabChange(tab)
                 showJournalSheet = false
             }
         )
@@ -1147,7 +1157,7 @@ struct ContentView: View {
                 showJournalSheet = true
             },
             onSelectTab: { tab in
-                selectedTab = tab
+                requestTabChange(tab)
                 showCalendarSheet = false
             }
         )
@@ -1161,7 +1171,7 @@ struct ContentView: View {
     // MARK: - Scan Tab Content (Scrollable)
     private var scanContentView: some View {
         ScanView(showsTabBar: false, onSelectTab: { tab in
-            selectedTab = tab
+            requestTabChange(tab)
             showIngredientClashDetail = false
             showManageRoutinesView = false
             showEditRoutineView = false
@@ -1170,7 +1180,8 @@ struct ContentView: View {
 
     // MARK: - Explore Tab Content (Scrollable)
     private var exploreContentView: some View {
-        ExploreView(showsTabBar: false, fullScreenFrame: false)
+        ExploreView(showsTabBar: false, fullScreenFrame: false,
+            selectedScope: exploreProductsRequested ? .products : .all)
     }
 
     // MARK: - Profile Tab Content (Scrollable)
