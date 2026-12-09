@@ -221,20 +221,6 @@ public struct MyRoutinesView: View {
             
             Spacer()
             
-            // Demo toggle for Empty vs Populated
-            Button(action: {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showEmptyStateDemo.toggle()
-                }
-            }) {
-                Text(showEmptyStateDemo ? "Show list" : "Empty")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Color(hex: "#50578F"))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Color(hex: "#DFD8F5"))
-                    .clipShape(Capsule())
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)

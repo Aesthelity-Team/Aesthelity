@@ -942,8 +942,6 @@ public struct ScanView: View {
     @State private var screenState: ScanScreenState
     @State private var scanMode: ScanMode = .ingredients
     @State private var isFlashlightOn: Bool = false
-    @State private var showScanResultSheet: Bool = false
-    @State private var selectedHistoryItem: ScanHistoryItem?
     @State private var showProductDetailSheet: Bool = false
     @State private var extractedOutput: LabelScanOutput?
     @State private var errorDetailMessage: String?
@@ -954,37 +952,6 @@ public struct ScanView: View {
     
     // Photo Picker State
     @State private var selectedPickerItem: PhotosPickerItem?
-    
-    /// Set when scan history is deleted in Settings; hides the sample scans for good.
-    @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
-
-    // Sample Recent Scans
-    @State private var sampleScans: [ScanHistoryItem] = [
-        ScanHistoryItem(
-            brand: "The Ordinary",
-            productName: "Niacinamide 10% + Zinc 1%",
-            timeAgo: "2 hours ago",
-            safetyText: "Sample",
-            safetyLevel: .safe,
-            actives: ["Niacinamide", "Zinc PCA"]
-        ),
-        ScanHistoryItem(
-            brand: "Paula's Choice",
-            productName: "Skin Perfecting 2% BHA Liquid",
-            timeAgo: "Yesterday",
-            safetyText: "Sample",
-            safetyLevel: .caution,
-            actives: ["Salicylic Acid", "Green Tea"]
-        ),
-        ScanHistoryItem(
-            brand: "CeraVe",
-            productName: "Hydrating Facial Cleanser",
-            timeAgo: "3 days ago",
-            safetyText: "Sample",
-            safetyLevel: .safe,
-            actives: ["Ceramides 1, 3, 6-II", "Hyaluronic Acid"]
-        )
-    ]
     
     public init(
         initialState: ScanScreenState = .viewfinder,
@@ -1004,10 +971,6 @@ public struct ScanView: View {
 
     private var activeScanner: LabelScannerCoordinator {
         externalScanner ?? ownedScanner
-    }
-
-    private var recentScans: [ScanHistoryItem] {
-        scanHistoryCleared ? [] : sampleScans
     }
 
     public var body: some View {
@@ -1136,18 +1099,6 @@ public struct ScanView: View {
                 cameraController.stopSession()
             }
         }
-        .sheet(isPresented: $showScanResultSheet) {
-            ScanResultSheet(
-                scannedTitle: selectedHistoryItem?.productName ?? "Niacinamide 10% + Zinc 1%",
-                scannedBrand: selectedHistoryItem?.brand ?? "The Ordinary",
-                compatibilityScore: selectedHistoryItem?.safetyLevel == .caution ? 74 : 94,
-                routineSummary: "UI preview. This sample scan is not a compatibility result and was not saved to Library.",
-                onDismiss: {
-                    showScanResultSheet = false
-                    selectedHistoryItem = nil
-                }
-            )
-        }
         .sheet(isPresented: $showIngredientReview) {
             if let output = extractedOutput ?? activeScanner.latestOutput,
                let draft = ManualProductDraft.fromScan(output) {
@@ -1208,7 +1159,6 @@ public struct ScanView: View {
                 
                 actionButtonsSection
                 ScanProTipCard()
-                recentScansSection
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 24)
@@ -1585,49 +1535,6 @@ public struct ScanView: View {
     private func openAppSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         openURL(url)
-    }
-    
-    // MARK: - 6. Recent Scans Section
-    private var recentScansSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Sample scans")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color(red: 0.10, green: 0.09, blue: 0.16))
-                
-                Spacer()
-
-                if !recentScans.isEmpty {
-                    Button(action: {
-                        showScanResultSheet = true
-                    }) {
-                        Text("View all")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color(red: 0.44, green: 0.31, blue: 0.22))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-
-            if recentScans.isEmpty {
-                Text("No scans. Your scan history was deleted.")
-                    .font(.system(size: 13, weight: .regular))
-                    .foregroundStyle(Color(red: 0.38, green: 0.33, blue: 0.47))
-                    .accessibilityIdentifier("scan.history.empty")
-            } else {
-                VStack(spacing: 10) {
-                    ForEach(recentScans) { scan in
-                        RecentScanRowCard(item: scan) {
-                            selectedHistoryItem = scan
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                screenState = .saved
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.top, 4)
     }
     
     // MARK: - Bottom Tab Bar (for Standalone / Previews)

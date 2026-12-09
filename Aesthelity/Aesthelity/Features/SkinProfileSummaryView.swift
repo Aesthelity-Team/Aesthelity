@@ -49,9 +49,10 @@ struct AllergenSelectionView: View {
                 Text("Specific ingredients").tag(RecordedAllergens.Mode.specific)
             }
             .pickerStyle(.menu)
+            .tint(AppTheme.Semantic.inkBrand)
             .accessibilityIdentifier("allergen-mode")
             if mode == .specific {
-                DisclosureGroup("Choose ingredients (\(ingredientIDs.count) selected)") {
+                DisclosureGroup {
                     ForEach(choices) { ingredient in
                         Toggle(ingredient.name, isOn: Binding(
                             get: { ingredientIDs.contains(ingredient.id) },
@@ -61,7 +62,170 @@ struct AllergenSelectionView: View {
                         ))
                         .accessibilityIdentifier("allergen-\(ingredient.id)")
                     }
+                } label: {
+                    Text("Choose ingredients (\(ingredientIDs.count) selected)")
+                        .foregroundStyle(AppTheme.Semantic.inkBrand)
                 }
+                .tint(AppTheme.Semantic.inkBrand)
+            }
+        }
+    }
+}
+
+/// The profile fields shared by first-run setup and the standalone Settings editor.
+struct SkinProfileCustomizationForm: View {
+    @Binding var draft: SkinProfileDraft
+    var saveError: String?
+    @State private var allergenChoices: [CanonicalIngredient] = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Your skin profile").font(.title.bold())
+            Text("Choose what you want to share. You can leave any section empty.")
+                .font(.subheadline).foregroundStyle(Color(hex: "#625478"))
+            if let saveError {
+                Text(saveError).font(.subheadline).foregroundStyle(.red)
+            }
+            Text("Skin type").font(.headline)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(SkinProfile.SkinType.allCases, id: \.self) { type in
+                    choice(type.displayName, selected: draft.skinType == type, id: "skin-type-\(type.rawValue)") {
+                        draft.skinType = draft.skinType == type ? nil : type
+                    }
+                }
+            }
+            Text("Concerns").font(.headline)
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(SkinProfile.Concern.allCases, id: \.self) { concern in
+                    choice(concern.displayName, selected: draft.concerns.contains(concern), id: "concern-\(concern.rawValue)") {
+                        if draft.concerns.contains(concern) {
+                            draft.concerns.remove(concern)
+                        } else {
+                            draft.concerns.insert(concern)
+                        }
+                    }
+                }
+            }
+            Text("Ingredient allergens").font(.headline)
+            Text("Only ingredients you choose here are treated as recorded allergies. If you are unsure, leave this as Not recorded: an unanswered question keeps an analysis incomplete instead of showing a clear result.")
+                .font(.caption).foregroundStyle(Color(hex: "#625478"))
+            AllergenSelectionView(mode: $draft.allergenMode, ingredientIDs: $draft.allergenIDs,
+                                  choices: allergenChoices)
+        }
+        .foregroundStyle(Color(hex: "#1A1628"))
+        .onAppear {
+            guard allergenChoices.isEmpty else { return }
+            allergenChoices = ((try? IngredientAliasCatalog.loadBundled())?.ingredients ?? [])
+                .sorted { $0.name < $1.name }
+        }
+    }
+
+    private func choice(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 20))
+                    .frame(width: 22, height: 22)
+                Text(title).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.subheadline)
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84, alignment: .leading)
+            .background(Color.white.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? Color(hex: "#7C83BC") : Color(hex: "#D8CFF0"), lineWidth: selected ? 2 : 1))
+        }
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Edits skin preferences without taking the person through first-run navigation or sign-up.
+struct SkinProfileEditorView: View {
+    @EnvironmentObject private var profileStore: SkinProfileStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = SkinProfileDraft()
+    @State private var didLoadProfile = false
+    @State private var saveError: String?
+    private let ingredientLookup = Result { try IngredientNormalizer(catalog: .loadBundled()) }
+
+    private var normalizer: IngredientNormalizer? { try? ingredientLookup.get() }
+    private var ingredientLookupError: String? {
+        if case .failure(let error) = ingredientLookup { return error.localizedDescription }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                SkinProfileCustomizationForm(draft: $draft, saveError: saveError ?? ingredientLookupError)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 20)
+                    .padding(.bottom, 32)
+            }
+            .navigationTitle("Edit skin profile")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .accessibilityIdentifier("skin-profile-cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", action: saveProfile)
+                        .disabled(!didLoadProfile)
+                        .accessibilityIdentifier("skin-profile-save")
+                }
+            }
+            .tint(AppTheme.Semantic.inkBrand)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
+            .onAppear(perform: loadProfile)
+        }
+        .background {
+            ZStack {
+                Image("startup_sky_bg")
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+                LinearGradient(
+                    colors: [Color.white.opacity(0.15), .clear, Color(hex: "#1A1628").opacity(0.12)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+            }
+        }
+        .foregroundStyle(Color(hex: "#1A1628"))
+        .presentationDetents([.large])
+    }
+
+    private func loadProfile() {
+        guard !didLoadProfile else { return }
+        let profile = profileStore.profile
+        draft = SkinProfileDraft(
+            skinType: profile.skinType,
+            concerns: profile.concerns,
+            allergenMode: profile.ingredientAllergens.mode,
+            allergenIDs: Set(profile.ingredientAllergens.ingredientIDs),
+            preservedAvoidedIngredients: profile.avoidedIngredients
+        )
+        didLoadProfile = true
+    }
+
+    private func saveProfile() {
+        guard let normalizer else {
+            saveError = ingredientLookupError ?? "Ingredient reference data could not be loaded."
+            return
+        }
+        switch draft.submit(using: normalizer) {
+        case .invalid(let errors):
+            saveError = errors.first?.message ?? "Check your profile choices and try again."
+        case .completed(let profile):
+            do {
+                try profileStore.save(profile)
+                dismiss()
+            } catch {
+                saveError = "Your profile could not be saved. Please try again."
             }
         }
     }

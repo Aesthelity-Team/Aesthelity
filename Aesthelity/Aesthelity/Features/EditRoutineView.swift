@@ -213,14 +213,6 @@ public struct EditRoutineView: View {
             
             Spacer()
             
-            // Demo button to test error state
-            Button(action: {
-                withAnimation { showNetworkError.toggle() }
-            }) {
-                Image(systemName: "wifi.exclamationmark")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Color(hex: "#625478"))
-            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)

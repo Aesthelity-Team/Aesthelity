@@ -72,6 +72,7 @@ public struct LabelScanOutput: Equatable, Sendable {
             return []
         }
         return IngredientLabelParser.ingredientNames(in: Self.joiningWrappedLines(in: ingredientSectionText))
+            .filter(VisionLabelTextExtractor.isIngredientCandidate)
     }
 
     /// Printed labels wrap long ingredient names across lines ("Sodium" / "Hyaluronate"), and OCR returns

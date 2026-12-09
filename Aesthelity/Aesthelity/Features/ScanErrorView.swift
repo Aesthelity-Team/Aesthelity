@@ -286,7 +286,6 @@ public struct ScanErrorView: View {
     
     // Photo picker item for direct image upload
     @State private var selectedPickerItem: PhotosPickerItem?
-    @State private var currentErrorType: ScanErrorType
     
     public init(
         errorType: ScanErrorType = .unableToReadLabel,
@@ -308,7 +307,6 @@ public struct ScanErrorView: View {
         self.onSelectPhoto = onSelectPhoto
         self.onDismiss = onDismiss
         self.onSelectTab = onSelectTab
-        self._currentErrorType = State(initialValue: errorType)
     }
     
     public var body: some View {
@@ -318,25 +316,21 @@ public struct ScanErrorView: View {
                     // 1. Navigation / Top Bar
                     topBarSection
                     
-                    // 2. Error Type Switcher (Interactive for preview/testing)
-                    typeSwitcherSection
-                    
                     // 3. Hero Visual Graphic
-                    ScanErrorHeroGraphic(errorType: currentErrorType)
+                    ScanErrorHeroGraphic(errorType: errorType)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                     
                     // 4. Headline & Descriptive Explanation
                     descriptionSection
 
-                    if currentErrorType == errorType,
-                       let capturedTextForReview,
+                    if let capturedTextForReview,
                        !capturedTextForReview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         capturedTextReviewCard(capturedTextForReview)
                     }
                     
                     // 5. Troubleshooting Tips Card
-                    ScanErrorTipsCard(tips: currentErrorType.tips)
+                    ScanErrorTipsCard(tips: errorType.tips)
                     
                     // 6. Action Buttons
                     actionButtonsSection
@@ -354,9 +348,6 @@ public struct ScanErrorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.97, green: 0.95, blue: 0.93))
-        .onChange(of: errorType) { _, newValue in
-            currentErrorType = newValue
-        }
         .onChange(of: selectedPickerItem) { _, newItem in
             guard let newItem else { return }
             selectedPickerItem = nil
@@ -391,42 +382,9 @@ public struct ScanErrorView: View {
         }
     }
     
-    private var typeSwitcherSection: some View {
-        HStack(spacing: 8) {
-            ForEach(ScanErrorType.allCases) { type in
-                Button(action: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        currentErrorType = type
-                    }
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: type.iconName)
-                            .font(.system(size: 12, weight: .medium))
-                        Text(type.title)
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(currentErrorType == type ? Color(red: 0.97, green: 0.95, blue: 0.93) : Color(red: 0.38, green: 0.33, blue: 0.47))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
-                    .background(currentErrorType == type ? Color(red: 0.44, green: 0.31, blue: 0.22) : Color.white)
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .stroke(Color(red: 0.85, green: 0.81, blue: 0.94), lineWidth: currentErrorType == type ? 0 : 1)
-                    )
-                    .shadow(color: currentErrorType == type ? Color.black.opacity(0.08) : Color.clear, radius: 3, x: 0, y: 2)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .background(Color(red: 0.92, green: 0.90, blue: 0.88).opacity(0.5))
-        .clipShape(Capsule())
-    }
-    
     private var descriptionSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(currentErrorType.title)
+            Text(errorType.title)
                 .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(Color(red: 0.38, green: 0.26, blue: 0.18))
             
@@ -439,10 +397,10 @@ public struct ScanErrorView: View {
     }
 
     private var displayedMessage: String {
-        if currentErrorType == errorType, let detailMessage, !detailMessage.isEmpty {
+        if let detailMessage, !detailMessage.isEmpty {
             return detailMessage
         }
-        return currentErrorType.message
+        return errorType.message
     }
 
     private func capturedTextReviewCard(_ rawText: String) -> some View {
@@ -472,19 +430,19 @@ public struct ScanErrorView: View {
     private var actionButtonsSection: some View {
         VStack(spacing: 12) {
             // Button 1: Primary Try Again Pill
-            BrandPillButton(currentErrorType.primaryActionTitle, systemImage: "arrow.clockwise", action: onTryAgain)
+            BrandPillButton(errorType.primaryActionTitle, systemImage: "arrow.clockwise", action: onTryAgain)
             
             // Button 2: Secondary Action
-            if currentErrorType == .unableToReadLabel {
+            if errorType == .unableToReadLabel {
                 PhotosPicker(selection: $selectedPickerItem, matching: .images) {
                     HStack(spacing: 8) {
                         Image(systemName: "photo.on.rectangle.angled")
-                        Text(currentErrorType.secondaryActionTitle)
+                        Text(errorType.secondaryActionTitle)
                     }
                 }
                 .buttonStyle(.appSecondary)
             } else {
-                LabeledButton(currentErrorType.secondaryActionTitle, systemImage: "text.viewfinder", variant: .secondary, action: onSecondaryAction)
+                LabeledButton(errorType.secondaryActionTitle, systemImage: "text.viewfinder", variant: .secondary, action: onSecondaryAction)
             }
             
             // Button 3: Return to Viewfinder text button

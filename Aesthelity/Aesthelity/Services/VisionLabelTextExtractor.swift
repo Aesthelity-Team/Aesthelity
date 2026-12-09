@@ -133,10 +133,10 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
     ]
 
     private static let nonIngredientHeadingPattern: String =
-        #"^(?:directions?|how\s+to\s+use|suggested\s+use|to\s+use|usage|uses|purpose|application|warnings?|cautions?|precautions?|safety|sunburn\s+alert|keep\s+out\s+of\s+reach(?:\s+of\s+children)?|for\s+external\s+use\s+only|questions\??|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for)|made\s+in|store\s+at|storage|net\s+wt\.?)\b\s*(?::|-|—)?\s*"#
+        #"^(?:directions?|how\s+to\s+use|suggested\s+use|to\s+use|usage|uses|purpose|application|warnings?|cautions?|precautions?|safety|sunburn\s+alert|keep\s+out\s+of\s+reach(?:\s+of\s+children)?|for\s+external\s+use\s+only|questions\??|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for|in)|made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|origin|imported\s+by|responsible\s+person|address|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|(?:ean|upc|gtin|sku)(?:\s+(?:code|no\.?|number))?|(?:lot|batch)(?:\s+(?:no\.?|number|code))?|(?:mfg|exp|expiry|expiration|best\s+before|use\s+before)\b|pao|period\s+after\s+opening|(?:fda|ce|ukca|eac)\b|recycl(?:e|ing)|store\s+at|storage|net\s+wt\.?)\b\s*(?::|-|—)?\s*"#
 
     private static let inlineTrailingNonIngredientPattern: String =
-        #"(?:^|(?<=[.!?\s]))(?:directions?|how\s+to\s+use|suggested\s+use|warnings?|cautions?|precautions?|sunburn\s+alert|for\s+external\s+use\s+only|keep\s+out\s+of\s+reach\s+of\s+children|questions\?|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for)|made\s+in\s+[A-Z])\b"#
+        #"(?:^|(?<=[.!?\s]))(?:directions?|how\s+to\s+use|suggested\s+use|warnings?|cautions?|precautions?|sunburn\s+alert|for\s+external\s+use\s+only|keep\s+out\s+of\s+reach\s+of\s+children|questions\?|distributed\s+by|dist\.?\s+by|manufactured\s+(?:by|for|in)|made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|(?:ean|upc|gtin|sku)(?:\s+(?:code|no\.?|number))?|(?:lot|batch)(?:\s+(?:no\.?|number|code))?|(?:mfg|exp|expiry|expiration|best\s+before|use\s+before)\b|pao|period\s+after\s+opening|(?:fda|ce|ukca|eac)\b|recycl(?:e|ing)|responsible\s+person|imported\s+by|address)\b"#
 
     /// Extracts only the ingredient list section(s) from OCR text so brand names, directions,
     /// warnings, and marketing copy do not reach downstream ingredient matching.
@@ -270,13 +270,27 @@ public struct VisionLabelTextExtractor: LabelTextExtracting {
         if lower.hasPrefix("www.") || lower.hasPrefix("http://") || lower.hasPrefix("https://") {
             return true
         }
-        if line.range(of: #"^\d{8,}$"#, options: .regularExpression) != nil {
+        if line.range(of: #"^[\d\s-]{8,}$"#, options: .regularExpression) != nil {
             return true
         }
         if line.range(of: #"^\d+(?:\.\d+)?\s*(?:ml|fl\.?\s*oz|oz|g)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return true
         }
         return false
+    }
+
+    /// Drops OCR artifacts and packaging/regulatory text that can survive a partial heading match.
+    /// Unknown alphabetic ingredient names remain reviewable; this check only rejects clear non-ingredient data.
+    static func isIngredientCandidate(_ value: String) -> Bool {
+        let candidate = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard candidate.unicodeScalars.contains(where: CharacterSet.letters.contains),
+              candidate.range(of: #"^[\d\s./-]+$"#, options: .regularExpression) == nil,
+              !isNonIngredientHeading(candidate),
+              candidate.range(of: #"^(?:made\s+in|product\s+of|country\s+of\s+(?:origin|manufacture)|origin\s*:|regulatory(?:\s+(?:information|data))?|barcode|bar\s*code|ean|upc|gtin|sku|lot|batch|mfg|exp|expiry|expiration|best\s+before|use\s+before|pao|period\s+after\s+opening|fda|ce|ukca|eac|recycl(?:e|ing)|distributed\s+by|manufactured\s+(?:by|for|in)|imported\s+by|responsible\s+person|address)\b"#,
+              options: [.regularExpression, .caseInsensitive]) == nil else {
+            return false
+        }
+        return true
     }
 
     private static func looksLikeUnheadedIngredientList(_ text: String) -> Bool {

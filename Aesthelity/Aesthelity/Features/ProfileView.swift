@@ -435,18 +435,6 @@ public struct ProfileView: View {
                 }
                 .accessibilityIdentifier("profile.notifications")
                 
-                Divider()
-                    .padding(.leading, 54)
-                    .overlay(Constants.semanticLineHairline)
-                
-                // Startup & Auth Screens Preview Row
-                preferenceLinkRow(
-                    title: "Startup & Auth Screens",
-                    subtitle: "Review welcome, concerns, and sign-in states",
-                    icon: "sparkles"
-                ) {
-                    onOpenStartup?()
-                }
             }
             .background(Constants.semanticSurfaceRaised)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

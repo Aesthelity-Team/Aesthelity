@@ -5,7 +5,7 @@
 	<key>AesthelityProtectedAPIBaseURL</key>
 	<string>$(AESTHELITY_PROTECTED_API_BASE_URL)</string>
 	<key>AesthelityAPIBaseURL</key>
-	<string>http://127.0.0.1:8765</string>
+	<string>$(AESTHELITY_API_BASE_URL)</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

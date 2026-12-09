@@ -542,8 +542,10 @@ struct BackendAnalysisAPI {
     func baseURL() throws -> URL {
         let configured = Bundle.main.object(forInfoDictionaryKey: "AesthelityAPIBaseURL") as? String
             ?? "http://127.0.0.1:8765"
-        guard let url = URL(string: configured), url.scheme == "http",
-              ["127.0.0.1", "localhost", "[::1]"].contains(url.host ?? ""),
+        guard let url = URL(string: configured),
+              url.scheme == "https" || (url.scheme == "http"
+                  && ["127.0.0.1", "localhost", "[::1]"].contains(url.host ?? "")),
+              url.host != nil,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
             throw BackendAnalysisAPIError.badURL
         }

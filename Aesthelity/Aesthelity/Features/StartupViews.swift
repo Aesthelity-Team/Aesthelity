@@ -55,12 +55,6 @@ public struct StartupFlowView: View {
         ZStack(alignment: .top) {
             // Screen Content
             VStack(spacing: 0) {
-                // Top Demo Switcher Toolbar for Quick State Inspection
-                demoStateSwitcher
-                    .padding(.top, 44)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                
                 // Active Screen
                 Group {
                     switch currentScreen {
@@ -157,7 +151,6 @@ public struct StartupFlowView: View {
             }
         }
         .background(startupBackground)
-        .ignoresSafeArea(.container, edges: .all)
         .onAppear {
             guard !loadedDraft else { return }
             draft = SkinProfileDraft(skinType: profileStore.profile.skinType,
@@ -239,62 +232,6 @@ public struct StartupFlowView: View {
         .ignoresSafeArea()
     }
     
-    // Interactive Demo State Switcher Bar
-    private var demoStateSwitcher: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Text("DEMO:")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color(hex: "#6F4E37"))
-                    .padding(.trailing, 2)
-                
-                ForEach(StartupScreen.allCases) { screen in
-                    Button(action: {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            currentScreen = screen
-                        }
-                    }) {
-                        Text(screen.rawValue)
-                            .font(.system(size: 12, weight: currentScreen == screen ? .bold : .medium))
-                            .foregroundStyle(currentScreen == screen ? Color.white : Color(hex: "#1A1628"))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                currentScreen == screen
-                                    ? Color(hex: "#7C83BC")
-                                    : Color.white.opacity(0.85)
-                            )
-                            .clipShape(Capsule())
-                            .overlay(
-                                Capsule()
-                                    .stroke(Color(hex: "#D8CFF0"), lineWidth: currentScreen == screen ? 0 : 1)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                }
-                
-                // Instant bypass button to enter app
-                Button(action: finishSignIn) {
-                    HStack(spacing: 4) {
-                        Text("Enter App")
-                        Image(systemName: "arrow.right")
-                    }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color(hex: "#6F4E37"))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.white.opacity(0.7).background(.ultraThinMaterial))
-            .clipShape(Capsule())
-            .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 2)
-        }
-    }
 }
 
 // MARK: - 1. Auth Sign In View (Supports Normal, Invalid Form, & Network Failure)
@@ -1175,7 +1112,6 @@ struct OnboardingConcernsView: View {
     var onSkip: () -> Void
     var onSignIn: (() -> Void)? = nil
     @FocusState private var focusedEntry: Int?
-    @State private var allergenChoices: [CanonicalIngredient] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1189,39 +1125,7 @@ struct OnboardingConcernsView: View {
             .padding(.vertical, 16)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    Text("Your skin profile").font(.title.bold())
-                    Text("Choose what you want to share. You can leave any section empty or skip setup.")
-                        .font(.subheadline).foregroundStyle(Color(hex: "#625478"))
-                    if let saveError {
-                        Text(saveError).font(.subheadline).foregroundStyle(.red)
-                    }
-                    Text("Skin type").font(.headline)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(SkinProfile.SkinType.allCases, id: \.self) { type in
-                            choice(type.displayName, selected: draft.skinType == type, id: "skin-type-\(type.rawValue)") {
-                                draft.skinType = draft.skinType == type ? nil : type
-                            }
-                        }
-                    }
-                    Text("Concerns").font(.headline)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        ForEach(SkinProfile.Concern.allCases, id: \.self) { concern in
-                            choice(concern.displayName, selected: draft.concerns.contains(concern), id: "concern-\(concern.rawValue)") {
-                                if draft.concerns.contains(concern) {
-                                    draft.concerns.remove(concern)
-                                } else {
-                                    draft.concerns.insert(concern)
-                                }
-                            }
-                        }
-                    }
-                    Text("Ingredient allergens").font(.headline)
-                    Text("Only ingredients you choose here are treated as recorded allergies. If you are unsure, leave this as Not recorded: an unanswered question keeps an analysis incomplete instead of showing a clear result.")
-                        .font(.caption).foregroundStyle(Color(hex: "#625478"))
-                    AllergenSelectionView(mode: $draft.allergenMode, ingredientIDs: $draft.allergenIDs,
-                                          choices: allergenChoices)
-                }
+                SkinProfileCustomizationForm(draft: $draft, saveError: saveError)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 20)
             }
@@ -1240,29 +1144,6 @@ struct OnboardingConcernsView: View {
         }
         .foregroundStyle(Color(hex: "#1A1628"))
         .buttonStyle(.plain)
-        .onAppear {
-            if allergenChoices.isEmpty {
-                allergenChoices = ((try? IngredientAliasCatalog.loadBundled())?.ingredients ?? [])
-                    .sorted { $0.name < $1.name }
-            }
-        }
-    }
-
-    private func choice(_ title: String, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                Text(title).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .font(.subheadline)
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
-            .background(Color.white.opacity(0.9))
-            .clipShape(RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(selected ? Color(hex: "#7C83BC") : Color(hex: "#D8CFF0"), lineWidth: selected ? 2 : 1))
-        }
-        .accessibilityIdentifier(id)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func ingredientEntry(_ index: Int) -> some View {

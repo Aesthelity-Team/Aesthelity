@@ -338,6 +338,31 @@ struct LabelScannerTests {
         #expect(standaloneOutput.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
     }
 
+    @Test func scannerRejectsCountryRegulatoryAndBarcodeTextAfterIngredients() {
+        let label = """
+        Ingredients: Water, Glycerin, Niacinamide
+        Regulatory Information: FDA registered
+        Country of Origin: France
+        Barcode: 0123456789012
+        """
+        let output = LabelScanOutput(
+            rawText: label,
+            recognizedLines: label.components(separatedBy: .newlines),
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(output.parsedIngredientCandidates == ["Water", "Glycerin", "Niacinamide"])
+
+        let tailNoise = LabelScanOutput(
+            rawText: "Ingredients: Water, Glycerin",
+            recognizedLines: ["Ingredients: Water, Glycerin"],
+            ingredientSectionText: "Water, Regulatory Information: FDA registered, Country of Origin: France, 0123456789012, FDA",
+            averageConfidence: 0.95,
+            source: .camera
+        )
+        #expect(tailNoise.parsedIngredientCandidates == ["Water"])
+    }
+
     @Test func dashDelimitedIngredientHeadingsStripSubheadingsBeforeMatching() {
         let dashLabel = """
         Active Ingredients - Zinc Oxide 15%
