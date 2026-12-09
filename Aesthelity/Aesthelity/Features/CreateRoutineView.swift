@@ -620,7 +620,7 @@ public struct CreateRoutineView: View {
                                         stepNumber: steps.count + 1,
                                         title: suggestion.title,
                                         subtitle: "\(suggestion.category) · Step \(steps.count + 1)",
-                                        state: .active
+                                        state: .incomplete
                                     )
                                 )
                             }
@@ -712,7 +712,7 @@ public struct CreateRoutineView: View {
                         stepNumber: steps.count + 1,
                         title: trimmed,
                         subtitle: subtitle,
-                        state: .active
+                        state: .incomplete
                     )
                 )
                 customStepTitle = ""

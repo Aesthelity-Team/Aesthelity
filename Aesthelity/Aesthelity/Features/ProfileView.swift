@@ -190,18 +190,20 @@ public struct ProfileView: View {
     }
     
     private let cardContentInset: CGFloat = 18
+    private let sectionHeadingInset: CGFloat = 10
 
     private func sectionHeading(_ title: String) -> some View {
         Text(title)
-            .font(.headline)
+            .font(.title3.weight(.semibold))
             .foregroundStyle(Constants.semanticInkBrand)
-            .padding(.horizontal, cardContentInset)
+            .padding(.horizontal, sectionHeadingInset)
+            .padding(.top, 8)
             .accessibilityAddTraits(.isHeader)
     }
 
     // MARK: - 4. Skin Type Section
     private var skinTypeSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
             sectionHeading("Skin Profile")
             VStack(alignment: .leading, spacing: 16) {
                 if let error = profileStore.loadError {
@@ -222,7 +224,7 @@ public struct ProfileView: View {
 
     // MARK: - 5. Skin Journal Section
     private var skinJournalSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
             sectionHeading("Skin Journal")
             
             VStack(alignment: .leading, spacing: 12) {
@@ -260,7 +262,7 @@ public struct ProfileView: View {
     
     // MARK: - 6. My Routines Section
     private var myRoutinesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
             sectionHeading("My Routines")
             
             VStack(spacing: 12) {
@@ -357,10 +359,10 @@ public struct ProfileView: View {
     
     // MARK: - 7. Preferences Section
     private var preferencesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Preferences")
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                     .foregroundStyle(Constants.semanticInkBrand)
                 
@@ -376,7 +378,8 @@ public struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, cardContentInset)
+            .padding(.horizontal, sectionHeadingInset)
+            .padding(.top, 8)
             
             VStack(spacing: 0) {
                 // All reminder and alert choices live in Settings → Notifications
