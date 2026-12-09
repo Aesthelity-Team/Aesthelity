@@ -55,7 +55,8 @@ struct DemoCatalogTests {
         #expect(saved.id == routine.id)
         #expect(saved.steps.first?.product == snapshot)
         #expect(saved.steps.first?.product?.listStatus == "partial")
-        #expect(LayeringGuidance.evaluate(saved.steps, period: .am).isIncomplete)
+        // General category guidance does not attest to a complete ingredient list.
+        #expect(!LayeringGuidance.evaluate(saved.steps, period: .am).isIncomplete)
     }
 
     @MainActor

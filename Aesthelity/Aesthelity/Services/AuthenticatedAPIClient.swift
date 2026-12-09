@@ -6,13 +6,14 @@ extension CodingUserInfoKey {
 
 /// Errors expose safe UI copy, never raw server bodies or credentials.
 enum APIClientError: LocalizedError, Equatable {
-    case libraryLimit, alreadySaved
+    case libraryLimit, alreadySaved, recordTooLarge
     case configuration, signInRequired, forbidden, notFound, server(Int), invalidResponse, unavailable
 
     var errorDescription: String? {
         switch self {
         case .libraryLimit: return "Your library is full (500 products). Remove a product before saving another."
         case .alreadySaved: return "This product is already saved."
+        case .recordTooLarge: return "An account backup record is too large to save. Your local data has been kept."
         case .configuration: return "A secure backend connection has not been configured."
         case .signInRequired: return "Your session could not be verified. Please sign in again."
         case .notFound: return "No saved account data was found."
@@ -117,6 +118,7 @@ struct AuthenticatedAPIClient {
         case 401: throw APIClientError.signInRequired
         case 403: throw APIClientError.forbidden
         case 404: throw APIClientError.notFound
+        case 413: throw APIClientError.recordTooLarge
         default:
             let code = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? [String: Any]
             if http.statusCode == 400, code?["code"] as? String == "LIBRARY_LIMIT_EXCEEDED" {
