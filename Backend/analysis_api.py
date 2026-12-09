@@ -498,6 +498,7 @@ def _normalization_for_products(
             expand_split_rows(rows),
             catalog,
             list_status=product["listStatus"],
+            reference=reference,
         ))
     envelope = analysis_normalization(
         converted,
@@ -917,7 +918,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 ai_resolver=ai_resolver, ai_store=_knowledge_store(self.server), ai_notes=ai_notes,
                 ai_profiles=_profiles(self.server) if ai_resolve_enabled() else None,
             )
-            records = canonical_records(catalog)
+            records = canonical_records(catalog, reference)
             _contract, references = load_approved_analysis_records(self.server.db, 1)
             result = analyze_normalized_routine(
                 normalization,
@@ -1249,6 +1250,7 @@ class APIHandler(BaseHTTPRequestHandler):
                     rows,
                     catalog,
                     list_status=list_status,
+                    reference=reference,
                 )
             except AnalysisInputAdapterError as error:
                 self._send(400, _error_body("INVALID_REQUEST", str(error)))

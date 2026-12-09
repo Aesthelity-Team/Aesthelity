@@ -44,13 +44,13 @@ def resolve(texts):
 class RowMappingTests(unittest.TestCase):
     def setUp(self):
         self.rows = resolve(["Aqua", "4-Isobutylresorcinol", "Mystery Complex 9", "Vitamin E", "   "])
-        self.product = analysis_product("p1", self.rows, APPROVED, list_status="complete")
+        self.product = analysis_product("p1", self.rows, APPROVED, list_status="complete", reference=reference_index())
 
     def test_every_mapping_has_a_status(self):
         self.assertEqual([row["mapping"] for row in self.rows],
-                         ["confirmed", "uncertain", "unmatched", "ambiguous", "unmatched"])
+                         ["confirmed", "confirmed", "unmatched", "ambiguous", "unmatched"])
         self.assertEqual([row["status"] for row in self.product["ingredients"]],
-                         ["matched", "uncertain", "unknown", "unknown", "unknown"])
+                         ["matched", "matched", "unknown", "unknown", "unknown"])
 
     def test_confirmed_uses_exact_approved_name(self):
         aqua = self.product["ingredients"][0]
@@ -59,9 +59,10 @@ class RowMappingTests(unittest.TestCase):
 
     def test_uncertain_keeps_proposal_and_stays_out_of_matched(self):
         row = self.product["ingredients"][1]
-        self.assertIsNone(row["canonicalName"])
-        self.assertEqual(row["proposedName"], "4-ISOBUTYLRESORCINOL")
-        self.assertIn("4-isobutylresorcinol", row["reason"])
+        self.assertEqual(row["canonicalName"], "4-ISOBUTYLRESORCINOL")
+        self.assertIsNone(row["proposedName"])
+        self.assertEqual(row["analysisKnowledge"], "limited")
+        self.assertEqual(row["tier"], "reference")
 
     def test_tentative_best_guess_maps_to_proposed_name(self):
         """#99 uncertain rows need proposedName from #98 bestGuess (AI tentative)."""
@@ -99,7 +100,7 @@ class RowMappingTests(unittest.TestCase):
         self.assertEqual([row["originalText"] for row in self.product["ingredients"]], texts)
         self.assertEqual([row["index"] for row in self.product["ingredients"]], list(range(5)))
         for row in self.product["ingredients"]:
-            self.assertEqual(set(row), {"index", "originalText", "status", "canonicalName", "proposedName", "reason"})
+            self.assertTrue({"index", "originalText", "status", "canonicalName", "proposedName", "reason"} <= set(row))
             self.assertIsInstance(row["reason"], str)
 
     def test_confirmed_outside_approved_catalog_is_never_matched(self):
@@ -218,7 +219,7 @@ class FakeProvider:
 class AnalysisEngineIntegrationTests(unittest.TestCase):
     def normalization(self):
         retinol = analysis_product("retinol-serum", resolve(["Aqua", "Retinol", "4-Isobutylresorcinol"]),
-                                   APPROVED, list_status="complete")
+                                   APPROVED, list_status="complete", reference=reference_index())
         toner = analysis_product("glycolic-toner", resolve(["Water", "Glycolic Acid", "Vitamin E", "Mystery"]),
                                  APPROVED, list_status="complete")
         empty = analysis_product("unknown-cream", [], APPROVED)
@@ -228,19 +229,36 @@ class AnalysisEngineIntegrationTests(unittest.TestCase):
     def test_validate_inputs_accepts_adapter_output(self):
         products, _, has_unresolved, unresolved = ENGINE._validate_inputs(
             self.normalization(), {"period": "pm", "recordedAllergies": {"status": "known", "ingredientIDs": []}},
-            canonical_records(APPROVED), [CAUTION_REFERENCE],
+            canonical_records(APPROVED, reference_index()), [CAUTION_REFERENCE],
         )
         resolved = {p["productID"]: [r["ingredientID"] for r in p["ingredients"]] for p in products}
-        self.assertEqual(resolved, {"retinol-serum": ["water", "retinol"],
+        self.assertEqual(resolved, {"retinol-serum": ["water", "retinol", "4-isobutylresorcinol"],
                                     "glycolic-toner": ["water", "glycolic-acid"], "unknown-cream": []})
         self.assertTrue(has_unresolved)
         reasons = sorted(item["reasonCode"] for item in unresolved)
-        self.assertEqual(reasons, ["normalization-uncertain", "normalization-unknown",
-                                   "normalization-unknown", "unavailable-list"])
+        self.assertEqual(reasons, ["normalization-unknown", "normalization-unknown", "unavailable-list"])
         self.assertNotIn("canonical-name-not-found", reasons)
         self.assertNotIn("canonical-name-ambiguous", reasons)
         texts = [row["originalText"] for p in products for row in p["normalizedRows"]]
         self.assertEqual(texts, ["Aqua", "Retinol", "4-Isobutylresorcinol", "Water", "Glycolic Acid", "Vitamin E", "Mystery"])
+
+    def test_reference_identity_without_knowledge_is_not_unknown_or_fully_assessed(self):
+        reference = reference_index()
+        rows = resolve(["4-Isobutylresorcinol"])
+        self.assertEqual(rows[0]["mapping"], "confirmed")
+        self.assertFalse(rows[0]["analysisEligible"])
+        product = analysis_product("reference", rows, APPROVED, reference=reference, list_status="complete")
+        provider = FakeProvider({"assessment": "no_findings", "findings": []})
+        result = ENGINE.analyze_normalized_routine(
+            analysis_normalization([product]),
+            {"period": "am", "recordedAllergies": {"status": "known", "ingredientIDs": []}},
+            canonical_records(APPROVED, reference), [], provider)
+        self.assertEqual(result["normalization"]["products"][0]["ingredients"][0]["status"], "matched")
+        self.assertEqual(result["coverage"]["unknownIngredientCount"], 0)
+        self.assertEqual(result["coverage"]["analysisKnowledgeGapCount"], 1)
+        self.assertEqual(result["completeness"], "incomplete")
+        self.assertTrue(all(f["outcome"] == "unknown" for f in result["findings"]))
+        self.assertEqual(provider.contexts, [])
 
     def test_full_analysis_runs_on_adapter_output(self):
         provider = FakeProvider({"assessment": "findings", "findings": [{
@@ -250,22 +268,23 @@ class AnalysisEngineIntegrationTests(unittest.TestCase):
         }]})
         result = ENGINE.analyze_normalized_routine(
             self.normalization(), {"period": "pm", "recordedAllergies": {"status": "known", "ingredientIDs": []}},
-            canonical_records(APPROVED), [CAUTION_REFERENCE], provider,
+            canonical_records(APPROVED, reference_index()), [CAUTION_REFERENCE], provider,
         )
         self.assertEqual(result["analysisProviderStatus"], "ok")
         self.assertEqual(result["completeness"], "incomplete")
-        self.assertEqual(result["coverage"]["unknownIngredientCount"], 3)
+        self.assertEqual(result["coverage"]["unknownIngredientCount"], 2)
+        self.assertEqual(result["coverage"]["analysisKnowledgeGapCount"], 1)
         cautions = [f for f in result["findings"] if f["outcome"] == "caution"]
         self.assertEqual(len(cautions), 1)
         self.assertEqual(cautions[0]["ingredientIDs"], ["retinol", "glycolic-acid"])
         sent = {p["productID"]: [r["ingredientID"] for r in p["ingredients"]] for p in provider.contexts[0]["products"]}
-        self.assertNotIn("4-isobutylresorcinol", sent["retinol-serum"])
+        self.assertIn("4-isobutylresorcinol", sent["retinol-serum"])
 
 
 def product_envelope(product_id, texts, list_status=None, **kwargs):
     """One product as the resolve endpoint's analysisInput would carry it."""
 
-    product = analysis_product(product_id, resolve(texts), APPROVED, list_status=list_status)
+    product = analysis_product(product_id, resolve(texts), APPROVED, list_status=list_status, reference=reference_index())
     return analysis_normalization([product], catalog_version=APPROVED["version"],
                                   normalization_id=f"n-{product_id}", **kwargs)
 
@@ -307,7 +326,7 @@ class RoutineNormalizationTests(unittest.TestCase):
         env = product_envelope("toner", ["Aqua", "4-Isobutylresorcinol", "Mystery Complex 9", "Vitamin E"], "complete")
         routine = analysis_routine_normalization([env])
         self.assertEqual([r["status"] for r in routine["products"][0]["ingredients"]],
-                         ["matched", "uncertain", "unknown", "unknown"])
+                         ["matched", "matched", "unknown", "unknown"])
         self.assertEqual(routine["products"][0]["ingredients"], env["products"][0]["ingredients"])
         self.assertTrue(routine["uncertaintyPreserved"])
 
@@ -346,13 +365,13 @@ class RoutineEngineContractTests(unittest.TestCase):
 
     def test_validate_inputs_accepts_routine(self):
         products, _, has_unresolved, unresolved = ENGINE._validate_inputs(
-            self.routine(), self.CONTEXT, canonical_records(APPROVED), [CAUTION_REFERENCE])
+            self.routine(), self.CONTEXT, canonical_records(APPROVED, reference_index()), [CAUTION_REFERENCE])
         resolved = {p["productID"]: [r["ingredientID"] for r in p["ingredients"]] for p in products}
-        self.assertEqual(resolved, {"retinol-serum": ["water", "retinol"],
+        self.assertEqual(resolved, {"retinol-serum": ["water", "retinol", "4-isobutylresorcinol"],
                                     "glycolic-toner": ["water", "glycolic-acid"], "unknown-cream": []})
         self.assertTrue(has_unresolved)
         self.assertEqual(sorted(u["reasonCode"] for u in unresolved),
-                         ["normalization-uncertain", "normalization-unknown", "unavailable-list"])
+                         ["normalization-unknown", "unavailable-list"])
 
     def test_analyze_normalized_routine_returns_result(self):
         provider = FakeProvider({"assessment": "findings", "findings": [{
@@ -361,7 +380,7 @@ class RoutineEngineContractTests(unittest.TestCase):
             "explanation": "Retinol with an exfoliant may increase irritation.", "reason": "Reference matches.",
         }]})
         result = ENGINE.analyze_normalized_routine(
-            self.routine(), self.CONTEXT, canonical_records(APPROVED), [CAUTION_REFERENCE], provider)
+            self.routine(), self.CONTEXT, canonical_records(APPROVED, reference_index()), [CAUTION_REFERENCE], provider)
         self.assertEqual(result["contractVersion"], 1)
         self.assertEqual(result["normalizationID"], "routine-contract")
         self.assertEqual(result["analysisProviderStatus"], "ok")
@@ -377,7 +396,7 @@ class RoutineEngineContractTests(unittest.TestCase):
         self.assertEqual(routine["routineListStatus"], "complete")
         provider = FakeProvider({"assessment": "no_findings", "findings": []})
         result = ENGINE.analyze_normalized_routine(
-            routine, self.CONTEXT, canonical_records(APPROVED), [CAUTION_REFERENCE], provider)
+            routine, self.CONTEXT, canonical_records(APPROVED, reference_index()), [CAUTION_REFERENCE], provider)
         self.assertEqual(result["completeness"], "complete")
         self.assertEqual(result["outcome"], "noFindings")
 

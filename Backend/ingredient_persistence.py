@@ -106,8 +106,10 @@ def _master_payload(row: Mapping[str, Any], master_id: str, *, updated_by: str) 
         payload["canonicalName"] = row["canonicalName"]
     if row.get("tier"):
         payload["tier"] = row["tier"]
+    if row.get("analysisKnowledge"):
+        payload["analysisKnowledge"] = row["analysisKnowledge"]
     if row.get("mapping") == "confirmed":
-        payload["analysisEligible"] = True
+        payload["analysisEligible"] = bool(row.get("analysisEligible"))
     elif row.get("mapping") == "uncertain":
         payload["analysisEligible"] = False
         if row.get("bestGuess"):
@@ -129,6 +131,11 @@ def _product_entry(row: Mapping[str, Any], master_id: str) -> dict[str, Any]:
         "masterIngredientID": master_id,
         "masterRef": f"{INGREDIENTS_COLLECTION}/{master_id}",
         "analysisEligible": bool(row.get("analysisEligible")),
+        "canonicalName": row.get("canonicalName"),
+        "tier": row.get("tier"),
+        "source": row.get("source"),
+        "correction": row.get("correction"),
+        "analysisKnowledge": row.get("analysisKnowledge"),
     }
 
 

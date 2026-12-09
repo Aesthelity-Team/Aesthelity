@@ -164,7 +164,7 @@ def _validate_inputs(
             continue
         ingredient_id, name = record.get("id"), record.get("canonicalName")
         if isinstance(ingredient_id, str) and _ID.fullmatch(ingredient_id) and isinstance(name, str) and name.strip():
-            normalized_record = {"id": ingredient_id, "canonicalName": name, "classes": record.get("classes", [])}
+            normalized_record = {"id": ingredient_id, "canonicalName": name, "classes": record.get("classes", []), "analysisKnowledge": record.get("analysisKnowledge", "available")}
             canonical_by_name.setdefault(_canonical_key(name), []).append(normalized_record)
             canonical_by_id[ingredient_id] = normalized_record
 
@@ -224,6 +224,7 @@ def _validate_inputs(
                     "ingredientID": resolved_id,
                     "canonicalName": matches[0]["canonicalName"],
                     "classes": matches[0]["classes"] if isinstance(matches[0]["classes"], list) else [],
+                    "analysisKnowledge": matches[0]["analysisKnowledge"],
                 }
                 resolved_rows.append(resolved_row)
             preserved = {
@@ -236,6 +237,7 @@ def _validate_inputs(
             }
             if resolved_id is not None:
                 preserved["ingredientID"] = resolved_id
+                preserved["analysisKnowledge"] = matches[0]["analysisKnowledge"]
             preserved_rows.append(preserved)
         clean_products.append({
             "productID": product_id,
@@ -537,6 +539,19 @@ def analyze_normalized_routine(
                 unresolved.append({"productID": None, "rowIndex": None, "reasonCode": "allergy-id-not-in-canonical-records", "ingredientID": ingredient_id, "originalText": None})
 
     findings: list[dict[str, Any]] = []
+    knowledge_gaps = [(product, row) for product in products for row in product["ingredients"]
+                      if row.get("analysisKnowledge") == "limited"]
+    if knowledge_gaps:
+        incomplete = True
+    for product, row in knowledge_gaps:
+        findings.append({
+            "findingID": str(uuid4()), "ruleID": "coverage.analysis-knowledge-limited",
+            "ruleStatus": "system-coverage", "outcome": "unknown", "categoryID": "coverage-gap",
+            "productIDs": [product["productID"]], "ingredientIDs": [row["ingredientID"]],
+            "originalText": row["originalText"],
+            "explanation": "Ingredient identity is verified in the reference catalog; approved analysis knowledge is limited.",
+            "reason": "reference-identity-limited-knowledge", "limitations": [], "evidence": [],
+        })
     for reference in missing_context_refs:
         findings.append({
             "findingID": str(uuid4()),
@@ -660,6 +675,7 @@ def analyze_normalized_routine(
             "status": completeness,
             "unknownIngredientCount": sum(1 for item in unresolved if item.get("rowIndex") is not None),
             "missingReferenceCount": 1 if not relevant_refs else 0,
+            "analysisKnowledgeGapCount": len(knowledge_gaps),
             "limitations": ["Only currently approved reference records were considered."],
         },
         "limitations": ["Informational only. This is not a diagnosis or a safety guarantee."],

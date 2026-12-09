@@ -12,10 +12,9 @@ underneath it:
 * lookups never guess: a name either resolves to exactly one ID, is ambiguous
   (two or more candidate IDs), or stays unknown.
 
-Reference-tier matches are identified ingredients, but they are not members of
-the approved analysis catalog. Under PD-03 they are returned as `uncertain`
-with a `suggestedID`, so products containing them stay out of rule analysis
-until the ingredient is promoted into the approved catalog.
+Loaded reference-tier matches have confirmed identities. Analysis knowledge
+availability is separate: reference-only rows carry analysisKnowledge=limited
+and analysisEligible=False, without losing their canonical ingredientID.
 """
 
 from __future__ import annotations
@@ -770,9 +769,13 @@ def _row(index, text, kind, ids, matched_on, source, approved_ids, reference) ->
             # Approved catalog member: a confirmed, analysis-eligible match.
             row.update(mapping="confirmed", ingredientID=ingredient_id, tier="approved", analysisEligible=True)
         else:
-            # Identified from the reference inventory, not yet approved for
-            # AN-02 analysis. PD-03 keeps the product out of analysis.
-            row.update(mapping="uncertain", suggestedID=ingredient_id, tier="reference")
+            # Identity is verified independently of approved analysis knowledge.
+            # A Firestore-only ID without a loaded record/name stays reviewable.
+            if record and row["canonicalName"]:
+                row.update(mapping="confirmed", ingredientID=ingredient_id, tier="reference")
+            else:
+                row.update(mapping="uncertain", suggestedID=ingredient_id, tier="reference")
+        row["analysisKnowledge"] = "available" if approved else "limited"
         if record:
             row["functions"] = record.get("functions", [])
             row["sources"] = record.get("sources", [])

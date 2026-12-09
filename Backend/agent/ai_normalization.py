@@ -161,9 +161,8 @@ def validate_matching_output(output: Any, count: int) -> list[dict[str, Any]]:
 def coverage_for_rows(rows: Sequence[Mapping[str, Any]]) -> str:
     """Matching coverage for the supplied list (Scenario 4), aligned with #99.
 
-    Only approved-catalog hits (mapping == "confirmed") count as identified.
-    CosIng-only / tentative / unknown rows do not. complete means #99 would see
-    every row as matched.
+    Verified catalog identities (mapping == "confirmed") count as identified.
+    Analysis knowledge and full-label attestation are independent.
 
     complete: every supplied row is confirmed
     partial:  at least one confirmed and at least one non-confirmed

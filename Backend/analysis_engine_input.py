@@ -13,9 +13,9 @@ expects the shared normalization contract instead:
 * canonical_records: [{id, canonicalName, classes}], looked up by exact
   canonical name, which must be unique
 
-Mapping (PD-03 is unchanged, only approved-catalog matches become `matched`):
+Mapping (identity is independent of analysis knowledge):
 
-    confirmed  -> matched    canonicalName = the approved catalog name
+    confirmed  -> matched    canonicalName = the verified catalog name
     uncertain  -> uncertain  proposedName  = bestGuess, else CosIng/canonical/suggestedID
     unmatched  -> unknown    reason        = not_in_catalog | empty_input
     ambiguous  -> unknown    reason        = ambiguous: <candidate ids>
@@ -57,18 +57,12 @@ def canonical_records(
     approved_catalog: Mapping[str, Any],
     reference: Any = None,
     *,
-    include_reference: bool = False,
+    include_reference: bool = True,
 ) -> list[dict[str, Any]]:
-    """`canonical_records` for the #99 engine.
+    """Server canonical identities, with optional loaded reference records.
 
-    Default: the approved catalog only. Under PD-03 only approved ingredients
-    are ever `matched`, so this is all the engine needs, and every name is
-    unique (the alias store rejects catalogs with clashing names).
-
-    With include_reference=True the full CosIng index is appended too (for
-    allergy IDs outside the approved list, say). Any reference record whose
-    name clashes with an earlier record is dropped, so a `matched` name can
-    never become "canonical-name-ambiguous" in the engine.
+    Reference-only records have no inferred classes and explicitly limited
+    analysis knowledge. Clashing canonical names are excluded from analysis.
     """
 
     records: list[dict[str, Any]] = []
@@ -94,7 +88,7 @@ def canonical_records(
             if key in seen_names or key in extra:
                 clashing.add(key)
                 continue
-            extra[key] = {"id": record["id"], "canonicalName": record["canonicalName"], "classes": list(record.get("classes", []))}
+            extra[key] = {"id": record["id"], "canonicalName": record["canonicalName"], "classes": [], "analysisKnowledge": "limited", "tier": "reference"}
         records.extend(record for key, record in extra.items() if key not in clashing)
     return records
 
@@ -103,12 +97,12 @@ def _reason(text: str) -> str:
     return text if len(text) <= MAX_REASON_LENGTH else text[: MAX_REASON_LENGTH - 3] + "..."
 
 
-def analysis_row(row: Mapping[str, Any], index: int, approved_names: Mapping[str, str]) -> dict[str, Any]:
+def analysis_row(row: Mapping[str, Any], index: int, approved_names: Mapping[str, str], reference: Any = None) -> dict[str, Any]:
     """Convert one #98 resolve row into one #99 normalized ingredient row.
 
     ``uncertain`` rows set ``proposedName`` from ``bestGuess`` when present
     (AI tentative), otherwise CosIng ``canonicalName`` / ``suggestedID``.
-    Only approved-catalog ``confirmed`` rows become ``matched``.
+    Confirmed IDs must validate against the supplied server catalogs.
     """
 
     original = row.get("originalText")
@@ -125,9 +119,13 @@ def analysis_row(row: Mapping[str, Any], index: int, approved_names: Mapping[str
     }
     if mapping == "confirmed":
         name = approved_names.get(row.get("ingredientID"))
+        if name is None and reference is not None:
+            record = reference.records.get(row.get("ingredientID"))
+            if record and record.get("canonicalName") == row.get("canonicalName"):
+                name = record["canonicalName"]
+                out.update(analysisKnowledge="limited", tier="reference")
         if name is None:
-            # Not in the approved catalog after all: never pass it as matched.
-            out["reason"] = "not-in-approved-catalog"
+            out["reason"] = "not-in-loaded-catalog"
         else:
             default = f"approved-catalog match on {row.get('matchedOn') or 'name'}"
             out.update(status="matched", canonicalName=name, reason=row.get("reason") or default)
@@ -175,6 +173,7 @@ def analysis_product(
     approved_catalog: Mapping[str, Any],
     *,
     list_status: str | None = None,
+    reference: Any = None,
 ) -> dict[str, Any]:
     """Build one product object for the #99 ``normalization.products`` array.
 
@@ -191,7 +190,7 @@ def analysis_product(
     return {
         "productID": product_id,
         "listStatus": status,
-        "ingredients": [analysis_row(row, index, names) for index, row in enumerate(resolve_rows)],
+        "ingredients": [analysis_row(row, index, names, reference) for index, row in enumerate(resolve_rows)],
     }
 
 
