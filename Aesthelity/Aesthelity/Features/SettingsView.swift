@@ -14,6 +14,7 @@ import SwiftUI
 /// - OFF state: Soft lavender background (#DFD8F5) with smooth white thumb
 public struct AesthelityPillToggleStyle: ToggleStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
 
     public init() {}
 
@@ -38,12 +39,13 @@ public struct AesthelityPillToggleStyle: ToggleStyle {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.6)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel { _ in configuration.label }
         .accessibilityValue(configuration.isOn ? "On" : "Off")
-        .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isOn)
+        .animation(reduceMotionAnimation(.spring(response: 0.25, dampingFraction: 0.7), reduceMotion: reduceMotion), value: configuration.isOn)
     }
 }
 
@@ -81,6 +83,49 @@ enum PrivacyInformation {
     ]
 }
 
+// MARK: - Accessibility information
+
+/// Plain-language description of the accessibility support built into Aesthelity.
+/// Kept as data so a test can check that every supported feature is explained.
+enum AccessibilitySupportInfo {
+    struct Topic: Equatable {
+        /// Stable identifier used for accessibility identifiers in the Settings row.
+        let id: String
+        let title: String
+        let body: String
+        /// Whether this row is a real in-app switch, or always-on compliance work
+        /// that's shown as a locked toggle because there's no reduced mode to fall back to.
+        let isUserConfigurable: Bool
+    }
+
+    static let topics: [Topic] = [
+        Topic(
+            id: "voiceOver",
+            title: "VoiceOver",
+            body: "Buttons, tabs and controls have clear spoken labels, and purely decorative icons are hidden from VoiceOver. Always on — there's no reduced version of this to switch to.",
+            isUserConfigurable: false
+        ),
+        Topic(
+            id: "reduceMotion",
+            title: "Reduce Motion",
+            body: "Skip animations in Aesthelity. This is also turned on automatically when Reduce Motion is on system-wide.",
+            isUserConfigurable: true
+        ),
+        Topic(
+            id: "colorContrast",
+            title: "Color contrast",
+            body: "Text and icons are checked against WCAG 2.1 AA contrast guidelines so they stay readable against their backgrounds. Always on.",
+            isUserConfigurable: false
+        ),
+        Topic(
+            id: "touchTargets",
+            title: "Touch targets",
+            body: "Buttons and other controls keep at least a 44×44pt tap area, even when the icon itself is smaller. Always on.",
+            isUserConfigurable: false
+        )
+    ]
+}
+
 // MARK: - Main SettingsView
 
 /// Dedicated Settings screen for Aesthelity managing skin profile details, notification preferences, and privacy controls.
@@ -109,6 +154,7 @@ public struct SettingsView: View {
     @State private var showingDeleteConfirmationToast: Bool = false
     @State private var showingSignOutAlert: Bool = false
     @AppStorage(ScanHistoryStore.clearedKey) private var scanHistoryCleared = false
+    @AppStorage(prefersReducedMotionDefaultsKey) private var prefersReducedMotion = false
     @EnvironmentObject private var profileStore: SkinProfileStore
     @EnvironmentObject private var productStore: ManualProductStore
     @State private var showingErasePhoneAlert = false
@@ -178,7 +224,11 @@ public struct SettingsView: View {
                     // Section 2: Notifications
                     notificationsSection
                         .padding(.bottom, 24)
-                    
+
+                    // Section 2.5: Accessibility
+                    accessibilitySection
+                        .padding(.bottom, 24)
+
                     // Section 3: Privacy & Data
                     privacySection
                         .padding(.bottom, 24)
@@ -405,6 +455,114 @@ public struct SettingsView: View {
         ))
     }
     
+    // MARK: - 4.5. Accessibility Section
+    private var accessibilitySection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Accessibility")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Constants.semanticInkBrand)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text("What Aesthelity supports")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkBrand)
+                    .padding(.bottom, 12)
+                ForEach(Array(AccessibilitySupportInfo.topics.enumerated()), id: \.element.id) { index, topic in
+                    accessibilityToggleRow(topic)
+                    if index < AccessibilitySupportInfo.topics.count - 1 {
+                        Rectangle()
+                            .fill(cardBorderColor.opacity(0.4))
+                            .frame(height: 1)
+                            .padding(.vertical, 12)
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Constants.semanticSurfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(cardBorderColor, lineWidth: 1.2)
+            )
+            .accessibilityIdentifier("settings.accessibilityInfo")
+
+            Button(action: openSystemSettings) {
+                HStack(alignment: .center, spacing: 12) {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(Constants.semanticInkAccent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Open Settings")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Constants.semanticInkBrand)
+                        Text("Then go to Accessibility to adjust VoiceOver, text size and Reduce Motion.")
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(Constants.semanticInkAccent)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Constants.semanticLineHairline)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(Constants.semanticSurfaceRaised)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(cardBorderColor, lineWidth: 1.2)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.openSystemSettings")
+        }
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
+    }
+
+    /// One row per supported accessibility feature. Reduce Motion is a real switch;
+    /// the rest are shown locked on since they're always-on compliance work, not an
+    /// optional mode a person would turn off.
+    private func accessibilityToggleRow(_ topic: AccessibilitySupportInfo.Topic) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(topic.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Constants.semanticInkBrand)
+                Text(topic.body)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Constants.semanticInkAccent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 12)
+
+            if topic.isUserConfigurable {
+                Toggle(topic.title, isOn: $prefersReducedMotion)
+                    .labelsHidden()
+                    .toggleStyle(AesthelityPillToggleStyle())
+                    .accessibilityIdentifier("settings.accessibility.\(topic.id)")
+            } else {
+                Toggle(topic.title, isOn: .constant(true))
+                    .labelsHidden()
+                    .toggleStyle(AesthelityPillToggleStyle())
+                    .disabled(true)
+                    .accessibilityIdentifier("settings.accessibility.\(topic.id)")
+                    .accessibilityHint("Always on in Aesthelity")
+            }
+        }
+    }
+
     // MARK: - 5. Privacy & Data Section
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 12) {

@@ -240,10 +240,16 @@ public enum AppTheme {
 
 // MARK: - Reduce Motion
 
-/// Returns `animation` unless Reduce Motion is enabled, in which case returns `nil`
-/// so the associated state change applies instantly instead of animating.
+/// UserDefaults key for Aesthelity's own in-app Reduce Motion toggle (Settings > Accessibility),
+/// which applies in addition to the system-wide Reduce Motion setting.
+public let prefersReducedMotionDefaultsKey = "accessibility.prefersReducedMotion"
+
+/// Returns `animation` unless Reduce Motion is enabled — either the system-wide setting
+/// (passed in as `reduceMotion`) or Aesthelity's own in-app Reduce Motion toggle — in which
+/// case returns `nil` so the associated state change applies instantly instead of animating.
 public func reduceMotionAnimation(_ animation: Animation?, reduceMotion: Bool) -> Animation? {
-    reduceMotion ? nil : animation
+    let prefersReducedMotion = UserDefaults.standard.bool(forKey: prefersReducedMotionDefaultsKey)
+    return (reduceMotion || prefersReducedMotion) ? nil : animation
 }
 
 // MARK: - Color Convenience Extensions

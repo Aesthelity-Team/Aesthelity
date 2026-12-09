@@ -120,6 +120,15 @@ struct SettingsPrivacyTests {
         #expect(titles == ["Profile", "Routines", "Journal", "Reactions", "Analysis"])
         #expect(PrivacyInformation.topics.allSatisfy { !$0.body.isEmpty })
     }
+
+    @Test func accessibilitySupportInfoExplainsVoiceOverMotionContrastAndTouchTargets() {
+        let titles = AccessibilitySupportInfo.topics.map(\.title)
+        #expect(titles == ["VoiceOver", "Reduce Motion", "Color contrast", "Touch targets"])
+        #expect(AccessibilitySupportInfo.topics.allSatisfy { !$0.body.isEmpty })
+        #expect(AccessibilitySupportInfo.topics.allSatisfy { !$0.id.isEmpty })
+        let configurable = AccessibilitySupportInfo.topics.filter(\.isUserConfigurable).map(\.title)
+        #expect(configurable == ["Reduce Motion"])
+    }
 }
 
 // MARK: - Sign-out: erase this phone, or save to the account first
