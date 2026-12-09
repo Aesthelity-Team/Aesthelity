@@ -110,6 +110,21 @@ struct AccountDataAPI {
         return try Self(baseURL: ProtectedAPIConfiguration.baseURL(), identity: identity)
     }
 
+    #if DEBUG && !targetEnvironment(simulator)
+    /// Fetches catalog data through the same signed-in HTTPS session as analysis.
+    func catalogProducts() async throws -> [DemoProduct] {
+        try checkSession()
+        let response = try await client.get(["api", "v1", "products"], as: ProductListResponse.self)
+        try checkSession()
+        guard response.contractVersion == 1,
+              Set(response.products.map(\.id)).count == response.products.count,
+              response.products.allSatisfy({ !$0.id.isEmpty && !$0.name.isEmpty }) else {
+            throw APIClientError.invalidResponse
+        }
+        return response.products
+    }
+    #endif
+
     func libraryRecords() async throws -> [LibraryRecord] {
         try checkSession()
         let response = try await client.get(["api", "v1", "users", identity.uid, "library"], as: LibraryListResponse.self)

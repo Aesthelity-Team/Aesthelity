@@ -95,6 +95,7 @@ public struct ExploreView: View {
     // Search & Filter State
     @State public var searchText: String
     @State public var selectedScope: ExploreSearchScope
+    @State private var showsMoreCatalogProducts = false
     @State public var selectedArticleDetail: ArticleDetailItem?
     @State public var selectedGuide: GuideItem?
     @State public var selectedProductDetail: ProductDetailItem?
@@ -103,7 +104,7 @@ public struct ExploreView: View {
     @StateObject private var guideStore = ExploreGuideStore(
         cacheURL: ProductCatalogStore.usesBundledCatalogForTests ? nil : ExploreGuideStore.defaultCacheURL
     )
-    @StateObject private var productCatalog = ProductCatalogStore()
+    @StateObject private var productCatalog = ProductCatalogStore.shared
     private let suppliedCatalogProducts: [DemoProduct]?
     private let loadsLiveCatalog: Bool
 
@@ -297,8 +298,8 @@ public struct ExploreView: View {
     }
 
     private func refreshProducts(force: Bool = false) async {
-        guard loadsLiveCatalog, force || productCatalog.products == nil else { return }
-        await productCatalog.load()
+        guard loadsLiveCatalog else { return }
+        await productCatalog.load(force: force)
     }
 
     private var productCatalogStatus: some View {
@@ -567,8 +568,18 @@ public struct ExploreView: View {
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(brandInk)
                         
-                        ForEach(filteredProducts) { product in
-                            productSearchCard(for: product)
+                        let products = filteredProducts
+                        let verifiedIDs = Set(availableCatalogProducts.filter(ProductCatalogSearch.isVerified).map(\.id))
+                        let verified = products.filter { $0.catalogId.map(verifiedIDs.contains) ?? false }
+                        if !isSearching, !verified.isEmpty, verified.count < products.count {
+                            ForEach(verified) { product in productSearchCard(for: product) }
+                            DisclosureGroup("More products (\(products.count - verified.count))", isExpanded: $showsMoreCatalogProducts) {
+                                ForEach(products.filter { !($0.catalogId.map(verifiedIDs.contains) ?? false) }) { product in
+                                    productSearchCard(for: product)
+                                }
+                            }
+                        } else {
+                            ForEach(products) { product in productSearchCard(for: product) }
                         }
                     }
                 }

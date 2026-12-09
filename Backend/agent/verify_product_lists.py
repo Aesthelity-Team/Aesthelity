@@ -18,7 +18,7 @@ from a source a person can check. This script does that in three safe steps.
 Examples (from the repo root, with the same environment as the API):
 
   python Backend/agent/verify_product_lists.py status
-  python Backend/agent/verify_product_lists.py propose --limit 5 --out product_list_proposals.json
+  python Backend/agent/verify_product_lists.py propose --ids obf-ID1,obf-ID2 --out product_list_proposals.json
   python Backend/agent/verify_product_lists.py apply --proposals product_list_proposals.json --approve-all-verified --yes
 
 Uses ANTHROPIC_API_KEY. Web search must be enabled for your organization in the Claude
@@ -295,6 +295,8 @@ def decide(product: dict[str, Any], report: dict[str, Any] | None, fetch: Fetch)
         "productID": product["id"], "brand": product.get("brand"), "name": product.get("name"),
         "storedStatus": product.get("ingredient_list_status"), "storedIngredients": product.get("ingredients") or [],
     }
+    if product.get("_snapshotUpdateTime"):
+        base["snapshotUpdateTime"] = product["_snapshotUpdateTime"]
     if not report or report.get("found") is not True:
         return {**base, "verdict": "not-found", "reasons": [(report or {}).get("notes") or "no full list found"]}
     found = [i.strip() for i in report.get("ingredients", []) if isinstance(i, str) and i.strip()]
@@ -325,11 +327,22 @@ def decide(product: dict[str, Any], report: dict[str, Any] | None, fetch: Fetch)
 
 # ----------------------------------------------------------------------------- Firestore
 
-def incomplete_products(db: Any) -> list[dict[str, Any]]:
+def incomplete_products(db: Any, ids: set[str] | None = None) -> list[dict[str, Any]]:
+    products = db.collection("products")
+    if ids is not None:
+        if any(not value or "/" in value or value in {".", ".."} or len(value.encode("utf-8")) > 1500 for value in ids):
+            raise ValueError("Each product ID must be a valid single Firestore document ID.")
+        documents = (products.document(product_id).get() for product_id in sorted(ids))
+    else:
+        documents = products.stream()
     rows = []
-    for document in db.collection("products").stream():
+    for document in documents:
+        if not document.exists:
+            continue
         data = document.to_dict() or {}
         data["id"] = document.id
+        if (updated_at := getattr(document, "update_time", None)) is not None:
+            data["_snapshotUpdateTime"] = updated_at.isoformat()
         if data.get("ingredient_list_status") != "complete":
             rows.append(data)
     return sorted(rows, key=lambda row: row["id"])
@@ -348,7 +361,7 @@ def print_status(db: Any) -> None:
 
 
 def run_propose(db: Any, post: Post, fetch: Fetch, *, limit: int, ids: set[str] | None, out: Path) -> list[dict[str, Any]]:
-    todo = [row for row in incomplete_products(db) if not row.get("is_fictional") and (not ids or row["id"] in ids)]
+    todo = [row for row in incomplete_products(db, ids) if not row.get("is_fictional")]
     proposals = []
     for row in todo[:limit]:
         print(f"Researching {row['id']} ({row.get('brand')} / {row.get('name')}) ...", flush=True)
@@ -376,19 +389,37 @@ def run_apply(db: Any, proposals: list[dict[str, Any]], *, approve: set[str] | N
         return []
     saved = []
     originals = {}
+    snapshot_versions = {}
     for proposal in chosen:
         reference = db.collection("products").document(proposal["productID"])
         current = reference.get()
         if not current.exists:
             print(f"Skip {proposal['productID']}: not in Firestore.")
             continue
-        originals[proposal["productID"]] = current.to_dict()
-    backup.write_text(json.dumps(originals, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        original = current.to_dict() or {}
+        updated_at = getattr(current, "update_time", None)
+        review_version = proposal.get("snapshotUpdateTime")
+        if (original.get("is_fictional") is not False
+                or original.get("ingredient_list_status") == "complete"
+                or original.get("ingredient_list_status") != proposal.get("storedStatus")
+                or (original.get("ingredients") or []) != proposal.get("storedIngredients")
+                or original.get("brand") != proposal.get("brand")
+                or original.get("name") != proposal.get("name")
+                or (review_version and (updated_at is None or updated_at.isoformat() != review_version))):
+            print(f"Skip {proposal['productID']}: record changed since review or is not a real incomplete product.")
+            continue
+        originals[proposal["productID"]] = original
+        snapshot_versions[proposal["productID"]] = updated_at
+    if not originals:
+        return []
+    with backup.open("x", encoding="utf-8") as backup_file:
+        json.dump(originals, backup_file, indent=2, ensure_ascii=False, default=str)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     for proposal in chosen:
         if proposal["productID"] not in originals:
             continue
-        db.collection("products").document(proposal["productID"]).update({
+        ref = db.collection("products").document(proposal["productID"])
+        updates = {
             "ingredients": proposal["foundIngredients"],
             "ingredient_list_status": "complete",
             "source_url": proposal["sourceUrl"],
@@ -401,7 +432,12 @@ def run_apply(db: Any, proposals: list[dict[str, Any]], *, approve: set[str] | N
                 ),
                 "note": f"Source kind: {proposal.get('sourceKind')}. Quote: {str(proposal.get('quote'))[:300]}",
             },
-        })
+        }
+        if (updated_at := snapshot_versions[proposal["productID"]]) is not None:
+            from google.cloud.firestore_v1 import LastUpdateOption
+            ref.update(updates, option=LastUpdateOption(updated_at))
+        else:
+            ref.update(updates)
         saved.append(proposal["productID"])
         print(f"Updated {proposal['productID']}")
     print(f"Backup of the previous values: {backup}")
@@ -431,7 +467,7 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("status")
     propose = sub.add_parser("propose")
     propose.add_argument("--limit", type=int, default=5)
-    propose.add_argument("--ids", default="", help="comma-separated product ids")
+    propose.add_argument("--ids", help="comma-separated product ids (read only those documents)")
     propose.add_argument("--out", default="product_list_proposals.json")
     apply = sub.add_parser("apply")
     apply.add_argument("--proposals", required=True)
@@ -451,7 +487,9 @@ def main(argv: list[str] | None = None) -> None:
             key = os.environ.get("ANTHROPIC_API_KEY", "")
             if not key:
                 raise SystemExit("ANTHROPIC_API_KEY is not set.")
-            ids = {i.strip() for i in args.ids.split(",") if i.strip()} or None
+            ids = None if args.ids is None else {i.strip() for i in args.ids.split(",") if i.strip()}
+            if ids == set():
+                parser.error("--ids must contain at least one product ID")
             run_propose(db, make_post(key), fetch_page_text, limit=max(1, args.limit), ids=ids, out=Path(args.out))
         else:
             if not args.yes:

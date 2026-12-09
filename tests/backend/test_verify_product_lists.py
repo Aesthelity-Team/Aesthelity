@@ -193,6 +193,29 @@ class WorkflowTests(unittest.TestCase):
             self.assertTrue(out.exists())
         self.assertEqual(json.dumps(store, sort_keys=True), before)
 
+    def test_targeted_propose_uses_document_gets_and_never_streams(self):
+        rows = {"p1": product(), "p2": product(id="p2", is_fictional=True),
+                "p3": product(id="p3", ingredient_list_status="complete"),
+                "unselected": product(id="unselected")}
+        before = json.dumps(rows, sort_keys=True)
+        post = mock.Mock(return_value={"stop_reason": "tool_use", "content": [
+            {"type": "tool_use", "name": "report_ingredient_list", "input": report()}
+        ]})
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(FakeCollection, "stream", side_effect=AssertionError("unexpected stream")):
+                original = FakeCollection.document
+                with mock.patch.object(FakeCollection, "document", autospec=True, side_effect=original) as get_doc:
+                    proposals = v.run_propose(FakeDB(rows), post, fetch, limit=5,
+                                              ids={"p1", "p2", "p3", "missing"}, out=Path(tmp) / "p.json")
+                self.assertEqual([call.args[1] for call in get_doc.call_args_list], ["missing", "p1", "p2", "p3"])
+        self.assertEqual([p["productID"] for p in proposals], ["p1"])
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(json.dumps(rows, sort_keys=True), before)
+
+    def test_targeted_selection_rejects_non_document_paths(self):
+        with self.assertRaises(ValueError):
+            v.incomplete_products(FakeDB({}), {"products/nested"})
+
     def test_apply_updates_only_approved_page_verified_products_and_backs_up(self):
         store = {"p1": product(), "p2": product(id="p2")}
         good = v.decide(store["p1"], report(), fetch)
@@ -206,6 +229,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(store["p1"]["source_url"], "https://brand.example/serum")
         self.assertEqual(store["p1"]["provenance"]["kind"], v.VERIFIED_KIND)
         self.assertEqual(store["p2"]["ingredient_list_status"], "partial")
+
+    def test_apply_skips_changed_records_and_does_not_make_empty_backup(self):
+        store = {"p1": product()}
+        proposed = v.decide(store["p1"], report(), fetch)
+        store["p1"]["ingredients"] = ["Water", "An ingredient added during review"]
+        with tempfile.TemporaryDirectory() as tmp:
+            backup = Path(tmp) / "b"
+            saved = v.run_apply(FakeDB(store), [proposed], approve={"p1"}, all_verified=False, backup=backup)
+            self.assertEqual(saved, [])
+            self.assertFalse(backup.exists())
+        self.assertEqual(store["p1"]["ingredient_list_status"], "partial")
+        self.assertIn("An ingredient added during review", store["p1"]["ingredients"])
 
     def test_apply_without_approval_does_nothing(self):
         store = {"p1": product()}

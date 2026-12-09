@@ -15,6 +15,43 @@ struct ExploreProductSearchTests {
                     ingredientListStatus: .complete, isFictional: false, spf: 50)
     }
 
+    @Test func onlyVerifiedRealProductsMoveAheadOfOtherSearchMatches() {
+        let verified = DemoProduct(id: "verified", name: "Real sun shield", brand: "Example",
+                                   category: .sunscreen, subtype: "lotion", ingredients: ["Zinc Oxide"],
+                                   ingredientListStatus: .complete, isFictional: false,
+                                   sourceUrl: "https://example.com/label", verifiedOn: "2026-12-08",
+                                   provenance: .init(kind: "manually_verified"))
+        let fictional = DemoProduct(id: "fixture", name: "Fictional sun shield", brand: "Example",
+                                    category: .sunscreen, subtype: "lotion", ingredients: ["Zinc Oxide"])
+        let products = [cleanser, fictional, sunscreen, verified]
+        #expect(ProductCatalogSearch.filter(products, query: "").map(\.id)
+                == [verified.id, cleanser.id, fictional.id, sunscreen.id])
+        #expect(ProductCatalogSearch.filter(products, query: "niacinamide").map(\.id) == [cleanser.id])
+    }
+
+    @Test func catalogSharesInflightRequestsAndThrottlesRefreshes() async throws {
+        var calls = 0
+        var now = Date(timeIntervalSince1970: 10_000)
+        let product = cleanser
+        let store = ProductCatalogStore(minimumInterval: 60, cacheLifetime: 900, clock: { now }) {
+            calls += 1
+            try await Task.sleep(for: .milliseconds(30))
+            return [product]
+        }
+        async let a: Void = store.load()
+        async let b: Void = store.load()
+        _ = await (a, b)
+        #expect(calls == 1)
+        await store.load(force: true)
+        #expect(calls == 1)
+        now = now.addingTimeInterval(70)
+        await store.load()
+        #expect(calls == 1)
+        await store.load(force: true)
+        #expect(calls == 2)
+        #expect(store.products == [product])
+    }
+
     @Test func matchesCatalogNamesBrandsCategoriesSubtypesIngredientsAndSPF() {
         let products = [cleanser, sunscreen]
         for query in ["  SKIN CARE\n", "elan", "gentle gel", "cleanser", "Cleansers", "NIACINAMIDE"] {

@@ -6,7 +6,7 @@ struct RoutineProductPicker: View {
     @State private var query = ""
     let steps: [RoutineStepItem]
     let onSelect: (RoutineStepItem) -> Void
-    @StateObject private var liveCatalog = ProductCatalogStore()
+    @StateObject private var liveCatalog = ProductCatalogStore.shared
     private let catalog = Result { try DemoCatalog.load() }
 
     private func matches(_ product: RoutineProductSnapshot) -> Bool {
@@ -59,7 +59,7 @@ struct RoutineProductPicker: View {
                 if !ProductCatalogStore.usesBundledCatalogForTests { await liveCatalog.load() }
             }
             .refreshable {
-                if !ProductCatalogStore.usesBundledCatalogForTests { await liveCatalog.load() }
+                if !ProductCatalogStore.usesBundledCatalogForTests { await liveCatalog.load(force: true) }
             }
             .searchable(text: $query, prompt: "Product name or brand")
             .navigationTitle("Add a product")
