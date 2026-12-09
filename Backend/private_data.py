@@ -12,6 +12,9 @@ class PrivateDataError(Exception):
 ALLOWED_PRIVATE_KINDS = frozenset({'profile', 'routines', 'analyses', 'products', 'library', 'journal'})
 FORBIDDEN_IDENTITY_KEYS = frozenset({'uid', 'userid', 'user_id', 'owneruid', 'owner_uid'})
 MAX_PRIVATE_DATA_BYTES = 100_000
+# Analyses include the request, verified identities, findings and evidence. Keep
+# their bounded payload below the HTTP and Firestore document size ceilings.
+MAX_ANALYSIS_DATA_BYTES = 900_000
 
 
 def segment(value):
@@ -55,12 +58,12 @@ def validate_private_value(value, owner, depth=0):
             validate_private_value(child, owner, depth + 1)
 
 
-def validate_private_payload(payload, owner, invalid_message='Invalid private record data.'):
+def validate_private_payload(payload, owner, invalid_message='Invalid private record data.', *, max_bytes=MAX_PRIVATE_DATA_BYTES):
     data = validate_envelope(payload)
     try:
         encoded = json.dumps(data, allow_nan=False)
-        if len(encoded.encode('utf-8')) > MAX_PRIVATE_DATA_BYTES:
-            raise ValueError()
+        if len(encoded.encode('utf-8')) > max_bytes:
+            raise PrivateDataError(413, 'RECORD_TOO_LARGE', 'This account record exceeds the supported backup size.')
         validate_private_value(data, owner, 0)
     except PrivateDataError:
         raise
@@ -105,7 +108,8 @@ class PrivateDataStore:
             return {'deleted': True, 'id': record_id}
         if method != 'PUT':
             raise PrivateDataError(405, 'METHOD_NOT_ALLOWED', 'Use GET, PUT, or DELETE.')
-        data = validate_private_payload(payload, owner)
+        limit = MAX_ANALYSIS_DATA_BYTES if kind == 'analyses' else MAX_PRIVATE_DATA_BYTES
+        data = validate_private_payload(payload, owner, max_bytes=limit)
         # Server controls identity and metadata; client content stays in data.
         record = {'ownerUID': actor, 'data': data, 'updatedAt': datetime.now(timezone.utc).isoformat()}
         ref.set(record)

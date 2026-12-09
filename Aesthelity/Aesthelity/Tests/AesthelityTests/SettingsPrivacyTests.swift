@@ -236,6 +236,26 @@ struct SignOutDataTests {
         (body, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 
+    @Test func oversizedAnalysisBackupHasActionableErrorAndKeepsLocalCopy() async throws {
+        try await withDirectory { directory in
+            let routineID = UUID()
+            let saved = analysis(for: routineID)
+            let store = AnalysisStore(directory: directory)
+            try store.save(saved)
+            let api = try AccountDataAPI(baseURL: url, identity: identity, currentIdentity: { identity },
+                                         token: { "valid-token" }, transport: { request in
+                reply(request, Data(#"{"error":{"code":"RECORD_TOO_LARGE","message":"Too large"}}"#.utf8), status: 413)
+            })
+            do {
+                try await api.save(saved, kind: "analyses", id: routineID.uuidString)
+                Issue.record("Expected oversized backup to fail")
+            } catch {
+                #expect(error as? APIClientError == .recordTooLarge)
+            }
+            #expect(store.load(routineID: routineID)?.routineID == routineID)
+        }
+    }
+
     @Test func saveAllSavesTheProfileAndTheRoutinesToTheAccount() async throws {
         let profile = SkinProfile(skinType: .oily, concerns: [.acneProne], setupStatus: .completed)
         let routine = RoutineRecord(name: "Morning", period: .am)
