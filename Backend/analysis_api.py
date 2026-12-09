@@ -148,6 +148,15 @@ PRODUCT_FIELDS = (
 )
 
 
+def _safe_image_url(value: Any) -> str | None:
+    if not isinstance(value, str) or not value.strip() or len(value) > 2000:
+        return None
+    url = urlparse(value.strip())
+    if url.scheme != "https" or not url.hostname or url.username or url.password:
+        return None
+    return value.strip()
+
+
 def _camel_product(document_id: str, raw: dict[str, Any]) -> dict[str, Any]:
     if raw.get("id") != document_id:
         raise ValueError(f"Product {document_id!r} has a mismatched id field.")
@@ -157,7 +166,7 @@ def _camel_product(document_id: str, raw: dict[str, Any]) -> dict[str, Any]:
     provenance = raw.get("provenance")
     if not isinstance(provenance, dict):
         raise ValueError(f"Product {document_id!r} has invalid provenance.")
-    return {
+    product = {
         "id": document_id,
         "brand": raw["brand"],
         "category": raw["category"],
@@ -176,6 +185,11 @@ def _camel_product(document_id: str, raw: dict[str, Any]) -> dict[str, Any]:
         "spf": raw["spf"],
         "verifiedOn": raw["verified_on"],
     }
+    # Optional product photo. Only a plain https URL is passed through; anything else
+    # is dropped so the app falls back to its category icon.
+    if (image_url := _safe_image_url(raw.get("image_url"))) is not None:
+        product["imageUrl"] = image_url
+    return product
 
 
 def _barcode_key(value: Any) -> str | None:

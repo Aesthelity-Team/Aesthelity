@@ -49,6 +49,8 @@ public struct DemoProduct: Decodable, Identifiable, Equatable {
     public let verifiedOn: String
     public let provenance: Provenance
     public let spf: Int?
+    /// Optional https photo of the product; the UI falls back to its category icon.
+    public let imageUrl: String?
 
     public struct Provenance: Decodable, Equatable {
         public let kind: String
@@ -75,7 +77,8 @@ public struct DemoProduct: Decodable, Identifiable, Equatable {
         sourceRef: String = "",
         verifiedOn: String = "",
         provenance: Provenance = Provenance(),
-        spf: Int? = nil
+        spf: Int? = nil,
+        imageUrl: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -90,6 +93,7 @@ public struct DemoProduct: Decodable, Identifiable, Equatable {
         self.verifiedOn = verifiedOn
         self.provenance = provenance
         self.spf = spf
+        self.imageUrl = imageUrl
     }
 }
 

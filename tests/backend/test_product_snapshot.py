@@ -55,5 +55,17 @@ class SnapshotTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     load_snapshot_fixture(rows)
 
+    def test_image_url_passes_through_only_when_it_is_plain_https(self):
+        good = {**copy.deepcopy(ROW), "image_url": "https://images.example.com/p.jpg"}
+        _, products = load_snapshot_fixture([good])
+        self.assertEqual(products[ROW["id"]]["imageUrl"], "https://images.example.com/p.jpg")
+        for value in (None, "", "   ", "http://images.example.com/p.jpg", "javascript:alert(1)",
+                      "https://user:pw@images.example.com/p.jpg", "https://" + "a" * 2000 + ".com/p.jpg", 5):
+            with self.subTest(value=value):
+                _, products = load_snapshot_fixture([{**copy.deepcopy(ROW), "image_url": value}])
+                self.assertNotIn("imageUrl", products[ROW["id"]])
+        _, products = load_snapshot_fixture([ROW])
+        self.assertNotIn("imageUrl", products[ROW["id"]])
+
 if __name__ == "__main__":
     unittest.main()

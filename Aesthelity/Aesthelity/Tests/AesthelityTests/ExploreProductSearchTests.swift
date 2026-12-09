@@ -253,3 +253,36 @@ struct ExploreCatalogMigrationTests {
         #expect(view.selectedCatalogCategory == .sunscreen)
     }
 }
+
+// MARK: - Product photos
+
+@MainActor
+struct CatalogProductImageTests {
+    private func product(imageUrl: String?) -> DemoProduct {
+        DemoProduct(id: "p", name: "P", brand: "B", category: .cleanser, subtype: "gel",
+                    imageUrl: imageUrl)
+    }
+
+    @Test func onlyPlainHttpsPhotoLinksAreLoaded() {
+        #expect(CatalogProductThumbnail.photoURL(for: product(imageUrl: "https://img.example.com/p.jpg"))?.host == "img.example.com")
+        for bad in [nil, "", "  ", "http://img.example.com/p.jpg", "ftp://x/p.jpg", "not a url", "https://"] {
+            #expect(CatalogProductThumbnail.photoURL(for: product(imageUrl: bad)) == nil)
+        }
+    }
+
+    @Test func catalogJSONDecodesWithAndWithoutAnImageLink() throws {
+        func json(_ extra: String) -> Data {
+            Data("""
+            {"id":"p","name":"P","brand":"B","category":"cleanser","subtype":"gel",
+             "ingredients":["Water"],"ingredientListStatus":"complete","isFictional":false,
+             "sourceUrl":"https://example.com","sourceRef":"r","verifiedOn":"2026-12-09",
+             "provenance":{"kind":"manually_verified","verificationMethod":"m","note":""},
+             "spf":null\(extra)}
+            """.utf8)
+        }
+        let with = try JSONDecoder().decode(DemoProduct.self, from: json(#","imageUrl":"https://img.example.com/p.jpg""#))
+        let without = try JSONDecoder().decode(DemoProduct.self, from: json(""))
+        #expect(with.imageUrl == "https://img.example.com/p.jpg")
+        #expect(without.imageUrl == nil)
+    }
+}
