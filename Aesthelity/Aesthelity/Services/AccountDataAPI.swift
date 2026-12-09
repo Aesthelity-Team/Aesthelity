@@ -220,7 +220,10 @@ struct AccountDataAPI {
     nonisolated static func validate(_ response: AnalysisResponsePayload, for payload: AnalysisRequestPayload, catalogVersion: Int) throws {
         let expectedIDs = payload.products.map(\.productID)
         guard response.contractVersion == 1, response.contractVersion == payload.contractVersion,
-              response.activeCatalogVersion == catalogVersion, response.period == payload.period,
+              response.activeCatalogVersion >= 0,
+              (response.activeCatalogVersion == catalogVersion
+               || response.ingredientVerification?.activeCatalogVersion == response.activeCatalogVersion),
+              response.period == payload.period,
               response.productIDs.count == expectedIDs.count,
               Set(response.productIDs) == Set(expectedIDs),
               response.completeness == .known(.complete) || response.completeness == .known(.incomplete),
@@ -228,6 +231,9 @@ struct AccountDataAPI {
             throw APIClientError.invalidResponse
         }
 
+        if let verification = response.ingredientVerification {
+            _ = try verification.validatedRows(for: payload, catalogVersion: response.activeCatalogVersion)
+        }
         let usesAIContract = response.ruleVersion == "ai-analysis-v1"
         if usesAIContract, response.productIDs != expectedIDs {
             throw APIClientError.invalidResponse

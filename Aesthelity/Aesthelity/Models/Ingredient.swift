@@ -117,6 +117,10 @@ struct NormalizedIngredient: Equatable {
     var correction: Correction? = nil
     var analysisKnowledge: String? = nil
     var exclusionReason: String? = nil
+    var resolutionMethod: String? = nil
+    var resolverVersion: String? = nil
+    var resolutionCatalogVersion: String? = nil
+    var reviewRequired: Bool = false
     var isExcluded: Bool { exclusionReason != nil }
 
     /// Only set for confident matches; uncertain and ambiguous results must not be analyzed as a known ingredient.
@@ -144,13 +148,14 @@ struct NormalizedIngredient: Equatable {
         }
     }
 
-    var needsReview: Bool { !isExcluded && ingredientID == nil }
+    var needsReview: Bool { reviewRequired || (!isExcluded && ingredientID == nil) }
 }
 
 extension NormalizedIngredient: Codable {
     private enum CodingKeys: String, CodingKey {
         case originalText, mapping, ingredientID, suggestedID, candidateIDs, warning, status
         case canonicalName, tier, source, correction, analysisKnowledge, exclusionReason
+        case resolutionMethod, resolverVersion, resolutionCatalogVersion, reviewRequired
     }
 
     func encode(to encoder: Encoder) throws {
@@ -174,6 +179,10 @@ extension NormalizedIngredient: Codable {
         try container.encodeIfPresent(correction, forKey: .correction)
         try container.encodeIfPresent(analysisKnowledge, forKey: .analysisKnowledge)
         try container.encodeIfPresent(exclusionReason, forKey: .exclusionReason)
+        try container.encodeIfPresent(resolutionMethod, forKey: .resolutionMethod)
+        try container.encodeIfPresent(resolverVersion, forKey: .resolverVersion)
+        try container.encodeIfPresent(resolutionCatalogVersion, forKey: .resolutionCatalogVersion)
+        if reviewRequired { try container.encode(true, forKey: .reviewRequired) }
     }
 
     init(from decoder: Decoder) throws {
@@ -219,6 +228,10 @@ extension NormalizedIngredient: Codable {
         correction = try container.decodeIfPresent(Correction.self, forKey: .correction)
         analysisKnowledge = try container.decodeIfPresent(String.self, forKey: .analysisKnowledge)
         exclusionReason = try container.decodeIfPresent(String.self, forKey: .exclusionReason)
+        resolutionMethod = try container.decodeIfPresent(String.self, forKey: .resolutionMethod)
+        resolverVersion = try container.decodeIfPresent(String.self, forKey: .resolverVersion)
+        resolutionCatalogVersion = try container.decodeIfPresent(String.self, forKey: .resolutionCatalogVersion)
+        reviewRequired = try container.decodeIfPresent(Bool.self, forKey: .reviewRequired) ?? false
         if exclusionReason != nil && mapping != .unmatched {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
                 debugDescription: "Excluded text cannot carry an ingredient identity."))

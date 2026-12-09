@@ -140,6 +140,10 @@ def _product_entry(row: Mapping[str, Any], master_id: str | None) -> dict[str, A
         "source": row.get("source"),
         "correction": row.get("correction"),
         "analysisKnowledge": row.get("analysisKnowledge"),
+        "resolutionMethod": row.get("resolutionMethod") or row.get("matchedOn"),
+        "resolverVersion": row.get("resolverVersion"),
+        "resolutionCatalogVersion": row.get("resolutionCatalogVersion"),
+        "reviewRequired": row.get("reviewRequired") is True,
     }
 
 
@@ -259,6 +263,9 @@ class FakeFirestore:
         self.commits = 0
         self.fail_next_commit = False
 
+    def get_all(self, refs, *, timeout=None, retry=None):
+        return [ref.get() for ref in refs]
+
     def collection(self, name: str) -> "FakeCollection":
         return FakeCollection(self, name)
 
@@ -323,7 +330,7 @@ class FakeBatch:
     def set(self, ref: FakeDocumentRef, data: Mapping[str, Any], merge: bool = False) -> None:
         self.ops.append((ref, dict(data), merge))
 
-    def commit(self) -> None:
+    def commit(self, *, timeout=None, retry=None) -> None:
         if self.db.fail_next_commit:
             self.db.fail_next_commit = False
             raise IngredientPersistenceError("firestore_unavailable")
@@ -345,7 +352,7 @@ class FakeTransaction:
     def set(self, ref: FakeDocumentRef, data: Mapping[str, Any], merge: bool = False) -> None:
         self.ops.append((ref, dict(data), merge))
 
-    def commit(self) -> None:
+    def commit(self, *, timeout=None, retry=None) -> None:
         if self.db.fail_next_commit:
             self.db.fail_next_commit = False
             raise IngredientPersistenceError("firestore_unavailable")

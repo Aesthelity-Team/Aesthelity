@@ -90,11 +90,12 @@ struct AnalysisResponsePayload: Codable {
     let limitations: [String]
     let displayLabel: String?
     var coverage: AnalysisCoveragePayload? = nil
+    var ingredientVerification: IngredientVerificationPayload? = nil
     let summary: String?
 
     fileprivate enum CodingKeys: String, CodingKey {
         case contractVersion, ruleVersion, period, activeCatalogVersion, outcome
-        case completeness, productIDs, findings, limitations, displayLabel, coverage, summary
+        case completeness, productIDs, findings, limitations, displayLabel, coverage, summary, ingredientVerification
     }
 
     var hasCompleteCoverage: Bool {
@@ -154,6 +155,7 @@ extension AnalysisResponsePayload {
         findings = try values.decode([AnalysisFindingPayload].self, forKey: .findings)
         limitations = try values.decode([String].self, forKey: .limitations)
         coverage = try values.decodeIfPresent(AnalysisCoveragePayload.self, forKey: .coverage)
+        ingredientVerification = try values.decodeIfPresent(IngredientVerificationPayload.self, forKey: .ingredientVerification)
         if outcome == .known(.unknown), values.contains(.displayLabel), try values.decodeNil(forKey: .displayLabel) {
             throw DecodingError.dataCorruptedError(
                 forKey: .displayLabel, in: values, debugDescription: "Unknown results must omit displayLabel."
@@ -502,7 +504,7 @@ struct BackendAnalysisAPI {
 
         let result = try decoder.decode(AnalysisResponsePayload.self, from: analysisData)
         guard result.contractVersion == 1,
-              result.activeCatalogVersion == aliasCatalog.version else {
+              result.activeCatalogVersion == aliasCatalog.version || result.ingredientVerification != nil else {
             throw BackendAnalysisAPIError.catalogVersionMismatch(
                 expected: aliasCatalog.version,
                 received: result.activeCatalogVersion

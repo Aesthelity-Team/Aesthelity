@@ -611,6 +611,29 @@ class FirestoreStore:
     def get_many(self, keys: list[str]) -> dict[str, dict[str, Any]]:
         return batch_get(self.db, COLLECTION, keys)
 
+    def get_identities(self, keys: list[str]) -> dict[str, dict[str, Any]]:
+        """One bounded cache read for verification; never retry per document."""
+        if not keys:
+            return {}
+        try:
+            refs = [self.db.collection(COLLECTION).document(key) for key in keys]
+            return {snapshot.id: snapshot.to_dict() for snapshot in self.db.get_all(refs, timeout=2, retry=None)
+                    if snapshot.exists}
+        except Exception:
+            return {}
+
+    def put_identities(self, docs: dict[str, dict[str, Any]]) -> None:
+        """One bounded batch write of validated identity metadata, not aliases."""
+        if not docs:
+            return
+        try:
+            batch = self.db.batch()
+            for key, doc in docs.items():
+                batch.set(self.db.collection(COLLECTION).document(key), doc)
+            batch.commit(timeout=2, retry=None)
+        except Exception:
+            return
+
     def put(self, key: str, doc: dict[str, Any]) -> None:
         try:
             self.db.collection(COLLECTION).document(key).set(doc)  # replaces any older note

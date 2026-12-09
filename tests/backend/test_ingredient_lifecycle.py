@@ -94,6 +94,69 @@ class IngredientLifecycleTests(unittest.TestCase):
             APPROVED, reference_index(), APPROVED["version"], None)
         self.assertEqual(wrong["products"][0]["ingredients"][1]["status"], "unknown")
 
+    def test_ai_correction_survives_review_save_reopen_and_confirmed_snapshot_revalidation(self):
+        from Backend.agent.ai_normalization import ProviderError
+        texts = ["Water", "niacinamdie", "Questions or comments?", "niacinamdie"]
+        db = FakeFirestore()
+        proposal = {"ingredients": [ai_row(0, "identified", "Niacinamide")]}
+        review_provider, save_provider = FakeProvider(proposal), FakeProvider(error=AssertionError("cache should satisfy Save"))
+        payload = {"contractVersion": 1, "ingredients": texts, "productID": "ai-correction", "format": "analysis-input"}
+        with patch('Backend.ingredient_catalog.firestore_alias_lookup', return_value=[]):
+            review = ai_tests.EndpointTests().post(payload, provider=review_provider, db=db)
+            self.assertEqual(review["body"]["coverage"], "complete")
+            self.assertFalse(any(collection in {"ingredients", "productIngredients"} for collection, _ in db.docs))
+            saved = ai_tests.EndpointTests().post({**payload, "persist": True}, provider=save_provider, db=db)
+        self.assertEqual(review_provider.calls, [["niacinamdie"]])
+        self.assertEqual(save_provider.calls, [])
+        stored = db.docs[("productIngredients", "ai-correction")]
+        self.assertEqual(stored["ingredients"][1]["ingredientID"], "niacinamide")
+        self.assertEqual(stored["ingredients"][1]["resolutionMethod"], "ai-supported-correction")
+        self.assertEqual(stored["ingredients"][1]["correction"]["originalText"], "niacinamdie")
+        self.assertTrue(stored["ingredients"][1]["resolutionCatalogVersion"])
+        incoming = [{"original_text": row["originalText"], "mapping": row["mapping"],
+                     "ingredient_id": row["ingredientID"], "suggested_id": row["suggestedID"],
+                     "candidate_ids": [], "formulation": None} for row in stored["ingredients"]]
+        provider = FakeProvider(error=ProviderError("provider_unavailable"))
+        normalized, _ = _normalization_for_products(
+            [{"productID": "saved-step", "catalogVersion": 0, "listStatus": "partial", "ingredients": incoming}],
+            APPROVED, reference_index(), APPROVED["version"], None, ai_resolver=provider)
+        self.assertEqual(provider.calls, [])
+        self.assertEqual([r["status"] for r in normalized["products"][0]["ingredients"]], ["matched", "matched", "excluded", "matched"])
+        self.assertEqual(normalized["ingredientVerification"]["products"][0]["productID"], "saved-step")
+        feedback = normalized["ingredientVerification"]["products"][0]["ingredients"]
+        self.assertEqual([r["originalText"] for r in feedback], texts)
+        self.assertEqual([r["index"] for r in feedback], [0, 1, 2, 3])
+        self.assertEqual(feedback[1]["ingredientID"], "niacinamide")
+        # A forged, unrelated confirmed identity must not use the accepted text as an excuse.
+        incoming[1]["ingredient_id"] = "retinol"
+        conflict, _ = _normalization_for_products(
+            [{"productID": "saved-step", "catalogVersion": 0, "listStatus": "partial", "ingredients": incoming}],
+            APPROVED, reference_index(), APPROVED["version"], None, ai_resolver=provider)
+        self.assertEqual(conflict["products"][0]["ingredients"][1]["reason"], "unconfirmed-ingredient-id")
+
+    def test_save_revalidates_reviewed_identity_even_when_cache_and_provider_are_unavailable(self):
+        from Backend.agent.ai_normalization import ProviderError
+        texts = ["Water", "niacinamdie"]
+        provider = FakeProvider(error=ProviderError("provider_unavailable"))
+        payload = {"contractVersion": 1, "ingredients": texts, "productID": "reviewed-save", "persist": True,
+                   "reviewedIngredients": [{"originalText": text, "mapping": "confirmed", "ingredientID": identity}
+                                           for text, identity in zip(texts, ["water", "niacinamide"])]}
+        with patch('Backend.ingredient_catalog.firestore_alias_lookup', return_value=[]):
+            result = ai_tests.EndpointTests().post(payload, provider=provider, db=FakeFirestore())
+        self.assertEqual(result["status"], 200)
+        self.assertEqual(result["body"]["coverage"], "complete")
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(result["body"]["ingredients"][1]["ingredientID"], "niacinamide")
+        payload["reviewedIngredients"][1]["ingredientID"] = "retinol"
+        bad = ai_tests.EndpointTests().post(payload, provider=provider, db=FakeFirestore())
+        self.assertIsNone(bad["body"]["ingredients"][1]["ingredientID"])
+        self.assertTrue(bad["body"]["ingredients"][1]["reviewRequired"])
+        payload["reviewedIngredients"][1]["index"] = 99
+        self.assertEqual(ai_tests.EndpointTests().post(payload, provider=provider, db=FakeFirestore())["status"], 400)
+        payload["reviewedIngredients"][1].pop("index")
+        payload["reviewedIngredients"][1]["originalText"] = "changed text"
+        self.assertEqual(ai_tests.EndpointTests().post(payload, provider=provider, db=FakeFirestore())["status"], 400)
+
     def test_loaded_corrections_and_packaging_need_no_fallback_reads(self):
         from Backend.ingredient_catalog import resolve_ingredient_texts
         with patch('Backend.ingredient_catalog.firestore_alias_lookup', side_effect=AssertionError("unexpected DB read")) as lookup:
@@ -121,7 +184,8 @@ class IngredientLifecycleTests(unittest.TestCase):
     def test_exclusions_do_not_hide_unknowns_or_make_empty_products_complete(self):
         packaging = ["Questions or comments?", "Made in USA.", "Distributed by Example Inc.",
                      "Keep upright while pumping.", "123456789012", "Lot no: A123", "Formula code: X9",
-                     "Example is a registered trademark."]
+                     "Example is a registered trademark.", "Manufactured by Example Inc.",
+                     "For questions call 555-0100.", "www.example.com", "LOT#A123"]
         with patch('Backend.ingredient_catalog.firestore_alias_lookup', return_value=[]):
             result = self.request(packaging, FakeFirestore())
             mixed = self.request(["water", "Unknown Botanical 9", *packaging], FakeFirestore())

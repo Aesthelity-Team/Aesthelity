@@ -778,3 +778,45 @@ class BackupResolutionTests(unittest.TestCase):
         self.assertEqual([r["originalText"] for r in rows], texts)
         self.assertEqual((status, run), ("fallback_budget_exceeded", "degraded"))
         self.assertEqual(rows[-1]["reason"], "fallback-budget-exceeded")
+
+
+class CacheAndReadBudgetTests(unittest.TestCase):
+    def test_deduplicated_catalog_misses_have_one_bounded_lookup(self):
+        with patch("Backend.ingredient_catalog.firestore_alias_lookup", return_value=[]) as lookup:
+            provider = FakeProvider({"ingredients": [ai_row(0, "unknown")]})
+            rows, _, _, _ = match_ingredients(["Unknown Botanical 9"] * 4, APPROVED, reference_index(),
+                                              provider=provider, db=object())
+        self.assertEqual(lookup.call_count, 1)
+        self.assertEqual(provider.calls, [["Unknown Botanical 9"]])
+        self.assertEqual([r["index"] for r in rows], [0, 1, 2, 3])
+
+    def test_memory_cache_frees_batch_slots_and_reference_versions_invalidate(self):
+        from Backend.agent.research import InMemoryStore
+        # One fixture identity with many supported two-character variants.
+        catalog = {"version": 1, "ingredients": [{"id": "niacinamide", "name": "Niacinamide"}], "ambiguousTerms": []}
+        class Provider:
+            model = "fake"
+            def __init__(self): self.calls = []
+            def resolve_batch(self, items):
+                self.calls.append(items)
+                return {"ingredients": [ai_row(i, "identified", "Niacinamide") for i, _ in enumerate(items)]}
+        from itertools import combinations
+        name = "niacinamide"
+        texts = []
+        for a, b in list(combinations(range(len(name)), 2))[:30]:
+            chars = list(name)
+            chars[a], chars[b] = "x", "z"
+            texts.append("".join(chars))
+        cache, provider = InMemoryStore(), Provider()
+        rows = resolve_ingredient_texts(texts, catalog, None)
+        first, _, _, _ = resolve_rows_with_fallback(rows, catalog, None, provider=provider, cache=cache)
+        second, status, _, _ = resolve_rows_with_fallback(rows, catalog, None, provider=provider, cache=cache)
+        self.assertEqual([len(batch) for batch in provider.calls], [24, 6])
+        self.assertEqual(status, "ok")
+        self.assertTrue(all(row["mapping"] == "confirmed" for row in second))
+        third, _, _, _ = resolve_rows_with_fallback(rows, catalog, None, provider=provider, cache=cache)
+        self.assertEqual(len(provider.calls), 2)
+        ref = reference_index()
+        ref.version = "changed-reference"
+        resolve_rows_with_fallback(rows[:1], catalog, ref, provider=provider, cache=cache)
+        self.assertEqual(len(provider.calls), 3)

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import hashlib
-import copy
 import os
 import re
 import time
@@ -200,7 +199,7 @@ def catalog_issue_status_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[st
             out["status"] = "identified"
             out["normalizedName"] = out.get("canonicalName")
             out["bestGuess"] = None
-            out["explanation"] = out.get("reason") or "approved-catalog match"
+            out["explanation"] = out.get("reason") or f"{out.get('tier') or 'loaded'}-catalog match"
         elif mapping == "uncertain":
             out["status"] = "tentative"
             out["normalizedName"] = None
@@ -276,7 +275,7 @@ def _apply_catalog_hit(
     out["index"] = index
     out["originalText"] = original_text
     out["matchedOn"] = matched_on
-    out["source"] = "ai"
+    out["source"] = resolved.get("source") or "ai"
     out["explanation"] = explanation
     out["bestGuess"] = None
     if resolved.get("mapping") == "confirmed":
@@ -807,6 +806,14 @@ class OpenRouterNormalizationProvider:
         raise last_error or ProviderError("provider_unavailable")
 
 
+def catalog_rows_for_texts(texts, approved_catalog, reference, *, db=None):
+    """One deterministic lookup per distinct original, then restore every row."""
+    unique = list(dict.fromkeys(texts))
+    resolved = dict(zip(unique, resolve_ingredient_texts(unique, approved_catalog, reference, db=db)))
+    return catalog_issue_status_rows([{**resolved[text], "index": index, "originalText": text}
+                                     for index, text in enumerate(texts)])
+
+
 def match_ingredients(
     texts: Sequence[str],
     approved_catalog: Mapping[str, Any],
@@ -817,7 +824,7 @@ def match_ingredients(
     cache: Any = None,
 ) -> tuple[list[dict[str, Any]], str, str | None, str]:
     """Catalog first, then one bounded unresolved-only AI batch; keep verified rows."""
-    rows = catalog_issue_status_rows(resolve_ingredient_texts(list(texts), approved_catalog, reference, db=db))
+    rows = catalog_rows_for_texts(list(texts), approved_catalog, reference, db=db)
     return resolve_rows_with_fallback(rows, approved_catalog, reference, provider=provider, cache=cache)
 
 
@@ -833,8 +840,19 @@ def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, c
     out = [dict(row) for row in rows]
     model = getattr(provider, "last_model", None) or getattr(provider, "model", None)
     material = {"approved": approved_catalog, "reference": getattr(reference, "version", None),
+                "referenceFingerprint": getattr(reference, "identity_fingerprint", None),
                 "policy": CORRECTION_POLICY_VERSION, "prompt": PROMPT_VERSION}
     version = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
+    for row in out:
+        row.setdefault("resolverVersion", CORRECTION_POLICY_VERSION)
+        row.setdefault("resolutionCatalogVersion", version)
+        row.setdefault("resolutionMethod", row.get("matchedOn") or "unresolved")
+    memory = {}
+    if cache is not None:
+        memory = getattr(cache, "_validated_identity_memory", None)
+        if memory is None:
+            memory = {}
+            setattr(cache, "_validated_identity_memory", memory)
     groups = {}
     for index, row in enumerate(out):
         if (row.get("mapping") not in {"unmatched", "uncertain"} or row.get("excluded") or
@@ -842,14 +860,7 @@ def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, c
             continue
         key = " ".join(row["originalText"].casefold().split())
         groups.setdefault(key, []).append(index)
-    selected = list(groups)[:MAX_AI_FALLBACK_ROWS]
-    keys = {key: "identity-" + hashlib.sha256((version + key).encode()).hexdigest() for key in selected}
-    cached = {}
-    if cache is not None and selected:
-        try:
-            cached = cache.get_many(list(keys.values()))
-        except Exception:
-            pass
+    keys = {key: "identity-" + hashlib.sha256((version + key).encode()).hexdigest() for key in groups}
     pending, items = [], []
     def apply(key, hit, *, cached_hit=False):
         for index in groups[key]:
@@ -862,20 +873,39 @@ def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, c
             if cached_hit:
                 row["resolutionCacheHit"] = True
             out[index] = catalog_issue_status_rows([row])[0]
+    # Already validated in-process results free batch slots without DB reads.
+    remaining = []
+    for key in groups:
+        doc = memory.get(keys[key])
+        text = rows[groups[key][0]]["originalText"]
+        hit = verified_proposal(text, doc.get("canonicalName"), approved_catalog, reference) if doc else None
+        if hit is not None and hit.get("mapping") == "confirmed":
+            apply(key, hit, cached_hit=True)
+        else:
+            remaining.append(key)
+    selected = remaining[:MAX_AI_FALLBACK_ROWS]
+    cached = {}
+    if cache is not None and selected:
+        try:
+            reader = getattr(cache, "get_identities", None) or cache.get_many
+            cached = reader([keys[key] for key in selected])
+        except Exception:
+            pass
     for key in selected:
         doc = cached.get(keys[key])
         first = groups[key][0]
         text = rows[first]["originalText"]
-        hit = verified_proposal(text, doc.get("canonicalName"), approved_catalog, reference) if isinstance(doc, Mapping) and doc.get("version") == version else None
+        hit = verified_proposal(text, doc.get("canonicalName"), approved_catalog, reference) if isinstance(doc, Mapping) and doc.get("version") == version and doc.get("scope") == "intrinsic-text-only" else None
         if hit is not None and hit.get("mapping") == "confirmed":
             apply(key, hit, cached_hit=True)
+            memory[keys[key]] = dict(doc)
             continue
         pending.append(key)
         owners = [occurrences[index] if occurrences is not None else {"productID": "review", "rowIndex": rows[index]["index"]}
                   for index in groups[key]]
         items.append({"index": len(items), "text": text, "occurrences": owners})
     if not items:
-        status = "fallback_budget_exceeded" if len(groups) > MAX_AI_FALLBACK_ROWS else "ok"
+        status = "fallback_budget_exceeded" if len(remaining) > MAX_AI_FALLBACK_ROWS else "ok"
         return out, status, model, ("ok" if status == "ok" else "degraded")
     try:
         if provider is None:
@@ -883,15 +913,33 @@ def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, c
         raw = provider.resolve_batch(items) if callable(getattr(provider, "resolve_batch", None)) else provider.resolve([item["text"] for item in items])
         suggestions = validate_matching_output(raw if not isinstance(raw, list) else {"ingredients": raw}, len(items))
         grounded = ground_ai_suggestions([item["text"] for item in items], suggestions, approved_catalog, reference, db=None)
+        writes = {}
         for key, hit in zip(pending, grounded):
             apply(key, hit)
             if hit.get("mapping") == "confirmed" and cache is not None:
                 try:
-                    cache.put(keys[key], {"version": version, "scope": "intrinsic-text-only", "canonicalName": hit["canonicalName"],
-                                          "ingredientID": hit["ingredientID"], "policy": CORRECTION_POLICY_VERSION})
+                    doc = {"version": version, "scope": "intrinsic-text-only", "canonicalName": hit["canonicalName"],
+                           "originalText": rows[groups[key][0]]["originalText"], "ingredientID": hit["ingredientID"],
+                           "resolutionMethod": hit.get("resolutionMethod"), "policy": CORRECTION_POLICY_VERSION,
+                           "catalogVersion": approved_catalog.get("version"), "referenceCatalogVersion": getattr(reference, "version", None),
+                           "promptVersion": PROMPT_VERSION}
+                    memory[keys[key]] = doc
+                    if len(memory) > 1024:
+                        memory.pop(next(iter(memory)), None)
+                    writes[keys[key]] = doc
                 except Exception:
                     pass
-        status = "fallback_budget_exceeded" if len(groups) > MAX_AI_FALLBACK_ROWS else "ok"
+        if writes:
+            try:
+                writer = getattr(cache, "put_identities", None)
+                if callable(writer):
+                    writer(writes)
+                else:
+                    for key, doc in writes.items():
+                        cache.put(key, doc)
+            except Exception:
+                pass
+        status = "fallback_budget_exceeded" if len(remaining) > MAX_AI_FALLBACK_ROWS else "ok"
     except Exception as error:
         status = str(error) if isinstance(error, ProviderError) else "provider_unavailable"
         for key in pending:
@@ -901,7 +949,7 @@ def resolve_rows_with_fallback(rows, approved_catalog, reference, *, provider, c
         for index in groups[key]:
             out[index]["fallbackAttempted"] = True
             out[index]["fallbackStatus"] = status
-    for key in list(groups)[MAX_AI_FALLBACK_ROWS:]:
+    for key in remaining[MAX_AI_FALLBACK_ROWS:]:
         for index in groups[key]:
             out[index].update(reason="fallback-budget-exceeded", explanation="Verification batch limit reached; retry unresolved rows.")
     run_status = "ok" if status == "ok" else ("degraded" if any(row.get("mapping") == "confirmed" for row in out) else "failed")

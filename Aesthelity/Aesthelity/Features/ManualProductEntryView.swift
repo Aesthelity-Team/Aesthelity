@@ -228,7 +228,7 @@ struct ManualProductEntryView: View {
                     ingredients: ingredients
                 )
                 coverage = response.coverage ?? "unknown"
-                if response.status == "failed" {
+                if response.status == "failed" || response.status == "degraded" {
                     matchingNote = "Matching did not complete (\(response.failureCode ?? response.providerStatus ?? "ai-unavailable")). Your list is still shown."
                 }
             } catch {
@@ -278,7 +278,8 @@ struct ManualProductEntryView: View {
                         sourceType: "manual",
                         ai: true,
                         format: "analysis-input",
-                        listStatus: product.listAttestedComplete ? "complete" : "partial"
+                        listStatus: product.listAttestedComplete ? "complete" : "partial",
+                        reviewedIngredients: product.ingredients
                     )
                 }
             } else {

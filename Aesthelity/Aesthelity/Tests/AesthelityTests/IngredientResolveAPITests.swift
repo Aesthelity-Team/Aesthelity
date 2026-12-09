@@ -444,3 +444,114 @@ struct IngredientIdentityLifecycleTests {
         #expect(throws: BackendAnalysisAPIError.self) { try response.validatedIngredients(for: ["different text"]) }
     }
 }
+
+struct IngredientFallbackHandoffTests {
+    private func fixture() throws -> (RoutineStepItem, AnalysisRequestPayload, AnalysisResponsePayload, IngredientNormalizer) {
+        let product = DemoProduct(id: "label-fixture", name: "Label", brand: "Fixture", category: .serum,
+            subtype: "test", ingredients: ["Water", "niacinamdie", "Questions or comments?"], ingredientListStatus: .partial)
+        let step = RoutineProductSnapshot(product).step
+        let catalog = IngredientAliasCatalog(version: 1, ingredients: [
+            CanonicalIngredient(id: "water", name: "Water", aliases: [], classes: [])], ambiguousTerms: [])
+        let normalizer = IngredientNormalizer(catalog: catalog)
+        let request = PersonalAnalysisInput.make(steps: [step], period: .am, normalizer: normalizer)
+        let json = """
+        {"contractVersion":1,"ruleVersion":"ai-analysis-v1","period":"am","activeCatalogVersion":1,
+         "outcome":"unknown","completeness":"incomplete","productIDs":["\(step.id.uuidString)"],"limitations":[],
+         "findings":[{"ruleID":"coverage.unresolved-input","ruleStatus":"system-coverage","outcome":"unknown",
+           "categoryID":"coverage-gap","productIDs":["\(step.id.uuidString)"],"ingredientIDs":[],
+           "explanation":"The full label is not attested.","reason":"partial-list","limitations":[]}],
+         "ingredientVerification":{"contractVersion":1,"activeCatalogVersion":1,"resolverVersion":"catalog-text-support-v2",
+          "providerStatus":"ok","products":[{"productID":"\(step.id.uuidString)","listStatus":"partial","coverage":"complete","status":"ok",
+           "ingredients":[
+            {"index":0,"originalText":"Water","mapping":"confirmed","ingredientID":"water","canonicalName":"Water"},
+            {"index":1,"originalText":"niacinamdie","mapping":"confirmed","ingredientID":"niacinamide","canonicalName":"Niacinamide",
+             "resolutionMethod":"ai-supported-correction","resolverVersion":"catalog-text-support-v2","resolutionCatalogVersion":"fixture-v1",
+             "correction":{"originalText":"niacinamdie","canonicalName":"Niacinamide","policy":"catalog-text-support-v2"}},
+            {"index":2,"originalText":"Questions or comments?","mapping":"unmatched","excluded":true,"exclusionReason":"contact-text"}]}]}}
+        """
+        return (step, request, try JSONDecoder().decode(AnalysisResponsePayload.self, from: Data(json.utf8)), normalizer)
+    }
+
+    @Test func verifiedFeedbackRefreshesAndReopensCatalogSnapshotsWithoutLocalDowngrade() throws {
+        let (step, request, response, normalizer) = try fixture()
+        try AccountDataAPI.validate(response, for: request, catalogVersion: 1)
+        #expect(response.ingredientVerification != nil)
+        let refreshed = try PersonalAnalysisInput.refreshingVerifiedSteps([step], request: request, response: response)
+        let reopened = try JSONDecoder().decode([RoutineStepItem].self, from: JSONEncoder().encode(refreshed))
+        let next = PersonalAnalysisInput.make(steps: reopened, period: .am, normalizer: normalizer)
+        #expect(next.products[0].ingredients[1].ingredientID == "niacinamide")
+        #expect(next.products[0].ingredients[1].originalText == "niacinamdie")
+        #expect(next.products[0].ingredients[1].resolutionMethod == "ai-supported-correction")
+        #expect(next.products[0].ingredients[1].resolverVersion == "catalog-text-support-v2")
+        #expect(next.products[0].ingredients[2].isExcluded)
+        #expect(next.products[0].listStatus == .partial)
+        #expect(reopened[0].id == step.id && reopened[0].product?.reference == step.product?.reference)
+        let saved = try JSONDecoder().decode(AnalysisResponsePayload.self, from: JSONEncoder().encode(response))
+        #expect(saved.ingredientVerification?.products[0].ingredients[1].ingredientID == "niacinamide")
+    }
+
+    @Test func malformedFeedbackCannotRefreshSnapshotOrChangeListAttestation() throws {
+        let (step, request, response, _) = try fixture()
+        let data = try JSONEncoder().encode(response)
+        let json = try #require(String(data: data, encoding: .utf8))
+        for invalid in [json.replacingOccurrences(of: "niacinamdie", with: "different text"),
+                        json.replacingOccurrences(of: "\"index\":1", with: "\"index\":0"),
+                        json.replacingOccurrences(of: "\"coverage\":\"complete\"", with: "\"coverage\":\"unknown\""),
+                        json.replacingOccurrences(of: "\"listStatus\":\"partial\"", with: "\"listStatus\":\"complete\""),
+                        json.replacingOccurrences(of: "\"ingredientID\":\"niacinamide\"", with: "\"ingredientID\":\"Bad ID\"")] {
+            let bad = try JSONDecoder().decode(AnalysisResponsePayload.self, from: Data(invalid.utf8))
+            do {
+                try AccountDataAPI.validate(bad, for: request, catalogVersion: 1)
+                _ = try PersonalAnalysisInput.refreshingVerifiedSteps([step], request: request, response: bad)
+                Issue.record("Malformed feedback was accepted")
+            } catch { }
+        }
+    }
+
+    @Test func newerServerCatalogRequiresCoherentVerifiedFeedback() throws {
+        let (_, request, response, _) = try fixture()
+        // An older phone can accept identities independently verified by a newer server.
+        try AccountDataAPI.validate(response, for: request, catalogVersion: 0)
+        var legacy = response
+        legacy.ingredientVerification = nil
+        #expect(throws: APIClientError.self) { try AccountDataAPI.validate(legacy, for: request, catalogVersion: 0) }
+        var inconsistent = response
+        let data = try JSONEncoder().encode(try #require(response.ingredientVerification))
+        let text = try #require(String(data: data, encoding: .utf8))
+        inconsistent.ingredientVerification = try JSONDecoder().decode(IngredientVerificationPayload.self,
+            from: Data(text.replacingOccurrences(of: "\"activeCatalogVersion\":1", with: "\"activeCatalogVersion\":999").utf8))
+        #expect(throws: APIClientError.self) { try AccountDataAPI.validate(inconsistent, for: request, catalogVersion: 1) }
+    }
+
+    @Test @MainActor func degradedSaveKeepsVerifiedIdentitiesAndPersistsRetryableRows() async throws {
+        let texts = ["Water", "damaged botanical"]
+        let product = ManualProduct(name: "Partial", rawIngredientList: texts.joined(separator: ", "),
+                                    ingredients: texts.map { .init(originalText: $0, status: .unmatched, warning: nil) })
+        let json = """
+        {"contractVersion":1,"status":"degraded","failureCode":"provider_rate_limited","providerStatus":"provider_rate_limited",
+         "coverage":"partial","persisted":{"productPath":"productIngredients/\(product.id.uuidString)"},"ingredients":[
+          {"index":0,"originalText":"Water","mapping":"confirmed","ingredientID":"water","canonicalName":"Water"},
+          {"index":1,"originalText":"damaged botanical","mapping":"unmatched","reason":"ai-unavailable"}]}
+        """
+        let response = try JSONDecoder().decode(IngredientResolveResponse.self, from: Data(json.utf8))
+        var stored: ManualProduct?
+        let outcome = await ManualProductSaving.save(product, coverage: "unknown", persist: { response }, writeLocal: {
+            stored = try JSONDecoder().decode(ManualProduct.self, from: JSONEncoder().encode($0))
+        })
+        #expect(outcome.error == nil && outcome.coverage == "partial")
+        #expect(stored?.ingredients[0].ingredientID == "water")
+        #expect(stored?.ingredients[1].needsReview == true)
+        #expect(stored?.listAttestedComplete == false)
+        #expect(outcome.note?.contains("could not be verified") == true)
+    }
+
+    @Test func explicitReviewHoldSurvivesSerializationAndAnalysisInput() throws {
+        var ingredient = NormalizedIngredient(originalText: "Vitamin C", status: .unmatched, warning: nil)
+        ingredient.reviewRequired = true
+        let reopened = try JSONDecoder().decode(NormalizedIngredient.self, from: JSONEncoder().encode(ingredient))
+        let product = ManualProduct(name: "Hold", rawIngredientList: "Vitamin C", ingredients: [reopened])
+        let input = ManualProductAnalysisInput(product: product, listStatus: .partial, catalogVersion: 1)
+        #expect(reopened.needsReview)
+        #expect(input.ingredients[0].reviewRequired == true)
+    }
+}

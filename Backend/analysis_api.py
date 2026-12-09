@@ -35,6 +35,8 @@ from analysis_engine.ai_analysis import (  # noqa: E402
 from analysis_engine.evaluate import _validate_routine  # noqa: E402
 from analysis_engine.product_input import (  # noqa: E402
     _catalog_members,
+    _parse_ingredient_row,
+    ProductInputError,
     load_alias_catalog,
 )
 from Backend.agent.explanations import (
@@ -87,9 +89,12 @@ from Backend.agent.ai_normalization import (  # noqa: E402
     PROMPT_VERSION as AI_PROMPT_VERSION,
     OpenRouterNormalizationProvider,
     catalog_issue_status_rows,
+    catalog_rows_for_texts,
     coverage_for_rows,
     match_ingredients,
     resolve_rows_with_fallback,
+    verified_proposal,
+    CORRECTION_POLICY_VERSION,
 )
 from Backend.agent.anthropic_provider import (  # noqa: E402
     analysis_provider_from_environment,
@@ -405,7 +410,7 @@ def _unverified_analysis_row(
 
 
 def _row_for_stored_mapping(
-    incoming: Mapping[str, Any], resolved: Mapping[str, Any]
+    incoming: Mapping[str, Any], resolved: Mapping[str, Any], catalog=None, reference=None
 ) -> dict[str, Any]:
     """Accept independently verified server identities; retain review holds/conflicts."""
     text, mapping = incoming["original_text"], incoming["mapping"]
@@ -418,6 +423,16 @@ def _row_for_stored_mapping(
         return out
     resolved_id = resolved.get("ingredientID") if resolved.get("mapping") == "confirmed" else None
     if mapping == "confirmed":
+        # A saved AI correction is a proposal again, not a trusted client ID.
+        # Re-run the same catalog/text-support policy to avoid repeating AI.
+        if resolved_id is None and catalog is not None:
+            identity = incoming["ingredient_id"]
+            approved = next((item for item in catalog.get("ingredients", []) if item["id"] == identity), None)
+            record = reference.records.get(identity) if reference is not None else None
+            name = approved["name"] if approved else (record or {}).get("canonicalName")
+            accepted = verified_proposal(text, name, catalog, reference)
+            if accepted is not None and accepted.get("ingredientID") == identity:
+                return catalog_issue_status_rows([accepted])[0]
         if resolved_id is not None and resolved_id == incoming["ingredient_id"]:
             return dict(resolved)
         reason = "conflicting-confirmed-id" if resolved_id is not None else "unconfirmed-ingredient-id"
@@ -470,13 +485,13 @@ def _normalization_for_products(
     flat, occurrences = [], []
     # Resolve distinct originals once, with one existing bounded DB fallback budget.
     unique_texts = list(dict.fromkeys(row["original_text"] for product in products for row in product["ingredients"]))
-    deterministic = resolve_ingredient_texts(unique_texts, catalog, reference, db=db)
+    deterministic = catalog_rows_for_texts(unique_texts, catalog, reference, db=db)
     by_text = dict(zip(unique_texts, deterministic))
     for product in products:
         texts = [row["original_text"] for row in product["ingredients"]]
         rows = []
         for index, incoming in enumerate(product["ingredients"]):
-            row = _row_for_stored_mapping(incoming, by_text[incoming["original_text"]])
+            row = _row_for_stored_mapping(incoming, by_text[incoming["original_text"]], catalog, reference)
             row.update(index=index, originalText=incoming["original_text"])
             rows.append(row)
             flat.append(row)
@@ -511,6 +526,16 @@ def _normalization_for_products(
     normalization["verificationProviderStatus"] = fallback_status
     normalization["verificationAttempted"] = any(row.get("fallbackAttempted") for row in verified)
     normalization["verificationModel"] = fallback_model
+    normalization["ingredientVerification"] = {
+        "contractVersion": 1, "activeCatalogVersion": catalog_version,
+        "resolverVersion": CORRECTION_POLICY_VERSION, "providerStatus": fallback_status,
+        "referenceCatalogVersion": getattr(reference, "version", None),
+        "products": [{"productID": product["productID"], "listStatus": product["listStatus"],
+                      "coverage": coverage_for_rows(rows),
+                      "status": "ok" if fallback_status == "ok" else (
+                          "degraded" if any(row.get("mapping") == "confirmed" for row in rows) else "failed"),
+                      "ingredients": catalog_issue_status_rows(rows)} for product, rows, _ in built],
+    }
     return normalization, formulations
 
 
@@ -708,6 +733,8 @@ def _public_analysis_body(
         "limitations": list(result.get("limitations") or []),
         "summary": summary,
     }
+    if result.get("ingredientVerification") is not None:
+        body["ingredientVerification"] = result["ingredientVerification"]
     # The green label is only for routines where approved rules ran. "No saved rules apply" has none.
     if outcome == "noFindings" and completeness == "complete" and not coverage.get("noApplicableRules"):
         body["displayLabel"] = "No recorded conflicts"
@@ -969,6 +996,7 @@ class APIHandler(BaseHTTPRequestHandler):
                 result.setdefault("coverage", {}).setdefault("limitations", []).append(
                     "Additional research was deferred after ingredient verification to keep this request within its deadline.")
             result["verificationProviderStatus"] = normalization["verificationProviderStatus"]
+            result["ingredientVerification"] = normalization["ingredientVerification"]
             result = apply_no_rule_tier(result, allergy_status=allergies["status"])
             # Last, so nothing above can hide it: a recorded allergen is always flagged.
             result = flag_recorded_allergens(result, ai_notes, allergies=_recorded_allergies(allergies))
@@ -1126,6 +1154,22 @@ class APIHandler(BaseHTTPRequestHandler):
             self._send(400, _error_body("INVALID_REQUEST", str(error)))
             return
 
+        reviewed = payload.get("reviewedIngredients")
+        parsed_review = None
+        if reviewed is not None:
+            try:
+                if not isinstance(reviewed, list) or len(reviewed) != len(texts):
+                    raise ProductInputError("reviewedIngredients must match the submitted rows.")
+                parsed_review = [_parse_ingredient_row(row, index) for index, row in enumerate(reviewed)]
+                if any("index" in row and (type(row["index"]) is not int or row["index"] != index)
+                       for index, row in enumerate(reviewed)):
+                    raise ProductInputError("Reviewed indices must match the submitted row order.")
+                if any(row["original_text"] != text for row, text in zip(parsed_review, texts)):
+                    raise ProductInputError("Reviewed originalText must match the submitted rows.")
+            except ProductInputError as error:
+                self._send(400, _error_body("INVALID_REQUEST", str(error)))
+                return
+
         persist_flag = payload.get("persist", False)
         if persist_flag is not True and persist_flag is not False:
             self._send(400, _error_body("INVALID_REQUEST", "persist must be true or false when provided."))
@@ -1186,9 +1230,16 @@ class APIHandler(BaseHTTPRequestHandler):
         failure_code = None
         if ai_flag is True:
             provider = getattr(self.server, "ai_provider", None) or normalization_provider_from_environment()
-            rows, provider_status, model, run_status = match_ingredients(
-                texts, catalog, reference, provider=provider, db=self.server.db, cache=_knowledge_store(self.server)
-            )
+            if parsed_review is None:
+                rows, provider_status, model, run_status = match_ingredients(
+                    texts, catalog, reference, provider=provider, db=self.server.db, cache=_knowledge_store(self.server)
+                )
+            else:
+                rows = catalog_rows_for_texts(texts, catalog, reference, db=self.server.db)
+                rows = [{**_row_for_stored_mapping(incoming, row, catalog, reference), "index": index}
+                        for index, (incoming, row) in enumerate(zip(parsed_review, rows))]
+                rows, provider_status, model, run_status = resolve_rows_with_fallback(
+                    rows, catalog, reference, provider=provider, cache=_knowledge_store(self.server))
             prompt_version = AI_PROMPT_VERSION
             if run_status != "ok":
                 failure_code = provider_status
@@ -1202,6 +1253,10 @@ class APIHandler(BaseHTTPRequestHandler):
                 self._send(400, _error_body("INVALID_REQUEST", str(error)))
                 return
 
+        if ai_flag is False and parsed_review is not None:
+            rows = [{**_row_for_stored_mapping(incoming, row, catalog, reference), "index": index}
+                    for index, (incoming, row) in enumerate(zip(parsed_review, rows))]
+            rows = catalog_issue_status_rows(rows)
         coverage = coverage_for_rows(rows)
         body = {
             "contractVersion": 1,

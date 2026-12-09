@@ -16,6 +16,7 @@ struct RoutineAnalysisView: View {
     @State private var operation = UUID()
     @State private var busy = false
     @State private var result: SavedPersonalAnalysis?
+    @State private var verificationRefreshKey: Data?
     @State private var message: String?
     @State private var needsSignIn = false
     @State private var saveNote: String?
@@ -184,7 +185,11 @@ struct RoutineAnalysisView: View {
         } message: {
             Text((clashAlert?.message ?? "") + "\n\nYou can turn these alerts off in Settings > Notifications.")
         }
-        .onChange(of: inputKey) { _, _ in invalidate() }
+        .onChange(of: inputKey) { _, newKey in
+            if let expected = verificationRefreshKey, newKey == expected {
+                verificationRefreshKey = nil
+            } else { invalidate() }
+        }
         .onChange(of: allergyPayload) { _, _ in invalidate() }
         .onChange(of: researchContext) { _, _ in invalidate() }
         .onChange(of: currentRoutine?.period ?? period) { _, _ in invalidate() }
@@ -294,6 +299,7 @@ struct RoutineAnalysisView: View {
         needsSignIn = false
         let key = inputKey
         let selectedSteps = currentSteps
+        let selectedRoutine = currentRoutine
         let selectedPeriod = currentRoutine?.period ?? period
         let selectedAllergies = allergyPayload
         let selectedProfile = profileStore.profile
@@ -315,19 +321,41 @@ struct RoutineAnalysisView: View {
                 }
                 let value: SavedPersonalAnalysis
                 var note: String?
+                var allowedInputKey = key
                 switch action {
                 case .analyze:
                     let api = try AccountDataAPI.configured()
                     let response = try await api.analyze(payload, catalogVersion: normalizer.catalogVersion)
                     try api.checkSession()
-                    value = SavedPersonalAnalysis(schemaVersion: 1, routineID: routineID ?? UUID(), request: payload,
+                    guard operation == id, key == inputKey else { return }
+                    let refreshed = try PersonalAnalysisInput.refreshingVerifiedSteps(selectedSteps, request: payload, response: response)
+                    var savedRequest = payload
+                    if let original = selectedRoutine, currentRoutine == original, refreshed != selectedSteps {
+                        var updated = original
+                        updated.steps = refreshed
+                        let encoder = JSONEncoder()
+                        encoder.outputFormatting = [.sortedKeys]
+                        let refreshKey = try encoder.encode(refreshed)
+                        do {
+                            verificationRefreshKey = refreshKey
+                            try routines.update(updated)
+                            allowedInputKey = refreshKey
+                            savedRequest = PersonalAnalysisInput.make(steps: refreshed, period: selectedPeriod,
+                                normalizer: normalizer, allergies: selectedAllergies,
+                                research: ResearchContext.make(profile: selectedProfile, names: names))
+                        } catch {
+                            verificationRefreshKey = nil
+                            note = "The assessment completed, but refreshed ingredient identities could not be saved to this routine."
+                        }
+                    }
+                    value = SavedPersonalAnalysis(schemaVersion: 1, routineID: routineID ?? UUID(), request: savedRequest,
                                                   response: response, productNames: names, savedAt: Date())
                     // Kept on this phone, replacing the last one. It goes to the account only with
                     // Save to account. A failed save never hides the result.
                     if routineID != nil {
                         do {
                             try routines.analyses.save(value)
-                            note = "Saved on this phone. Use Save to account in Settings to keep a copy in your account."
+                            if note == nil { note = "Saved on this phone. Use Save to account in Settings to keep a copy in your account." }
                         } catch {
                             note = "This analysis could not be saved on this phone."
                         }
@@ -348,7 +376,7 @@ struct RoutineAnalysisView: View {
                         note = "Saved to your account."
                     }
                 }
-                guard operation == id, key == inputKey else { return }
+                guard operation == id, allowedInputKey == inputKey else { return }
                 result = value
                 saveNote = note
                 // Only a fresh analysis raises the pop-up; reopening a saved one stays quiet.
@@ -403,6 +431,7 @@ struct RoutineAnalysisView: View {
     }
 
     private func invalidate() {
+        verificationRefreshKey = nil
         task?.cancel()
         explanationTask?.cancel()
         saveNote = nil

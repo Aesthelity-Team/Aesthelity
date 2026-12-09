@@ -17,10 +17,12 @@ struct ManualProductAnalysisInput: Encodable, Equatable {
         let suggestedID: String?
         let candidateIDs: [String]
         let warning: NormalizationWarning?
+        let reviewRequired: Bool?
 
         init(_ ingredient: NormalizedIngredient) {
             originalText = ingredient.originalText
             warning = ingredient.warning
+            reviewRequired = ingredient.reviewRequired ? true : nil
             switch ingredient.status {
             case .matched(let id):
                 mapping = .confirmed

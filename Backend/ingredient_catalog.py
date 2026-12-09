@@ -540,6 +540,10 @@ class ReferenceIndex:
             for name in term["terms"]:
                 self.ambiguous[name_key(name)] = list(term["candidateIDs"])
         self.stats = dict(catalog.get("stats", {}))
+        material = {"ingredients": [{key: row.get(key) for key in ("id", "canonicalName", "aliasKeys")}
+                                    for row in catalog["ingredients"]],
+                    "ambiguousTerms": catalog.get("ambiguousTerms", [])}
+        self.identity_fingerprint = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
 
     def lookup(self, text: str) -> tuple[str, list[str], str | None]:
         """Return (kind, ids, matchedOn) with kind in resolved/ambiguous/unknown."""
@@ -610,9 +614,13 @@ _PACKAGING = [
     (r"questions? or comments?\s*\??", "contact-text"),
     (r"made in [a-z][a-z .-]*", "country-of-manufacture"),
     (r"distributed by\b.+", "distributor-text"),
+    (r"(?:manufactured|manufactured and distributed|manufactured exclusively|marketed) by\b.+", "manufacturer-text"),
+    (r"manufacturer\s*:\s*.+", "manufacturer-text"),
+    (r"(?:for (?:questions|comments|more information)\b|customer service\b|contact us\b).+", "contact-text"),
+    (r"(?:www\.[a-z0-9.-]+\.[a-z]{2,}|https?://[^\s]+)", "contact-website"),
     (r"keep upright while pumping[.!]?", "package-instruction"),
     (r"(?:barcode\s*:?\s*)?(?:\d{8}|\d{12}|\d{13}|\d{14})", "barcode"),
-    (r"lot(?: number| no\.?| code| #)?\s*[:#]?\s+[a-z0-9-]+", "lot-number"),
+    (r"lot\b(?:\s*(?:number|no\.?|code))?\s*[:#]?\s*[a-z0-9-]*\d[a-z0-9-]*[.]?", "lot-number"),
     (r"formula (?:code|no\.?|number|#)\s*:?\s*[a-z0-9-]+", "formula-code"),
     (r".+(?:is a registered trademark|are registered trademarks|all rights reserved).*[.!]?", "trademark-statement"),
 ]

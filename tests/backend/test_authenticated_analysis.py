@@ -639,12 +639,30 @@ class AIAnalysisEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.server.analysis_provider = _FakeAnalysisProvider()
 
+    def test_backup_failure_preserves_supported_analysis_and_verified_feedback(self):
+        from test_ai_normalization import FakeProvider, ProviderError
+        self.server.ai_provider = FakeProvider(error=ProviderError("provider_rate_limited"))
+        try:
+            payload = _supported_request()
+            payload["products"][0]["ingredients"].append({"originalText": "damaged botanical", "mapping": "unmatched"})
+            status, body = _request(self.server, "POST", body=payload)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["completeness"], "incomplete")
+            self.assertTrue(any(f["outcome"] == "caution" for f in body["findings"]))
+            feedback = body["ingredientVerification"]
+            self.assertEqual(feedback["providerStatus"], "provider_rate_limited")
+            self.assertEqual(feedback["products"][0]["ingredients"][0]["ingredientID"], "retinol")
+            self.assertEqual(feedback["products"][0]["ingredients"][-1]["originalText"], "damaged botanical")
+            self.assertEqual(feedback["products"][0]["status"], "degraded")
+        finally:
+            del self.server.ai_provider
+
     def test_supported_finding_matches_fixture_shape_and_echoes_request(self) -> None:
         fixture = json.loads((ROOT / "docs" / "fixtures" / "analyses" / "supported_finding.json").read_text())
         status, body = _request(self.server, "POST", body=_supported_request())
 
         self.assertEqual(status, 200)
-        self.assertEqual(set(body), set(fixture))
+        self.assertEqual(set(body) - {"ingredientVerification"}, set(fixture))
         self.assertEqual(body["ruleVersion"], "ai-analysis-v1")
         self.assertEqual(body["outcome"], "findings")
         self.assertEqual(body["completeness"], "complete")
