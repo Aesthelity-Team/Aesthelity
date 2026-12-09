@@ -707,7 +707,7 @@ def resolve_ingredient_texts(
 
     budget = [max_firestore_lookups]
 
-    def lookup(text: str) -> tuple[str, list[str], str | None, str | None]:
+    def lookup(text: str, *, allow_fallback: bool = True) -> tuple[str, list[str], str | None, str | None]:
         key = name_key(text)
         kind, ids, matched_on, source = "unknown", [], None, None
         if not key:
@@ -720,6 +720,15 @@ def resolve_ingredient_texts(
         elif reference is not None:
             kind, ids, matched_on = reference.lookup(text)
             source = "reference-catalog" if kind != "unknown" else None
+        # A slash label can list equivalent names (FRAGRANCE / PARFUM).
+        # Accept only when every side independently resolves to the same ID.
+        if kind == "unknown" and "/" in text:
+            parts = [part.strip() for part in text.split("/")]
+            hits = [lookup(part, allow_fallback=False) for part in parts] if all(parts) and len(parts) <= 4 else []
+            if hits and all(hit[0] == "resolved" and hit[2] in {"name", "cas-number"} for hit in hits):
+                combined = sorted({identity for hit in hits for identity in hit[1]})
+                kind, ids = ("resolved" if len(combined) == 1 else "ambiguous"), combined
+                matched_on, source = "equivalent-label-aliases", hits[0][3]
         # Ground local corrections and packaging before spending the bounded
         # fallback budget. Fuzzy candidates never produce database queries.
         if kind == "unknown" and key and packaging_reason(text) is None:
@@ -727,7 +736,7 @@ def resolve_ingredient_texts(
             if identity:
                 kind, ids, matched_on = "resolved", [identity], "verified-spelling-correction"
                 source = "approved-catalog" if identity in approved_ids else "reference-catalog"
-        if kind == "unknown" and key and packaging_reason(text) is None and db is not None and budget[0] > 0:
+        if kind == "unknown" and key and packaging_reason(text) is None and allow_fallback and db is not None and budget[0] > 0:
             budget[0] -= 1
             try:
                 found = firestore_alias_lookup(db, key)

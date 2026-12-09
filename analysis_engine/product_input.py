@@ -317,6 +317,10 @@ def _parse_ingredient_row(row: Any, index: int) -> dict[str, Any]:
     if warning is not None and not isinstance(warning, Mapping):
         raise ProductInputError(f"Ingredient row at index {index} warning must be an object or null.")
 
+    review_required = row.get("reviewRequired", False)
+    if type(review_required) is not bool:
+        raise ProductInputError(f"Ingredient row at index {index} reviewRequired must be a boolean.")
+
     #put all parsed and validated attributes together for that ingredient
     return {
         "original_text": original_text,
@@ -325,6 +329,7 @@ def _parse_ingredient_row(row: Any, index: int) -> dict[str, Any]:
         "suggested_id": suggested_id,
         "candidate_ids": tuple(candidate_ids),
         "warning": warning,
+        "review_required": review_required,
     }
 
 

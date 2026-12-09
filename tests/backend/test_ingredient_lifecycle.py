@@ -22,6 +22,33 @@ class IngredientLifecycleTests(unittest.TestCase):
                                      "sourceType": "manual", "format": "analysis-input"},
                                     provider=provider, db=db)
 
+    def test_server_catalog_overrides_local_misses_but_not_conflicts_or_review_holds(self):
+        from Backend.analysis_api import _row_for_stored_mapping
+        from Backend.ingredient_catalog import load_reference_index, resolve_ingredient_texts
+        reference = load_reference_index(APPROVED)
+        texts = ["SODIUM SULFITE", "PROPYLENE GLYCOL", "FRAGRANCE / PARFUM"]
+        expected = ["sodium-sulfite", "propylene-glycol", "fragrance"]
+        resolved = resolve_ingredient_texts(texts, APPROVED, reference)
+        for text, row, identity in zip(texts, resolved, expected):
+            incoming = {"original_text": text, "mapping": "unmatched", "ingredient_id": None}
+            self.assertEqual(_row_for_stored_mapping(incoming, row)["ingredientID"], identity)
+            hold = _row_for_stored_mapping({**incoming, "review_required": True}, row)
+            self.assertIsNone(hold["ingredientID"])
+            self.assertEqual(hold["reason"], "explicit-identity-review-required")
+            conflict = _row_for_stored_mapping({**incoming, "mapping": "confirmed", "ingredient_id": "retinol"}, row)
+            self.assertEqual(conflict["reason"], "conflicting-confirmed-id")
+            self.assertIsNone(conflict["ingredientID"])
+        incoming = [{"original_text": t, "mapping": "unmatched", "ingredient_id": None,
+                     "suggested_id": None, "candidate_ids": [], "formulation": None} for t in texts]
+        normalized, _ = _normalization_for_products(
+            [{"productID": "old-snapshot", "catalogVersion": 0, "listStatus": "partial", "ingredients": incoming}],
+            APPROVED, reference, APPROVED["version"], None)
+        self.assertEqual([r["status"] for r in normalized["products"][0]["ingredients"]], ["matched"] * 3)
+        self.assertEqual(normalized["canonicalDataVersion"], APPROVED["version"])
+        self.assertEqual(normalized["products"][0]["listStatus"], "partial")
+        mixed = resolve_ingredient_texts(["Water / Retinol"], APPROVED, reference)[0]
+        self.assertEqual(mixed["mapping"], "ambiguous")
+
     def test_review_save_reopen_analysis_preserves_corrections_and_packaging(self):
         texts = ["water", "glycern", "Questions or comments?", "glycern"]
         db = FakeFirestore()

@@ -406,30 +406,28 @@ def _unverified_analysis_row(
 def _row_for_stored_mapping(
     incoming: Mapping[str, Any], resolved: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Keep the stored mapping. Re-resolving the label must not replace it.
-
-    Uncertain, ambiguous, and unmatched rows stay unverified even when the
-    label is a catalog name. A confirmed ID is kept only when the active
-    catalog resolves that same label to the same ID. Any other confirmed ID
-    is flagged and is not analyzed as either identity.
-    """
-
-    text = incoming["original_text"]
-    mapping = incoming["mapping"]
-    if resolved.get("excluded") is True:
-        return dict(resolved)
-    if mapping != "confirmed":
-        return _unverified_analysis_row(
-            text,
-            mapping,
-            suggested_id=incoming.get("suggested_id"),
-            candidate_ids=incoming.get("candidate_ids") or (),
-        )
+    """Accept independently verified server identities; retain review holds/conflicts."""
+    text, mapping = incoming["original_text"], incoming["mapping"]
+    if incoming.get("review_required") is True:
+        out = _unverified_analysis_row(text, mapping if mapping != "confirmed" else "unmatched",
+                                      suggested_id=incoming.get("suggested_id"),
+                                      candidate_ids=incoming.get("candidate_ids") or (),
+                                      reason="explicit-identity-review-required")
+        out["reviewRequired"] = True
+        return out
     resolved_id = resolved.get("ingredientID") if resolved.get("mapping") == "confirmed" else None
-    if resolved_id is not None and resolved_id == incoming["ingredient_id"]:
+    if mapping == "confirmed":
+        if resolved_id is not None and resolved_id == incoming["ingredient_id"]:
+            return dict(resolved)
+        reason = "conflicting-confirmed-id" if resolved_id is not None else "unconfirmed-ingredient-id"
+        out = _unverified_analysis_row(text, "unmatched", reason=reason)
+        out.update(reviewRequired=True, claimedIngredientID=incoming["ingredient_id"],
+                   serverIngredientID=resolved_id)
+        return out
+    if resolved_id is not None or resolved.get("excluded") is True or resolved.get("mapping") == "ambiguous":
         return dict(resolved)
-    reason = "conflicting-confirmed-id" if resolved_id is not None else "unconfirmed-ingredient-id"
-    return _unverified_analysis_row(text, "unmatched", reason=reason)
+    return _unverified_analysis_row(text, mapping, suggested_id=incoming.get("suggested_id"),
+                                    candidate_ids=incoming.get("candidate_ids") or ())
 
 
 def _formulation_entries(
@@ -476,14 +474,13 @@ def _normalization_for_products(
             _row_for_stored_mapping(incoming, resolved_row)
             for incoming, resolved_row in zip(product["ingredients"], resolved, strict=True)
         ]
-        matches = type(product["catalogVersion"]) is int and product["catalogVersion"] == catalog_version
+        # The active server catalogs revalidate every row, so an old client
+        # catalog version is provenance, not a veto on independently verified IDs.
+        matches = True
         versions_match.append(matches)
-        if not matches:
-            _mark_unresolved(rows, "stale-or-missing-catalog-version")
         built.append((product, rows, matches))
     # Review, Save and analysis use the same server resolver. An independent
     # AI resolver must not promote an unsupported trade/family name here.
-    # Older unresolved saved rows need explicit re-review before promotion.
     converted: list[dict[str, Any]] = []
     formulations: list[dict[str, Any]] = []
     for product, rows, matches in built:
