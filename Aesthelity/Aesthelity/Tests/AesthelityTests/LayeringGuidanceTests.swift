@@ -22,15 +22,14 @@ struct LayeringGuidanceTests {
         #expect(inputs.first?.title == "SPF")
     }
 
-    @Test func uncertainPMRoutineUsesUnknownCopyForEveryRow() {
+    @Test func mixedRoutineKeepsSavedOrderAndExplainsKnownRelationships() {
         let inputs = [step("SPF", .sunscreen), step("Wash", .cleanser)]
         let result = LayeringGuidance.evaluate(inputs, period: .pm)
         #expect(result.isIncomplete)
         #expect(result.steps.map(\.id) == inputs.map(\.id))
         #expect(result.steps.map(\.name) == ["SPF", "Wash"])
-        #expect(result.steps.allSatisfy {
-            $0.explanation == "Order unknown. Product type, ingredient coverage, or directions are insufficient for a suggestion."
-        })
+        #expect(result.steps.first?.explanation == "More product-type or usage information is needed to suggest a position.")
+        #expect(result.steps.last?.explanation == "Cleansing comes before leave-on products.")
     }
 
     @Test(arguments: ["cleanser_gel", "obf-legacy-live"])
@@ -60,21 +59,37 @@ struct LayeringGuidanceTests {
         let inputs = [step("Retinol", .treatment), step("Exfoliant", .treatment), step("Wash", .cleanser)]
         let result = LayeringGuidance.evaluate(inputs, period: .pm)
         #expect(result.steps.map(\.name) == ["Wash", "Retinol", "Exfoliant"])
-        #expect(result.cautions.contains { $0.contains("combined use have not been established") })
+        #expect(result.cautions.contains { $0.contains("does not assess their combined use") })
     }
 
     @Test(arguments: [IngredientListStatus.partial, .unavailable])
-    func incompleteListsKeepSavedOrder(_ status: IngredientListStatus) {
+    func incompleteListsStillSupportCategoryGuidance(_ status: IngredientListStatus) {
         let inputs = [step("Cream", .moisturizer), step("Wash", .cleanser, status: status)]
         let result = LayeringGuidance.evaluate(inputs, period: .am)
-        #expect(result.isIncomplete)
-        #expect(result.steps.map(\.id) == inputs.map(\.id))
-        #expect(result.steps.allSatisfy { $0.explanation.hasPrefix("Order unknown.") })
+        #expect(!result.isIncomplete)
+        #expect(result.steps.map(\.name) == ["Wash", "Cream"])
+        #expect(result.steps.first?.explanation == "Cleansing comes before leave-on products.")
+        #expect(inputs.last?.product?.listStatus == status.rawValue)
+    }
+
+    @Test func knownCategoryWithoutIngredientNamesStillSupportsOrdering() {
+        let cleanser = DemoProduct(id: "no-list", name: "Wash", brand: "Fixture", category: .cleanser,
+                                   subtype: "fixture", ingredients: [], ingredientListStatus: .unavailable)
+        let inputs = [step("Cream", .moisturizer), RoutineProductSnapshot(cleanser).step]
+        let result = LayeringGuidance.evaluate(inputs, period: .am)
+        #expect(!result.isIncomplete)
+        #expect(result.steps.map(\.name) == ["Wash", "Cream"])
+        #expect(inputs.last?.product?.ingredientNames.isEmpty == true)
     }
 
     @Test(arguments: [DemoProductCategory.toner, .mist, .mask])
     func unsupportedCategoriesStayUncertain(_ category: DemoProductCategory) {
         #expect(LayeringGuidance.evaluate([step("Other", category)], period: .am).isIncomplete)
+        let inputs = [step("Cream", .moisturizer), step("Other", category), step("Wash", .cleanser, status: .partial)]
+        let result = LayeringGuidance.evaluate(inputs, period: .am)
+        #expect(result.steps.map(\.id) == inputs.map(\.id))
+        #expect(result.steps.last?.explanation == "Cleansing comes before leave-on products.")
+        #expect(result.steps[1].explanation == "More product-type or usage information is needed to suggest a position.")
     }
 
     @Test func missingSnapshotAndEmptyRoutineStayUncertain() {

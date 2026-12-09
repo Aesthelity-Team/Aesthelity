@@ -12,7 +12,7 @@ struct LayeringGuidance {
     let cautions: [String]
 
     static let sourceURL = URL(string: "https://www.aad.org/public/everyday-care/skin-care-basics/care/apply-skin-care-certain-order")
-    private static let unknownOrderExplanation = "Order unknown. Product type, ingredient coverage, or directions are insufficient for a suggestion."
+    private static let unknownOrderExplanation = "More product-type or usage information is needed to suggest a position."
     static let disclaimer = "General guidance only. Follow product directions and your clinician’s advice. Application order does not establish compatibility or guarantee safety."
 
     private enum Stage: Int {
@@ -30,9 +30,9 @@ struct LayeringGuidance {
 
     static func evaluate(_ inputs: [RoutineStepItem], period: RoutinePeriod) -> Self {
         let rows = inputs.enumerated().map { index, step -> (Int, RoutineStepItem, Stage?) in
-            guard let product = step.product,
-                  product.listStatus == IngredientListStatus.complete.rawValue,
-                  !product.ingredientNames.isEmpty else { return (index, step, nil) }
+            // Basic category guidance does not require a complete ingredient list.
+            // Ingredient compatibility is assessed separately by routine analysis.
+            guard let product = step.product else { return (index, step, nil) }
             let stage: Stage?
             switch product.category {
             case .cleanser: stage = .cleanse
@@ -49,10 +49,10 @@ struct LayeringGuidance {
             .values.contains { $0.count > 1 }
         var cautions: [String] = []
         if treatmentCount > 1 {
-            cautions.append("Multiple serums or treatments need product-specific instructions. Their relative order and combined use have not been established.")
+            cautions.append("Your saved order is retained between serums and treatments. Follow product-specific directions; this suggestion does not assess their combined use.")
         }
         if repeatedStage {
-            cautions.append("Products in the same category retain your saved order. A preferred order within that category is unknown.")
+            cautions.append("Products in the same application stage retain your saved order; no preferred order within that stage is implied.")
         }
         // A partial sequence could imply an unsupported position for an unknown product.
         let ordered = incomplete ? rows : rows.sorted {
@@ -63,9 +63,7 @@ struct LayeringGuidance {
         return Self(
             steps: ordered.map { _, step, stage in
                 Step(id: step.id, name: step.title,
-                     explanation: incomplete
-                        ? unknownOrderExplanation
-                        : stage?.explanation ?? unknownOrderExplanation)
+                     explanation: stage?.explanation ?? unknownOrderExplanation)
             },
             isIncomplete: incomplete,
             cautions: cautions
