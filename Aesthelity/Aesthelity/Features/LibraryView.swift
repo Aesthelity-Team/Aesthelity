@@ -265,9 +265,6 @@ public struct LibraryView: View {
     // Product Detail Navigation State
     @State public var selectedProductDetail: ProductDetailItem?
     
-    // Product Catalog Navigation State
-    @State public var showCatalogView: Bool = false
-    
     // Data Sources
     @State public var products: [LibraryProductItem] = [
         LibraryProductItem(id: ProductDatabase.sunBlockPostCareID, title: "Sun Block For...", brand: "HistoLab", category: .spf),
@@ -299,32 +296,11 @@ public struct LibraryView: View {
         selectedProductDetail: ProductDetailItem? = nil,
         onSelectTab: ((Int) -> Void)? = nil
     ) {
-        self.init(
-            initialCategory: initialCategory,
-            initialSearchText: initialSearchText,
-            showsTabBar: showsTabBar,
-            fullScreenFrame: fullScreenFrame,
-            selectedProductDetail: selectedProductDetail,
-            showCatalogView: false,
-            onSelectTab: onSelectTab
-        )
-    }
-
-    public init(
-        initialCategory: ProductCategory = .all,
-        initialSearchText: String = "",
-        showsTabBar: Bool = true,
-        fullScreenFrame: Bool = true,
-        selectedProductDetail: ProductDetailItem? = nil,
-        showCatalogView: Bool,
-        onSelectTab: ((Int) -> Void)? = nil
-    ) {
         self._selectedCategory = State(wrappedValue: initialCategory)
         self._searchText = State(wrappedValue: initialSearchText)
         self.showsTabBar = showsTabBar
         self.fullScreenFrame = fullScreenFrame
         self._selectedProductDetail = State(wrappedValue: selectedProductDetail)
-        self._showCatalogView = State(wrappedValue: showCatalogView)
         self.onSelectTab = onSelectTab
     }
     
@@ -394,18 +370,6 @@ public struct LibraryView: View {
                 },
                 onSelectTab: onSelectTab
             )
-        } else if showCatalogView {
-            ProductCatalogView(
-                onBack: {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        showCatalogView = false
-                    }
-                },
-                showsBackButton: true,
-                showsTabBar: showsTabBar,
-                fullScreenFrame: fullScreenFrame,
-                onSelectTab: onSelectTab
-            )
         } else {
             if fullScreenFrame {
                 mainContentVStack
@@ -422,7 +386,6 @@ public struct LibraryView: View {
         }
         .onChange(of: libraryAuth.apiSessionRevision) { _, _ in
             selectedProductDetail = nil
-            showCatalogView = false
         }
     }
 
@@ -434,7 +397,6 @@ public struct LibraryView: View {
                     // Top Section (Canvas surface)
                     VStack(alignment: .leading, spacing: 14) {
                         headerSection
-                        catalogBannerButton
                         categoryFilterRow
                         searchBar
                     }
@@ -503,51 +465,6 @@ public struct LibraryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - 1b. Catalog Banner Button
-    private var catalogBannerButton: some View {
-        Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                showCatalogView = true
-            }
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(hex: "#7C83BC").opacity(0.18))
-                        .frame(width: 38, height: 38)
-                    Image(systemName: "square.grid.2x2.fill")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#50578F"))
-                }
-                
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Product Catalog")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color(hex: "#1A1628"))
-                    Text("Browse all skincare formulas & ingredient guidance")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color(hex: "#625478"))
-                }
-                
-                Spacer()
-                
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(hex: "#7C83BC"))
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color(hex: "#DFD8F5"), lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("library.browseCatalogButton")
-    }
-    
     // MARK: - 2. Category Filter Row (Clickable buttons)
     private var categoryFilterRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
